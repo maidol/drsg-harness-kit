@@ -34,9 +34,9 @@ PATTERNS = [
     ("env_var", r'(?:environ(?:\.get)?|getenv)\s*(?:\[|\()\s*["\']([A-Z][A-Z0-9_]{2,})["\']', "python", lambda m: m.group(1)),
     ("http_route", r'@(?:app|router)\.(?:get|post|put|delete|patch)\s*\(\s*["\'](/[^"\']*)["\']', "python", lambda m: m.group(1)),
 
-    # Go flag (two forms)
-    ("cli_flag", r'flag\.[A-Za-z]+Var\s*\([^,]*,\s*["\']([a-z0-9-]+)["\']', "go", lambda m: ("--" if not m.group(1).startswith("--") else "") + m.group(1)),
-    ("cli_flag", r'flag\.[A-Za-z]+\s*\(\s*["\']([a-z0-9-]+)["\']', "go", lambda m: ("--" if not m.group(1).startswith("--") else "") + m.group(1)),
+    # Go flag registration: constructors, lookup and setters do not add flags.
+    ("cli_flag", r'flag\.(?:Var|(?:Bool|Duration|Float64|Int|Int64|String|Text|Uint|Uint64)Var)\s*\([^,]*,\s*["\']([a-z0-9-]+)["\']', "go", lambda m: "--" + m.group(1)),
+    ("cli_flag", r'flag\.(?:Bool|Duration|Float64|Func|Int|Int64|String|Uint|Uint64)\s*\(\s*["\']([a-z0-9-]+)["\']', "go", lambda m: "--" + m.group(1)),
     # Go cobra
     ("cli_flag", r'(?:Persistent)?Flags\(\)\.[A-Za-z0-9]+\s*\(\s*(?:&?[\w.]+\s*,\s*)?["\']([a-z0-9-]+)["\']', "go", lambda m: ("--" if not m.group(1).startswith("--") else "") + m.group(1)),
     ("env_var", r'os\.Getenv\s*\(\s*["\']([A-Z][A-Z0-9_]{2,})["\']', "go", lambda m: m.group(1)),

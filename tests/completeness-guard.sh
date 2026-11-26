@@ -361,6 +361,34 @@ git -C "$P23" add docker-compose.yml
 out23=$(python3 "$GUARD" --repo "$P23" --staged 2>&1)
 check "scene23_compose_env_still_seen" "$(echo "$out23" | grep -q 'NEW env_var MY_COMPOSE_VAR ' && echo yes || echo no)" "yes"
 
+# 场景 24：Go flag 只认注册调用，不把参数集名称或已有选项当作新增参数
+P24="$T/p24"; new_repo "$P24"
+cat > "$P24/main.go" <<'GO'
+package main
+import "flag"
+func init() {
+    _ = flag.NewFlagSet("robotgo-mcp", flag.ContinueOnError)
+    _ = flag.Lookup("existing-option")
+    _ = flag.Set("configured-option", "value")
+}
+GO
+git -C "$P24" add main.go
+rc24=0; out24=$(python3 "$GUARD" --repo "$P24" --staged 2>&1) || rc24=$?
+check "scene24_go_flag_non_registration_ignored" "$rc24:$out24" "0:"
+cat >> "$P24/main.go" <<'GO'
+func register(value flag.Value) {
+    flag.Bool("real-switch", false, "help")
+    var s string
+    flag.StringVar(&s, "real-string", "", "help")
+    flag.Var(value, "real-custom", "help")
+}
+GO
+git -C "$P24" add main.go
+out24=$(python3 "$GUARD" --repo "$P24" --staged 2>&1)
+for name in real-switch real-string real-custom; do
+  check "scene24_reports_$name" "$(echo "$out24" | grep -q -- "NEW cli_flag --$name " && echo yes || echo no)" "yes"
+done
+
 python3 -I "$HERE/completeness-nonrepo.py" "$GUARD" || exit "$?"
 
 printf '\nPASS %d/%d\n' "$OK" "$RAN"
