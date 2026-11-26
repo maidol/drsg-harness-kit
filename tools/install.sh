@@ -533,8 +533,12 @@ PYEOF
 # ---- 2. copy hooks ----------------------------------------------------------
 echo "== installing hooks into $PROJECT_DIR/.claude/hooks/"
 mkdir -p "$PROJECT_DIR/.claude/hooks"
-cp "$TEMPLATES/hooks/"*.py "$PROJECT_DIR/.claude/hooks/"
-chmod +x "$PROJECT_DIR/.claude/hooks/"*.py
+# Only set permissions on files copied from Kit templates.
+for template in "$TEMPLATES/hooks/"*.py; do
+  hook="$PROJECT_DIR/.claude/hooks/${template##*/}"
+  cp "$template" "$hook"
+  chmod +x "$hook"
+done
 
 # ---- 3. write .drsg/env -----------------------------------------------------
 echo "== writing $PROJECT_DIR/.drsg/env"

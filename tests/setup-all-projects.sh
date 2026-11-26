@@ -179,7 +179,7 @@ run_setup() {
 }
 
 case "$CASE" in
-  all|skip-no-env|failure-continues|mutual-exclusion|query-failure|empty-project-list|registry-from-env|reviewer-assist-hooks) ;;
+  all|skip-no-env|failure-continues|mutual-exclusion|query-failure|empty-project-list|registry-from-env|reviewer-assist-hooks|hook-permissions) ;;
   *) echo "FAIL setup-all-projects: unknown case '$CASE'"; exit 2 ;;
 esac
 
@@ -443,6 +443,32 @@ else:
     print("yes" if count == 1 else "no")
 PY
 )" yes
+fi
+
+if [ "$CASE" = all ] || [ "$CASE" = hook-permissions ]; then
+  hooks="$ALPHA/.claude/hooks"
+  mkdir -p "$hooks" "$T/install-bin"
+  printf '#!/bin/sh\nexit 0\n' > "$T/install-bin/claude"
+  chmod +x "$T/install-bin/claude"
+  printf '# project-owned test\n' > "$T/project-test.py"
+  cp "$T/project-test.py" "$hooks/test_usage_report.py"
+  printf '# stale managed hook\n' > "$hooks/session_start.py"
+  chmod 644 "$hooks/test_usage_report.py" "$hooks/session_start.py"
+  printf '%s\0' "$ALPHA" > "$T/install-projects.nul"
+
+  if HOME="$HOME_DIR" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" CLAUDE_CONFIG_DIR="$CLAUDE_DIR" \
+      DRSG_MEM_DIR="$MEM_DIR" PATH="$T/install-bin:$PATH" \
+      bash "$REPO/tools/install.sh" "$ALPHA" --bin "$MEM_BIN" --addr "127.0.0.1:$PORT" \
+      --known-projects-file "$T/install-projects.nul" > "$T/install-hooks.out" 2>&1; then
+    check "real-hook-install-succeeds" 0 0
+  else
+    check "real-hook-install-succeeds" "$?" 0
+    exit 1
+  fi
+  check "project-test-keeps-contents-and-mode" \
+    "$(cmp -s "$T/project-test.py" "$hooks/test_usage_report.py" && [ ! -x "$hooks/test_usage_report.py" ] && echo yes || echo no)" yes
+  check "managed-hook-is-refreshed-and-executable" \
+    "$(cmp -s "$REPO/tools/templates/hooks/session_start.py" "$hooks/session_start.py" && [ -x "$hooks/session_start.py" ] && echo yes || echo no)" yes
 fi
 
 if [ -n "${ONLY:-}" ] && [ "$RAN" -eq 0 ]; then
