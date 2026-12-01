@@ -82,16 +82,25 @@ stop_hooks = hooks.setdefault("Stop", [])
 
 entry = {"hooks": [{"command": hook_cmd, "timeout": 20, "type": "command"}]}
 
-# Check if already present
-serialized = json.dumps(stop_hooks)
-if "drsg-usage-report" in serialized:
+# A hook is ours when its command names drsg-usage-report. One copied from
+# another machine or an older DRSG_MEM_DIR is repointed here, not kept.
+ours = [h for group in stop_hooks if isinstance(group, dict)
+        for h in group.get("hooks", [])
+        if isinstance(h, dict) and str(h.get("command", "")).split("/")[-1] == "drsg-usage-report"]
+stale = [h for h in ours if h.get("command") != hook_cmd]
+if ours and not stale:
     print("   Stop hook already registered; kept existing configuration.")
 else:
-    stop_hooks.append(entry)
+    for h in stale:
+        print(f"   Stop hook path updated: {h['command']} -> {hook_cmd}")
+        h["command"] = hook_cmd
+    if not ours:
+        stop_hooks.append(entry)
     with open(settings_file, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
         f.write("\n")
-    print("   Stop hook registered successfully.")
+    if not ours:
+        print("   Stop hook registered successfully.")
 PYEOF
 fi
 
