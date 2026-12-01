@@ -56,7 +56,7 @@ invoke() {
   printf '%b' "$input" | (
     cd "$T/project" || exit
     env -u DRSG_EVENT_LANES -u CLAUDE_PICK_MODEL -u CLAUDE_PICK_LANES \
-      -u CLAUDE_PICK_MODELS PATH="$T/bin:$PATH" HOME="$T/home" \
+      -u CLAUDE_PICK_MODELS -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT PATH="$T/bin:$PATH" HOME="$T/home" \
       DRSG_MEM_DIR="$T/memory" CLAUDE_CONFIG_DIR="$T/config" \
       CLAUDE_PICK_FORCE_TTY=1 CLAUDE_PICK_MODELS='opus sonnet' "${envs[@]}" \
       bash -c '. "$1"; shift; claude "$@"; rc=$?; printf "FUNCTION_RC:%s\\n" "$rc"' \
@@ -75,6 +75,10 @@ if [ -n "${ONLY:-}" ]; then
     inherited-empty-lanes)
       invoke '\n' DRSG_EVENT_LANES= CLAUDE_PICK_MODEL=0 -- --resume mutant-inherited
       check "empty inherited lanes bypasses menu and stays empty" "$(grep -c 'Event lane' "$T/stderr" || true) $(grep -c '^LANES:set:$' "$T/stdout" || true)" '0 1'
+      ;;
+    leaked-lanes)
+      invoke '\n' DRSG_EVENT_LANES=leaked CLAUDECODE=1 CLAUDE_PICK_MODEL=0 -- --resume mutant-leaked
+      check "lanes inherited next to CLAUDECODE are dropped and the menu is shown" "$(grep -c 'Event lane' "$T/stderr" || true) $(<"$T/stdout")" $'1 ARGS: <--resume> <mutant-leaked>\nLANES:unset\nFUNCTION_RC:0'
       ;;
     child-only-lanes)
       set +e
@@ -123,11 +127,28 @@ check "inherited empty lanes shows no lane menu" "$(grep -c 'Event lane' "$T/std
 invoke '\n' DRSG_EVENT_LANES=preconfigured CLAUDE_PICK_MODEL=0 -- --resume session-4b
 check "inherited nonempty lanes bypasses menu and is preserved" "$(<"$T/stdout")" $'ARGS: <--resume> <session-4b>\nLANES:set:preconfigured\nFUNCTION_RC:0'
 
+# Claude Code exports CLAUDECODE to its children: lanes inherited next to it came from
+# another Claude session (a tmux server started from its Bash tool), not from the user.
+invoke '\n' DRSG_EVENT_LANES=leaked CLAUDECODE=1 CLAUDE_PICK_MODEL=0 -- --resume session-4c
+check "leaked lanes show the lane menu" "$(grep -c 'Event lane' "$T/stderr" || true)" 1
+check "leaked lanes say why they are ignored" "$(grep -c 'Ignoring DRSG_EVENT_LANES=leaked inherited from a Claude session' "$T/stderr" || true)" 1
+check "Enter after leaked lanes leaves the child unset" "$(<"$T/stdout")" $'ARGS: <--resume> <session-4c>\nLANES:unset\nFUNCTION_RC:0'
+invoke '1\n' DRSG_EVENT_LANES=leaked CLAUDECODE=1 CLAUDE_PICK_MODEL=0 -- --resume session-4d
+check "lane chosen after leaked lanes reaches child" "$(<"$T/stdout")" $'ARGS: <--resume> <session-4d>\nLANES:set:alpha\nFUNCTION_RC:0'
+invoke '1\n\n' DRSG_EVENT_LANES=leaked CLAUDECODE=1 -- --resume session-4e
+check "leaked lanes with model choice: model then lane" "$(<"$T/stdout")" $'ARGS: <--model> <opus> <--resume> <session-4e>\nLANES:unset\nFUNCTION_RC:0'
+invoke '' DRSG_EVENT_LANES=leaked CLAUDECODE=1 CLAUDE_PICK_MODEL=0 CLAUDE_PICK_LANES=0 -- --resume session-4f
+check "CLAUDE_PICK_LANES=0 leaves leaked lanes untouched" "$(<"$T/stdout") $(grep -c 'Ignoring' "$T/stderr" || true)" $'ARGS: <--resume> <session-4f>\nLANES:set:leaked\nFUNCTION_RC:0 0'
+invoke '' DRSG_EVENT_LANES=leaked CLAUDECODE=1 CLAUDE_PICK_MODEL=0 CLAUDE_PICK_FORCE_TTY=0 -- --resume session-4g
+check "non-TTY launch passes leaked lanes through silently" "$(<"$T/stdout") $(wc -l < "$T/stderr")" $'ARGS: <--resume> <session-4g>\nLANES:set:leaked\nFUNCTION_RC:0 0'
+
 # Projects without the opt-in marker and non-session commands never show a lane menu.
 rm "$T/project/.drsg/lanes"
 invoke '' CLAUDE_PICK_MODEL=0 -- --resume session-5
 check "project without lane marker skips lane menu" "$(<"$T/stdout")" $'ARGS: <--resume> <session-5>\nLANES:unset\nFUNCTION_RC:0'
 check "project without marker shows no lane prompt" "$(grep -c 'Event lane' "$T/stderr" || true)" 0
+invoke '' DRSG_EVENT_LANES=leaked CLAUDECODE=1 CLAUDE_PICK_MODEL=0 -- --resume session-5b
+check "leaked lanes are dropped even without a lane marker" "$(<"$T/stdout")" $'ARGS: <--resume> <session-5b>\nLANES:unset\nFUNCTION_RC:0'
 : > "$T/project/.drsg/lanes"
 invoke '' CLAUDE_PICK_MODEL=0 -- mcp list
 check "subcommand bypasses both menus" "$(<"$T/stdout")" $'ARGS: <mcp> <list>\nLANES:unset\nFUNCTION_RC:0'

@@ -366,7 +366,12 @@ Event lane for this session (Enter = default lane, Ctrl+C = cancel):
 Set `CLAUDE_PICK_LANES=0` to skip this menu once. The lane menu is independent
 of `CLAUDE_PICK_MODEL=0`, which skips only the model menu. A parent shell that
 already defines `DRSG_EVENT_LANES` (including an empty value) suppresses the
-lane menu and passes that value through unchanged. Choosing Enter leaves
+lane menu and passes that value through unchanged. The exception is a value
+inherited together with `CLAUDECODE`, which Claude Code exports to its children:
+it came from another Claude session (for example a tmux server started from its
+Bash tool), so the picker prints `Ignoring DRSG_EVENT_LANES=…`, shows the lane
+menu and does not pass that value on; run `unset CLAUDECODE` first to pin a
+lane by hand in such a shell. Choosing Enter leaves
 `DRSG_EVENT_LANES` unset for the child; choosing names passes them only to that
 Claude process. To configure a lane without prompting, set it manually, for
 example `DRSG_EVENT_LANES=alpha,beta claude --resume`. On resume, choosing a different lane shows the current lane and invalidates the previous declaration on the first visible prompt.

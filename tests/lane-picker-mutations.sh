@@ -74,12 +74,18 @@ run_mutation invalid-name invalid-name claude-lane-picker.py \
 run_mutation inherited-empty-lanes inherited-empty-lanes claude-model-picker.sh \
   '[ "${DRSG_EVENT_LANES+x}" = x ] && show_lanes=0' \
   ': # mutation: inherited lane guard removed'
+run_mutation leaked-lanes-guard leaked-lanes claude-model-picker.sh \
+  '[ -n "${CLAUDECODE:-}" ]; then' \
+  'false; then'
+run_mutation leaked-lanes-child-env leaked-lanes claude-model-picker.sh \
+  'launch=(command env -u DRSG_EVENT_LANES)' \
+  ': # mutation: leaked lane kept for the child'
 run_mutation child-only-lanes child-only-lanes claude-model-picker.sh \
   'DRSG_EVENT_LANES="$lane_selection" command claude "$@"' \
   'export DRSG_EVENT_LANES="$lane_selection"; command claude "$@"'
 
-if [ "$failures" -gt 0 ] || [ "$ran" -ne 3 ]; then
-  printf 'MUTATION RESULT: NOT RUN (%s setup/control failure(s); ran %s/3)\n' "$failures" "$ran"
+if [ "$failures" -gt 0 ] || [ "$ran" -ne 5 ]; then
+  printf 'MUTATION RESULT: NOT RUN (%s setup/control failure(s); ran %s/5)\n' "$failures" "$ran"
   exit 2
 fi
 if [ "$survivors" -gt 0 ]; then

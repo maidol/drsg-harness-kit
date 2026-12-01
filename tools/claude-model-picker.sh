@@ -24,6 +24,7 @@
 claude() {
   local a picker_dir project_dir model_choice="" lane_selection="" lane_rc
   local show_model=1 show_lanes=1
+  local -a launch=(command)
   local -a models=() labels=() rows=()
 
   [ "${CLAUDE_PICK_MODEL:-1}" = 0 ] && show_model=0
@@ -45,6 +46,16 @@ claude() {
       --model|--model=*) show_model=0 ;;
     esac
   done
+
+  # Claude Code exports CLAUDECODE to its children, so DRSG_EVENT_LANES next to it was
+  # inherited from another Claude session (e.g. a tmux server started from its Bash tool),
+  # not set by you: offer the lane menu and keep that value away from this session.
+  if [ "${CLAUDE_PICK_LANES:-1}" != 0 ] && [ "${DRSG_EVENT_LANES+x}" = x ] && [ -n "${CLAUDECODE:-}" ]; then
+    printf 'Ignoring DRSG_EVENT_LANES=%s inherited from a Claude session (CLAUDECODE is set); unset CLAUDECODE to pin a lane by hand.\n' \
+      "$DRSG_EVENT_LANES" >&2
+    show_lanes=1
+    launch=(command env -u DRSG_EVENT_LANES)
+  fi
 
   picker_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
   if [ "$show_model" -eq 1 ]; then
@@ -114,13 +125,13 @@ claude() {
     if [ -n "$lane_selection" ]; then
       DRSG_EVENT_LANES="$lane_selection" command claude --model "$model_choice" "$@"
     else
-      command claude --model "$model_choice" "$@"
+      "${launch[@]}" claude --model "$model_choice" "$@"
     fi
   else
     if [ -n "$lane_selection" ]; then
       DRSG_EVENT_LANES="$lane_selection" command claude "$@"
     else
-      command claude "$@"
+      "${launch[@]}" claude "$@"
     fi
   fi
 }
