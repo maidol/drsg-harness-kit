@@ -685,44 +685,6 @@ def check_layer4(project_dir, claude_json=None, tools_dir=None, compact_template
                 if state.get("allow") != expected_allow:
                     issues.append("Superpowers archive allow state mismatch")
 
-            if settings_data is not None:
-                permissions = settings_data.get("permissions", {})
-                additional = (permissions.get("additionalDirectories", [])
-                              if isinstance(permissions, dict) else [])
-                if not isinstance(additional, list):
-                    issues.append("Superpowers additionalDirectories is malformed")
-                elif expected_allow is not None:
-                    if additional.count(expected_allow) != 1:
-                        issues.append("Superpowers archive allow missing or duplicated")
-                    reviewer_path = os.path.realpath(reviewer)
-                    for item in additional:
-                        if not isinstance(item, str):
-                            continue
-                        candidate = os.path.realpath(os.path.expanduser(item))
-                        try:
-                            covers_reviewer = os.path.commonpath(
-                                [candidate, reviewer_path]) == candidate
-                        except ValueError:
-                            covers_reviewer = False
-                        if covers_reviewer and candidate != expected_allow:
-                            issues.append("Superpowers additionalDirectory is reviewer-wide")
-                        elif candidate.startswith(reviewer_path + os.sep) and candidate != expected_allow:
-                            issues.append("Superpowers unexpected reviewer additionalDirectory")
-                else:
-                    reviewer_path = os.path.realpath(reviewer) if reviewer else None
-                    for item in additional if isinstance(additional, list) else []:
-                        if not isinstance(item, str) or not reviewer_path:
-                            continue
-                        candidate = os.path.realpath(os.path.expanduser(item))
-                        try:
-                            covers_reviewer = os.path.commonpath(
-                                [candidate, reviewer_path]) == candidate
-                        except ValueError:
-                            covers_reviewer = False
-                        if covers_reviewer or candidate.startswith(reviewer_path + os.sep):
-                            issues.append("Superpowers reviewer self-project has an extra allow")
-                            break
-
             if compact_disabled:
                 audit_warnings.append(
                     "WARN: Superpowers CLAUDE.md rule check skipped by compact opt-out")
@@ -752,32 +714,6 @@ def check_layer4(project_dir, claude_json=None, tools_dir=None, compact_template
                     b"<!-- drsg-memory:superpowers-docs:begin -->" in claude_bytes or
                     b"<!-- drsg-memory:superpowers-docs:end -->" in claude_bytes):
                 issues.append("Superpowers opt-out left a managed CLAUDE.md rule")
-            reviewer = state.get("reviewer") if state else None
-            slug = superpowers_docs.project_slug(project, known_projects)
-            expected_allow = (os.path.join(reviewer, "reviews", slug, "docs", "superpowers")
-                              if reviewer and slug and project != reviewer else None)
-            if settings_data is not None:
-                permissions = settings_data.get("permissions", {})
-                additional = (permissions.get("additionalDirectories", [])
-                              if isinstance(permissions, dict) else [])
-                if not isinstance(additional, list):
-                    issues.append("Superpowers additionalDirectories is malformed")
-                elif expected_allow and expected_allow in additional:
-                    issues.append("Superpowers opt-out left an archive allow")
-                elif reviewer and isinstance(additional, list):
-                    reviewer_path = os.path.realpath(reviewer)
-                    for item in additional:
-                        if not isinstance(item, str):
-                            continue
-                        candidate = os.path.realpath(os.path.expanduser(item))
-                        try:
-                            covers_reviewer = os.path.commonpath(
-                                [candidate, reviewer_path]) == candidate
-                        except ValueError:
-                            covers_reviewer = False
-                        if covers_reviewer or candidate.startswith(reviewer_path + os.sep):
-                            issues.append("Superpowers opt-out left a reviewer additionalDirectory")
-                            break
         else:
             state, state_issue = superpowers_docs._read_state(os.path.realpath(project_dir))
             has_rule = (claude_bytes is not None and

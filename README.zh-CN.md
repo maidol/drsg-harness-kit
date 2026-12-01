@@ -180,7 +180,7 @@ PY
 /tmp/drsg-harness-kit-*/setup.sh --all-projects
 ```
 
-关闭时只删除托管区块和有归属记录证明由 kit 添加的 allow；已归档文件保留。项目级 `PreToolUse` 写入守卫始终注册，开启、退出、审核方自身项目都不改变该 Hook。`install.sh --audit` 会核对 Hook 注册与 matcher、托管规则、精确窄 allow、归属状态，以及 reviewer-wide 或残留 allow。
+关闭时只删除托管区块和有归属记录证明由 kit 添加的 allow；已归档文件保留。项目级 `PreToolUse` 写入守卫始终注册，开启、退出、审核方自身项目都不改变该 Hook。`install.sh --audit` 会核对 Hook 注册与 matcher、托管规则和归属状态。它不审计 `permissions.additionalDirectories`，由用户按需设置。
 
 auto 模式的命令权限配置也不是安全边界。守卫只对可见的工具输入做尽力检查，不是沙箱，也不是完整安全边界：`xargs` 管道可能间接转发或生成路径，脚本可在内部写入审核方仓库，文件目标也可能在检查后、实际使用前变化（TOCTOU）。它不约束通过 `!` 运行的命令或 Claude Code 外部进程。不要用这个 Hook 替代命令审查或仓库权限控制。审核方路径缓存位于 `${XDG_CACHE_HOME:-$HOME/.cache}/drsg/superpowers-docs/reviewer-cache.json`。
 

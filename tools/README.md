@@ -236,9 +236,9 @@ checked. A known basename collision fails closed. Ownership state is stored
 under `${XDG_CONFIG_HOME:-$HOME/.config}/drsg/superpowers-docs-state/`; a
 missing or mismatched state is audit drift, and only a recorded allow is ever
 removed. `install.sh --audit` checks the managed CLAUDE.md markers and rendered
-rule, state, exact archive allow, broader reviewer paths, and the fixed guard
-registration (including when the feature is opted out or the project is the
-reviewer itself).
+rule, state, and the fixed guard registration (including when the feature is
+opted out or the project is the reviewer itself). It does not audit
+`permissions.additionalDirectories`; set that as you need.
 
 The fixed `PreToolUse` registration matches `Bash|Write|Edit|NotebookEdit`.
 The guard allows known readers (`cat`, `head`, `tail`, `sed` without in-place

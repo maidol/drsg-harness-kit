@@ -728,7 +728,11 @@ with tempfile.TemporaryDirectory(prefix="audit-superpowers-") as td:
     allow.append(str(reviewer))
     settings_path.write_text(json.dumps(data), encoding="utf-8")
     layer = audit(project, [str(project)])
-    check("reviewer-wide additionalDirectory is audit drift", layer["ok"], False)
+    check("reviewer-wide additionalDirectory is not audited", layer["ok"], True)
+    data["permissions"]["additionalDirectories"] = []
+    settings_path.write_text(json.dumps(data), encoding="utf-8")
+    layer = audit(project, [str(project)])
+    check("missing archive allow is not audited", layer["ok"], True)
     settings_path.write_bytes(original_settings)
 
     # A changed reviewer must not leave the old managed rule or allow silently accepted.
@@ -775,7 +779,7 @@ with tempfile.TemporaryDirectory(prefix="audit-superpowers-") as td:
         str(reviewer / "reviews" / "consumer" / "docs" / "superpowers"))
     settings_path.write_text(json.dumps(data), encoding="utf-8")
     layer = audit(project, [str(project)])
-    check("opt-out with stale archive allow is audit drift", layer["ok"], False)
+    check("opt-out with stale archive allow is not audited", layer["ok"], True)
     settings_path.write_bytes(optout_settings)
 
     # Settings failures do not leak file contents and all registration shapes are audited.

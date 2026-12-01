@@ -290,8 +290,8 @@ its project list, and a registry fallback is reported as a warning.
 Opting out removes only the managed block and the allow entry whose ownership
 is recorded; archived files stay where they are. The fixed project
 `PreToolUse` guard remains registered in all states. `install.sh --audit`
-checks that registration and matcher, the managed rule, the exact narrow allow,
-ownership state and reviewer-wide or stale allows.
+checks that registration and matcher, the managed rule and ownership state. It
+does not audit `permissions.additionalDirectories`; set that as you need.
 
 Auto-mode command permissions are not a security boundary. The guard is a
 best-effort check of visible tool input, not a sandbox or a complete boundary:

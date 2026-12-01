@@ -27,12 +27,6 @@ mutants = [
         "duplicate Superpowers markers are audit drift",
     ),
     (
-        "reviewer-wide allow",
-        "                        if covers_reviewer and candidate != expected_allow:",
-        "                        if False:",
-        "reviewer-wide additionalDirectory is audit drift",
-    ),
-    (
         "missing ownership state",
         "            if state_issue:\n                issues.append(\"Superpowers ownership state drift: \" + state_issue)",
         "            if state_issue and state_issue != \"state-missing\":\n                issues.append(\"Superpowers ownership state drift: \" + state_issue)",

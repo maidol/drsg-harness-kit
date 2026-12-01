@@ -141,7 +141,7 @@ bash ./install.sh --superpowers-docs /path/to/project
 bash ./install.sh /path/to/project --bin /path/to/drsg --known-projects-file /path/to/projects.nul
 ```
 
-`setup.sh --all-projects` 传入 NUL 分隔的项目清单，用于检查目录 basename 冲突。单项目安装时若项目发现不可用，registry fallback 只会给出警告，且只能检查当前项目；已知同名冲突则 fail closed。归属状态在 `${XDG_CONFIG_HOME:-$HOME/.config}/drsg/superpowers-docs-state/`；状态缺失或错配属于审计漂移，只有归属记录明确证明由 kit 添加的 allow 才会删除。`install.sh --audit` 检查 CLAUDE.md 托管标记与展开后的规则、状态、精确归档 allow、较宽的 reviewer 路径，以及固定 Hook 注册（包括功能退出和审核方自身项目）。
+`setup.sh --all-projects` 传入 NUL 分隔的项目清单，用于检查目录 basename 冲突。单项目安装时若项目发现不可用，registry fallback 只会给出警告，且只能检查当前项目；已知同名冲突则 fail closed。归属状态在 `${XDG_CONFIG_HOME:-$HOME/.config}/drsg/superpowers-docs-state/`；状态缺失或错配属于审计漂移，只有归属记录明确证明由 kit 添加的 allow 才会删除。`install.sh --audit` 检查 CLAUDE.md 托管标记与展开后的规则、状态，以及固定 Hook 注册（包括功能退出和审核方自身项目）。它不审计 `permissions.additionalDirectories`，由用户按需设置。
 
 固定 `PreToolUse` 注册的 matcher 是 `Bash|Write|Edit|NotebookEdit`。守卫会放行已知只读命令（`cat`、`head`、`tail`、非原位编辑的 `sed`、`grep`、`rg`、`ls`、`wc`、`sha256sum`、`cmp`、`diff`、`stat`、`cut`、`tr`、`nl`，以及查路径在不在的 `test`/`[`，例如 `test ! -e <归档>/x.md`）及只读 Git 子命令（`diff`、`log`、`show`、`status`），即使参数提到审核方路径。它检查可见的静态写入，例如 shell 重定向、`tee`、`cp`、`mv`、`touch`、`mkdir`、`rm`、`truncate`、`install`、`ln`、`sed -i`；写入审核方仓库时只允许落在当前项目的归档子树。审核方仓库中的所有 Git 写子命令都会拒绝：`add`、`am`、`apply`、`branch`、`checkout`、`cherry-pick`、`clean`、`commit`、`fetch`、`init`、`merge`、`mv`、`pull`、`push`、`rebase`、`reset`、`restore`、`rm`、`stash`、`switch`、`tag`、`worktree`。若命令明显涉及审核方、但目标无法证明安全，未知或动态命令会 fail closed。已安装的 Claude Code CLI 报告版本为 `2.1.284`；当前可用工具集未暴露 MultiEdit，因此 matcher 不包含它。
 
