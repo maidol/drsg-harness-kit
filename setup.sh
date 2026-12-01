@@ -52,6 +52,8 @@
 #                     (push and PR still ask) and an autoMode rule allowing local commits
 #   --model-picker    source claude-model-picker.sh from ~/.bashrc, so an
 #                     interactive `claude` asks which model to use first (opt-in)
+#   --lane-statusline show the declared Event lane in the status line; with
+#                     claude-hud this allows its --extra-cmd (opt-in)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -59,7 +61,7 @@ PROJECT=""; ALL_PROJECTS=0; REPO=""; HUB=""; ROUTER=""; USAGE_REPORT=""; BIN="";
 TOOLS="${DRSG_MEM_DIR:-$HOME/.drsg-memory}/tools"
 FETCH=0; SKILLS=1; MAIN_BRANCH_WORKFLOW=1; POLLER=1; STREAK_HINT=1; TEXTUAL_TOOL_GUARD=1; SENSITIVE_READ_GUARD=1
 REVIEWER_ASSIST_GUARD=1
-PG_DIR=""; REVIEWS_DIR=""; PRUNE=0; SELF_COMMIT=0; MODEL_PICKER=0
+PG_DIR=""; REVIEWS_DIR=""; PRUNE=0; SELF_COMMIT=0; MODEL_PICKER=0; LANE_STATUSLINE=0
 COMPACT_ACTION=""; COMPACT_PROJECT=""
 SUPERPOWERS_ACTION=""; SUPERPOWERS_PROJECT=""
 
@@ -92,6 +94,7 @@ while [ $# -gt 0 ]; do
     --prune-broad) PRUNE=1; shift ;;
     --self-commit) SELF_COMMIT=1; shift ;;
     --model-picker) MODEL_PICKER=1; shift ;;
+    --lane-statusline) LANE_STATUSLINE=1; shift ;;
     -h|--help)    sed -n '2,/^set -euo/{/^#/p}' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument '$1'" >&2; exit 1 ;;
   esac
@@ -200,6 +203,11 @@ fi
 # ~/.bashrc edit so users can also enable or disable it without rerunning setup.
 if [ "$MODEL_PICKER" -eq 1 ]; then
   "$TOOLS/claude-model-picker-config.sh" enable
+fi
+
+# Opt-in as well: it edits the user's own statusLine.
+if [ "$LANE_STATUSLINE" -eq 1 ]; then
+  "$TOOLS/lane-statusline-config.sh" enable
 fi
 
 # The to-do poller: global hooks, so every session in every project checks its

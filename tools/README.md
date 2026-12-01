@@ -31,6 +31,10 @@ same command and `disable`. Ordinary setup/update runs preserve the current
 choice. Full instructions are in the root README's “Model picker at startup”
 section.
 
+`lane-statusline-config.sh enable|disable` (or `setup.sh --lane-statusline`) shows
+the declared Event lane in the status line; it is off by default. See the root
+README's “Lane in the status line” section.
+
 The same function can also show an Event-lane menu, served by
 `tools/claude-lane-picker.py`, in projects that opt in with `.drsg/lanes`. It
 runs only where the model picker is enabled; set `CLAUDE_PICK_MODEL=0` to keep

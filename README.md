@@ -422,6 +422,25 @@ CLAUDE_PICK_MODELS="opus fable" claude   # use a manual list instead
 Running `setup.sh` without `--model-picker` does not change an existing choice.
 Enabling or disabling changes `~/.bashrc`; open a new shell for it to take effect.
 
+### Lane in the status line
+
+Off by default. It shows `lane:<name>` (`lane:default` without one) in the Claude
+Code status line:
+
+```bash
+/tmp/drsg-harness-kit-*/setup.sh --lane-statusline    # enable during install/update
+~/.drsg-memory/tools/lane-statusline-config.sh enable   # enable independently
+~/.drsg-memory/tools/lane-statusline-config.sh disable  # remove what the kit added
+```
+
+With a plain claude-hud `statusLine` it appends `--extra-cmd` and sets
+`CLAUDE_HUD_ALLOW_EXTRA_CMD=1`, which lets the HUD run that shell command on every
+refresh. With no `statusLine` it writes one that prints only the lane. Any other
+status line, an existing `--extra-cmd`, or a compound command is left unchanged and
+the command exits 1. Reinstalling the HUD status line may drop the lane; run
+`enable` again. The value is the lane declared at startup, not proof of a held
+lease. `install.sh --audit` does not check `statusLine`.
+
 Neither menu appears when stdin or stdout is not a terminal, for `-p`/`--print`,
 `--help` or `--version`, or for a subcommand (`claude mcp …`, `claude attach …`).
 An explicit `--model` skips only the model menu; a configured project lane menu

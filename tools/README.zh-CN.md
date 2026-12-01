@@ -12,6 +12,8 @@
 
 同一个函数还可以在用 `.drsg/lanes` 启用的项目里显示 Event 车道菜单，由 `tools/claude-lane-picker.py` 提供。前提是已启用模型选择器；只想要车道菜单就设 `CLAUDE_PICK_MODEL=0`。详见根目录 README 的同一节。
 
+`lane-statusline-config.sh enable|disable`（或 `setup.sh --lane-statusline`）让状态栏显示声明的 Event 车道，默认关闭。详见根目录 README 的“状态栏显示车道”一节。
+
 ## 代码图路由器与 usage report
 
 运行时 bundle 包含 router 和 usage-report 二进制，但项目配置默认是可选的。使用 `codegraph-router-setup.sh` 配置 router MCP 访问，使用 `codegraph-usage-setup.sh` 配置 Stop hook 报告，或者使用显式的组合封装脚本 `codegraph-hub-setup.sh`。usage report 同时统计本地原生代码图调用和经由 router 的 `codegraph` 调用；它不会由 `install.sh` 或默认的 `setup.sh` 安装。

@@ -239,6 +239,18 @@ CLAUDE_PICK_MODELS="opus fable" claude   # 手动指定选单
 
 不带 `--model-picker` 的普通安装/更新不会改变已有开关状态。开启或关闭会修改 `~/.bashrc`，需在新 shell 中生效。
 
+### 状态栏显示车道
+
+默认关闭。开启后 Claude Code 状态栏显示 `lane:<名>`（未选车道时为 `lane:default`）：
+
+```bash
+/tmp/drsg-harness-kit-*/setup.sh --lane-statusline    # 安装/更新时启用
+~/.drsg-memory/tools/lane-statusline-config.sh enable   # 单独开启
+~/.drsg-memory/tools/lane-statusline-config.sh disable  # 撤销 kit 添加的内容
+```
+
+`statusLine` 是简单的 claude-hud 命令时，会追加 `--extra-cmd` 并设置 `CLAUDE_HUD_ALLOW_EXTRA_CMD=1`，即允许 HUD 每次刷新执行这条 shell 命令。没有配置 `statusLine` 时，写一条只打印车道的命令。其他状态栏、已有 `--extra-cmd` 或复合命令一律不改，命令退出 1。重新安装 HUD 状态栏可能去掉车道显示，再执行一次 `enable`。显示的是启动时声明的车道，不代表已取得租约。`install.sh --audit` 不检查 `statusLine`。
+
 以下情况两个菜单都不弹：stdin 或 stdout 不是终端；参数含 `-p`/`--print`、`--help` 或 `--version`；子命令（`claude mcp …`、`claude attach …`）。显式 `--model` 只跳过模型菜单；已配置项目车道菜单时仍会显示。它是一个 shell 函数，不是包装进程，所以待办轮询仍能找到它要绑定租约的那个 Claude Code 进程。只支持 bash。`CLAUDE_PICK_FORCE_TTY=1` 只给测试用：把 stdin 和 stdout 当成终端。
 
 ## 重新连接后恢复待办轮询
