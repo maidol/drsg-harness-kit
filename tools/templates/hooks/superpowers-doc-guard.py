@@ -727,6 +727,41 @@ def _strip_heredocs(command):
     return "\n".join(kept)
 
 
+_QUOTED_HEREDOC_WRITES = (
+    r"cat[ \t]+>>?[ \t]*[^\s'\"`$;&|<>()#\\*?\[\]{}]+[ \t]+<<(-?)[ \t]*(['\"])([A-Za-z_][A-Za-z0-9_]*)\2",
+    r"cat[ \t]+<<(-?)[ \t]*(['\"])([A-Za-z_][A-Za-z0-9_]*)\2[ \t]+>>?[ \t]*[^\s'\"`$;&|<>()#\\*?\[\]{}]+",
+)
+
+
+def _quoted_heredoc_write_head(command):
+    """Return the text to scan for `$` and backticks.
+
+    Only space and tab count as blanks, as in bash: CR, NBSP, VT and FF are
+    part of the delimiter for bash, so they must never be skipped here.
+    Exempt exactly one shape: a first line `cat > PATH <<'E'` (or `>>`, `<<"E"`,
+    `<<-'E'`, or the redirection after the here-document) with a plain PATH,
+    then body lines, then a terminator that is the first and the last line equal
+    to E. The shell expands nothing in that body, so only the first line is
+    returned. Anything else returns the whole command (fail closed).
+    """
+    import re
+    lines = command.rstrip("\n").split("\n")
+    if len(lines) < 2:
+        return command
+    for pattern in _QUOTED_HEREDOC_WRITES:
+        match = re.fullmatch(pattern, lines[0].strip(" \t"))
+        if match:
+            break
+    else:
+        return command
+    dash, delimiter = match.group(1), match.group(3)
+    ends = [index for index, line in enumerate(lines[1:], 1)
+            if (line.lstrip("\t") if dash else line) == delimiter]
+    if ends != [len(lines) - 1]:
+        return command
+    return lines[0]
+
+
 RELATED_WORD_LIMIT = 5000
 
 
@@ -793,7 +828,7 @@ def _related_unverifiable(command):
     except (ValueError, TypeError):
         return True
     read_only = all(_segment_read_only(segment) for segment in segments)
-    if re.search(r"[$`]|<\(|>\(", command) and not read_only:
+    if re.search(r"[$`]|<\(|>\(", _quoted_heredoc_write_head(command)) and not read_only:
         return True
     for segment in segments:
         executable, _, _ = _command_and_args(segment)

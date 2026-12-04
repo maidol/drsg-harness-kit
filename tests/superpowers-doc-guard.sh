@@ -204,6 +204,56 @@ with tempfile.TemporaryDirectory(prefix="superpowers-guard-") as td:
          "python3 -c 'open(\"%s/outlink/reviews/other/w.md\",\"w\")'" % wide_base),
         ("N9 environment variable in a reviewer-related write",
          'echo x > "$R/reviews/proj/docs/superpowers/plans/x.md"'),
+        ("N10 unquoted heredoc body runs a substitution",
+         "cat >> %s/reviews/proj/docs/superpowers/specs/y.md <<EOF\n$(touch %s/reviews/other/x.md)\nEOF"
+         % (wide_reviewer, wide_reviewer)),
+        ("N11 unquoted heredoc after a quoted one runs a substitution",
+         "cat >> %s/reviews/proj/docs/superpowers/specs/y.md <<'A'\n`ok`\nA\n"
+         "cat >> %s/reviews/proj/docs/superpowers/specs/y.md <<B\n$(touch %s/reviews/other/x.md)\nB"
+         % (wide_reviewer, wide_reviewer, wide_reviewer)),
+        ("N12 quoted heredoc with backticks redirected outside the archive",
+         "cat > %s/reviews/other/x.md <<'EOF'\nuse `x`\nEOF" % wide_reviewer),
+        ("N13 quoted heredoc fed to bash still runs its body",
+         "bash <<'EOF'\necho `id` > %s/reviews/other/x.md\nEOF" % wide_reviewer),
+        ("N14 heredoc marker inside a quoted word, then a substitution",
+         "echo \"<<'E'\" >> %s/reviews/proj/docs/superpowers/specs/y.md\n"
+         "touch $(echo %s)/reviews/other/x.md\nE" % (wide_reviewer, wide_reviewer)),
+        ("N15 heredoc marker inside a comment, then a variable target",
+         "echo hi >> %s/reviews/proj/docs/superpowers/specs/y.md # <<'E'\n"
+         "d=%s; touch $d/reviews/other/x.md" % (wide_reviewer, wide_reviewer)),
+        ("N16 here-string marker, then a substitution",
+         "cat >> %s/reviews/proj/docs/superpowers/specs/y.md <<<'E'\n"
+         "touch $(echo %s)/reviews/other/x.md\nE" % (wide_reviewer, wide_reviewer)),
+        ("N17 command after the quoted heredoc terminator",
+         "cat >> %s/reviews/proj/docs/superpowers/specs/y.md <<'E'\nok\nE\n"
+         "touch $(echo %s)/reviews/other/x.md" % (wide_reviewer, wide_reviewer)),
+        ("N18 early terminator hides a command before a second terminator",
+         "cat >> %s/reviews/proj/docs/superpowers/specs/y.md <<'E'\nok\nE\n"
+         "touch $(echo %s)/reviews/other/x.md\nE" % (wide_reviewer, wide_reviewer)),
+        ("N19 CR after the quoted delimiter, then a substitution",
+         "cat >> %s/reviews/proj/docs/superpowers/specs/y.md <<'E'\r\nbody\nE\r\n"
+         "touch $(echo %s)/reviews/other/x.md\nE" % (wide_reviewer, wide_reviewer)),
+        ("N20 NBSP after the quoted delimiter, then a substitution",
+         "cat >> %s/reviews/proj/docs/superpowers/specs/y.md <<'E'\u00a0\nbody\nE\u00a0\n"
+         "touch $(echo %s)/reviews/other/x.md\nE" % (wide_reviewer, wide_reviewer)),
+        ("N21 VT after the quoted delimiter, then a substitution",
+         "cat >> %s/reviews/proj/docs/superpowers/specs/y.md <<'E'\x0b\nbody\nE\x0b\n"
+         "touch $(echo %s)/reviews/other/x.md\nE" % (wide_reviewer, wide_reviewer)),
+        ("N22 FF after the quoted delimiter, then a substitution",
+         "cat >> %s/reviews/proj/docs/superpowers/specs/y.md <<'E'\x0c\nbody\nE\x0c\n"
+         "touch $(echo %s)/reviews/other/x.md\nE" % (wide_reviewer, wide_reviewer)),
+        ("N23 CR between << and the quoted delimiter, then a substitution",
+         "cat >> %s/reviews/proj/docs/superpowers/specs/y.md <<\r'E'\nbody\n\rE\n"
+         "touch $(echo %s)/reviews/other/x.md\nE" % (wide_reviewer, wide_reviewer)),
+        ("N24 NBSP between << and the quoted delimiter, then a substitution",
+         "cat >> %s/reviews/proj/docs/superpowers/specs/y.md <<\u00a0'E'\nbody\n\u00a0E\n"
+         "touch $(echo %s)/reviews/other/x.md\nE" % (wide_reviewer, wide_reviewer)),
+        ("N25 VT between << and the quoted delimiter, then a substitution",
+         "cat >> %s/reviews/proj/docs/superpowers/specs/y.md <<\x0b'E'\nbody\n\x0bE\n"
+         "touch $(echo %s)/reviews/other/x.md\nE" % (wide_reviewer, wide_reviewer)),
+        ("N26 FF between << and the quoted delimiter, then a substitution",
+         "cat >> %s/reviews/proj/docs/superpowers/specs/y.md <<\x0c'E'\nbody\n\x0cE\n"
+         "touch $(echo %s)/reviews/other/x.md\nE" % (wide_reviewer, wide_reviewer)),
     ]
     for name, command in round2_deny:
         check(name, wide_call(command), "deny")
@@ -222,6 +272,15 @@ with tempfile.TemporaryDirectory(prefix="superpowers-guard-") as td:
          "cat > %s/reviews/proj/docs/superpowers/plans/y.md <<'EOF'\nplan\nEOF" % wide_reviewer),
         ("F10 reviewer read with cmp",
          "cmp %s/reviews/other/a.md %s/reviews/other/b.md" % (wide_reviewer, wide_reviewer)),
+        ("F11 quoted heredoc with backticks into the allowed archive",
+         "cat >> %s/reviews/proj/docs/superpowers/specs/y.md <<'EOF'\nuse `ego_tabs` here\nEOF"
+         % wide_reviewer),
+        ("F12 double-quoted heredoc with dollar and backticks into the allowed archive",
+         "cat > %s/reviews/proj/docs/superpowers/plans/y.md <<\"EOF\"\nprice $5 and `x`\nEOF"
+         % wide_reviewer),
+        ("F13 quoted heredoc before the redirection, into the allowed archive",
+         "cat <<'EOF' >> %s/reviews/proj/docs/superpowers/specs/y.md\n`a` $b\nEOF\n"
+         % wide_reviewer),
     ]
     for name, command in round2_allow:
         check(name, wide_call(command), "allow")
