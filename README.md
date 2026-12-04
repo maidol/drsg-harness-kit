@@ -80,6 +80,9 @@ pass `--no-main-branch-workflow` or run the standalone toggle. The opt-out is
 remembered in `$CLAUDE_CONFIG_DIR/.main-branch-workflow.disabled` (normally
 `~/.claude/.main-branch-workflow.disabled`); `status` reports the current state.
 A hand-written duplicate remains yours to remove if redundant.
+On a non-default branch the rule asks once before a session's first commit; a
+reviewer's `验收通过并授权提交` handoff whose target branch equals the current
+branch counts as that confirmation, so the executor commits without asking.
 
 ```bash
 /tmp/drsg-harness-kit-*/setup.sh --no-main-branch-workflow  # opt out during setup

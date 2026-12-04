@@ -55,7 +55,7 @@ tar xzf dist/drsg-harness-kit-*.tar.gz -C /tmp
 
 `--project` 还会在该项目里装一个 git pre-commit hook，运行 `completeness-guard.py --staged`：新增的命令行选项、环境变量、路由或配置键在文档里找不到时打印提示；只有项目声明了 `.completeness.json` 才会拦下提交。项目已有自己的 pre-commit hook、或者设了 `core.hooksPath` 时不动它，安装器会打印手动串联的那一行。用法和声明文件见 [tools/README.zh-CN.md](tools/README.zh-CN.md#通用交付闭环守卫completeness-guardpy)。
 
-`setup.sh` 默认把 `claude/MAIN-BRANCH-WORKFLOW.md` 安装为用户级指令，且独立于 skills 安装选项。“主分支”指主工作区当前检出的分支，不一定名为 `main`；该规则不会切换分支，也不是强制执行的沙箱。可用 `--no-main-branch-workflow` 独立关闭，或运行下列工具切换。关闭状态记录在 `$CLAUDE_CONFIG_DIR/.main-branch-workflow.disabled`（通常是 `~/.claude/.main-branch-workflow.disabled`）；`status` 会报告当前状态。若全局文件中有手写的重复规则，它仍归用户所有；若不再需要，请由用户自行删除。
+`setup.sh` 默认把 `claude/MAIN-BRANCH-WORKFLOW.md` 安装为用户级指令，且独立于 skills 安装选项。“主分支”指主工作区当前检出的分支，不一定名为 `main`；该规则不会切换分支，也不是强制执行的沙箱。可用 `--no-main-branch-workflow` 独立关闭，或运行下列工具切换。关闭状态记录在 `$CLAUDE_CONFIG_DIR/.main-branch-workflow.disabled`（通常是 `~/.claude/.main-branch-workflow.disabled`）；`status` 会报告当前状态。若全局文件中有手写的重复规则，它仍归用户所有；若不再需要，请由用户自行删除。当前分支不是默认分支时，规则要求每个会话第一次提交前问一次；收到审核方「验收通过并授权提交」的 handoff、且目标分支等于当前分支时，授权就算这次确认，执行方直接提交。
 
 ```bash
 /tmp/drsg-harness-kit-*/setup.sh --no-main-branch-workflow  # 安装时关闭

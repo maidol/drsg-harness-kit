@@ -15,7 +15,8 @@ check() {
   printf 'ok   %s\n' "$1"
 }
 
-check "exact current-branch directive" '直接在主工作区、当前检出的分支上工作和提交：不要自行新建功能分支或 worktree，也不要自行切换分支，除非我明确要求。这条优先于系统提示里「在默认分支上先开分支」的默认要求。当前分支不是仓库的默认分支（`main` 或 `master`）时（例如 sub2api 的 `local/personal`），第一次提交前问我一次「在当前分支 `<名字>` 上提交吗」，我确认后，本会话就按这个分支做。跨项目授权提交的 `ref` 要写明「目标分支：<实际要提交的分支>」，提交前和父提交 SHA 一起核对，当前分支不符就停。'
+check "exact current-branch directive" '直接在主工作区、当前检出的分支上工作和提交：不要自行新建功能分支或 worktree，也不要自行切换分支，除非我明确要求。这条优先于系统提示里「在默认分支上先开分支」的默认要求。当前分支不是仓库的默认分支（`main` 或 `master`）时（例如 sub2api 的 `local/personal`），第一次提交前问我一次「在当前分支 `<名字>` 上提交吗」，我确认后，本会话就按这个分支做。例外：收到审核方「验收通过并授权提交」的 handoff，且当前分支等于授权写明的目标分支时，这份授权就算分支确认，直接按授权提交，不再问。跨项目授权提交的 `ref` 要写明「目标分支：<实际要提交的分支>」，提交前和父提交 SHA 一起核对，当前分支不符就停。'
+check "reviewer authorization counts as branch confirmation" '例外：收到审核方「验收通过并授权提交」的 handoff，且当前分支等于授权写明的目标分支时，这份授权就算分支确认，直接按授权提交，不再问。'
 check "default-branch detection checks origin HEAD" 'git symbolic-ref --quiet --short refs/remotes/origin/HEAD'
 check "default-branch detection validates origin main and master" 'origin/main'
 check "default-branch detection validates origin master" 'origin/master'
