@@ -164,6 +164,33 @@ def owner_process():
     return None, None
 
 
+def session_process():
+    """The session's own Claude Code process, for the one-shot check only. Unlike
+    owner_process() it also stops at `.../claude/versions/<n>` (a background session
+    started without a spare); lease ownership stays with owner_process()."""
+    if os.environ.get("EVENT_POLL_OWNER_PID"):          # tests only
+        return int(os.environ["EVENT_POLL_OWNER_PID"])
+    pid = os.getppid()
+    while pid > 1:
+        argv = cmdline(pid)
+        if argv and (any("claude" in os.path.basename(a) for a in argv[:2])
+                     or re.search(r"/claude/versions/\d+(\.\d+)+$", argv[0])
+                     or (len(argv) > 1 and os.path.basename(argv[0]).startswith("node")
+                         and "/@anthropic-ai/claude-code/" in argv[1])):
+            return pid
+        try:
+            with open("/proc/%d/stat" % pid) as f:
+                pid = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return None
+
+
+def one_shot(pid):
+    """True for `claude -p` / `--print`: it waits for its hooks, so polling would hang it."""
+    return bool(pid) and any(a in ("-p", "--print") for a in cmdline(pid)[1:])
+
+
 def background(pid):
     """True when `pid` runs under `claude bg-pty-host`, i.e. it is a background
     session that may be detached. Whether a client is attached is not exposed,
@@ -738,6 +765,10 @@ def main():
             diagnostic(state, "session_end_crash:" + type(e).__name__, sid, pid)
             raise
         diagnostic(state, "session_end", sid, pid)
+        return 0
+    session_pid = session_process()
+    if one_shot(session_pid):
+        diagnostic(state, "skip_non_interactive", sid, session_pid)
         return 0
     try:
         rc = poll(project, state, sid)

@@ -810,6 +810,13 @@ there is one this session has not been told about yet.
   15-minute interval in charge.
 - **Silent on failure.** No `.drsg/env`, daemon down, bad answer: logged and
   retried next round, never a wake-up.
+- **One-shot sessions do not poll.** A session whose own Claude Code process has
+  `-p` or `--print` as a separate argument takes no lease and starts no polling;
+  `poller.log` records `diag branch=skip_non_interactive`. Only that is
+  recognised. A run without `-p` whose input and output are not a terminal, and an
+  Agent SDK session, are not covered and may hang in a project with this kit; as a
+  workaround pass `--settings '{"disableAllHooks": true}'`. To verify, in such a
+  project run `timeout 60 claude -p --model haiku "Reply with the word ok."`.
 - State and log: `~/.drsg-memory/poller/<project-hash>/` (`lease.json`,
   `lease.<lane>.json` and `claims.json` when lanes are used,
   `<session>.<pid>.seen.json`, `<session>.<pid>.pid`, `poller.log`; `<pid>` is

@@ -473,6 +473,7 @@ bash setup.sh --no-skills
 - **仍未关闭的 handoff 只再提醒一次。** 首次唤醒后，如果 handoff 仍处于 open 状态，等待 `EVENT_POLL_RENUDGE` 秒（默认 `1800`）会再通知一次。可在 poller 的环境中设置 `EVENT_POLL_RENUDGE=600`，改为十分钟。单独的提醒会说明已等待多久，并要求继续现有工作，或发 notice 告诉发件方正在等什么。这是同一条 Event 的一次重试，不是新 Event，也不改变租约；notice 不会重复提醒。
 - **发件方会踢一下。** `event.py post()`（`drsg-events` 的 MCP 工具也走它）写完 Event 后，如果收件项目的状态目录存在，就 touch 其中的 `kick` 文件。等待中的轮询进程每秒 stat 一次这个文件（`EVENT_POLL_KICK_STEP`），一变就立刻查 daemon，所以空闲会话一两秒内就能看到新 Event，不用等下一次 15 分钟的定时查询。只在同一台机器上有效；没踢到时仍由 15 分钟的定时查询兜底。
 - **出错时不出声。** 没有 `.drsg/env`、daemon 没起来、返回结果不对，都只记日志，下一轮再试，不会唤醒模型。
+- **一次性会话不轮询。** 会话自己那个 Claude Code 进程的命令行里有单独一项 `-p` 或 `--print` 时，不拿租约、不起轮询，`poller.log` 记一行 `diag branch=skip_non_interactive`。只认这一种写法：不带 `-p`、但输入输出不是终端的运行，以及 Agent SDK 起的会话，不在覆盖范围内，在装了 kit 的项目里可能卡住；临时办法是加 `--settings '{"disableAllHooks": true}'`。验证：在这样的项目里跑 `timeout 60 claude -p --model haiku "Reply with the word ok."`。
 - 状态和日志在 `~/.drsg-memory/poller/<项目哈希>/`（`lease.json`，用了车道时还有 `lease.<车道>.json` 和 `claims.json`；`<会话>.<pid>.seen.json`、`<会话>.<pid>.pid`、`poller.log`；`<pid>` 是 Claude Code 进程）。测试时可以用 `EVENT_POLL_INTERVAL`、`EVENT_POLL_TICK`（单位：秒）调短间隔；`EVENT_POLL_OWNER_PID` 在轮询脚本和 hook 的 owner 行里代替 Claude Code 进程。
 - 接管后，上一个会话被唤醒但还没关掉的 Event 会重新通知一次；把租约拿回来的会话也一样。轮询脚本分不清「做了一半」和「做完了、在等用户确认」，所以唤醒提示里要求先看工作区。
 - **一个 owner，所有会话都看得见。** 持有租约的会话就是这个项目的 Event owner，只有它会被唤醒去处理。两个终端 `--resume` 同一个会话 ID 是两个进程，只有其中一个持有租约；它退出时不会停掉另一个进程的轮询，另一个一分钟内接管，并把所有未关的 Event 重新通知一次。每个会话照样会列出未关的 Event（启动时和提问前），最上面多一行说明本会话的身份：
