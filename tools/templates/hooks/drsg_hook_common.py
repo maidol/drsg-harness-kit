@@ -117,19 +117,55 @@ def _claude_pid():
     return None
 
 
-def _hook_lanes(pid):
+def _environ_value(pid, name):
     try:
         with open("/proc/%d/environ" % pid, "rb") as stream:
             items = stream.read().split(b"\0")
     except (OSError, TypeError):
-        return ["*"]
+        return None
+    prefix = (name + "=").encode()
     for item in items:
-        if item.startswith(b"DRSG_EVENT_LANES="):
-            names = item[len(b"DRSG_EVENT_LANES="):].decode("utf-8", "replace").split(",")
-            lanes = sorted({name.strip() for name in names
-                            if re.match(r"^[A-Za-z0-9._-]+$", name.strip())})
-            return lanes or ["*"]
-    return ["*"]
+        if item.startswith(prefix):
+            return item[len(prefix):].decode("utf-8", "replace")
+    return None
+
+
+def _lane_list(value):
+    names = (value or "").split(",")
+    return sorted({name.strip() for name in names
+                   if re.match(r"^[A-Za-z0-9._-]+$", name.strip())}) or ["*"]
+
+
+def _hook_lane_source(pid):
+    """(lanes, source note) by the rules of event.py process_lanes(); `pid` must
+    be this hook's own identity process. The note is None for a foreground one."""
+    try:
+        with open("/proc/%d/cmdline" % pid, "rb") as stream:
+            argv = stream.read().split(b"\0")
+    except (OSError, TypeError):
+        return ["*"], None
+    if b"--bg-spare" not in argv and b"--bg-pty-host" not in argv:
+        return _lane_list(_environ_value(pid, "DRSG_EVENT_LANES")), None
+    if pid != _claude_pid():
+        return ["*"], "认不出：查询的不是本会话进程"
+    own = os.environ.get("DRSG_BG_LANES")
+    lanes = ["*"]
+    if not own:
+        note = "默认，未声明 DRSG_BG_LANES"
+    elif own == _environ_value(pid, "DRSG_BG_LANES"):
+        note = "认不出，DRSG_BG_LANES 与后台服务带的值相同，按默认车道"
+    else:
+        lanes = _lane_list(own)
+        note = ("认不出，DRSG_BG_LANES 里没有可用的车道名，按默认车道"
+                if lanes == ["*"] else "本会话声明")
+    old = os.environ.get("DRSG_EVENT_LANES")
+    if old is not None and old != _environ_value(pid, "DRSG_EVENT_LANES"):
+        note += "；后台会话不认 DRSG_EVENT_LANES，请改用 DRSG_BG_LANES"
+    return lanes, note
+
+
+def _hook_lanes(pid):
+    return _hook_lane_source(pid)[0]
 
 
 def _hook_lease(state, lane):
@@ -355,12 +391,14 @@ def commit_resume_lane_change(proj_dir, sid, pending):
 def _owner_context(proj_dir, sid, source):
     try:
         pid = _claude_pid()
-        lanes = _hook_lanes(pid)
+        lanes, note = _hook_lane_source(pid)
         state = os.path.join(os.environ.get("DRSG_MEM_DIR") or os.path.expanduser("~/.drsg-memory"),
                              "poller", hashlib.sha1(os.path.realpath(proj_dir).encode()).hexdigest()[:12])
         status = _lane_owner_line(state, sid, pid, lanes, proj_dir) if lanes != ["*"] else event_owner(proj_dir, sid)
         shown_lanes = "默认车道" if lanes == ["*"] else "、".join(lanes)
         status = re.sub(r"[\r\n]+", " ", status or "owner 状态暂不可用")
+        if note:
+            shown_lanes += "（后台会话：%s）" % note
         return ("当前声明车道 %s；pid %s；来源 %s；%s 以本条为准，更早的车道声明作废。"
                 % (shown_lanes, pid, source, status))
     except Exception:

@@ -967,6 +967,7 @@ def _claude_process():
 # without the variable holds. The default lane's lease keeps its old file name,
 # so a project nobody declares lanes for behaves exactly as before.
 LANES_ENV = "DRSG_EVENT_LANES"
+BG_LANES_ENV = "DRSG_BG_LANES"
 DEFAULT_LANE = "*"
 LANE_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 GONE = ("T", "t", "Z", "X")
@@ -978,23 +979,46 @@ def poller_state(project):
                         "poller", hashlib.sha1(os.path.realpath(project).encode()).hexdigest()[:12])
 
 
-def process_lanes(pid):
-    """Lanes the Claude Code process `pid` was started for, read from ITS
-    environment in /proc — not from this process's — so the poller, the hooks
-    and event_done all answer for the same process. [DEFAULT_LANE] when it
-    names none or none of the names is usable."""
+def _environ_value(pid, name):
+    """`name` in the environment `pid` was started with (/proc), None when unset."""
     try:
         with open("/proc/%d/environ" % pid, "rb") as f:
             items = f.read().split(b"\0")
     except (OSError, TypeError):
-        return [DEFAULT_LANE]
-    prefix = (LANES_ENV + "=").encode()
+        return None
+    prefix = (name + "=").encode()
     for item in items:
         if item.startswith(prefix):
-            names = item[len(prefix):].decode("utf-8", "replace").split(",")
-            lanes = sorted({n.strip() for n in names if LANE_RE.match(n.strip())})
-            return lanes or [DEFAULT_LANE]
-    return [DEFAULT_LANE]
+            return item[len(prefix):].decode("utf-8", "replace")
+    return None
+
+
+def _lane_list(value):
+    names = (value or "").split(",")
+    return sorted({n.strip() for n in names if LANE_RE.match(n.strip())}) or [DEFAULT_LANE]
+
+
+def process_lanes(pid):
+    """Lanes of the Claude Code process `pid`; pass the caller's OWN identity
+    process. A foreground one: DRSG_EVENT_LANES from ITS environment in /proc,
+    so the poller, the hooks and event_done answer for the same process. A
+    background one (`--bg-spare` / `--bg-pty-host`) has the background
+    service's environment there, so DRSG_BG_LANES (set with `--settings`) is
+    read from THIS process instead; a value equal to the service's counts as
+    inherited, and any other pid as undeclared. [DEFAULT_LANE] when none."""
+    try:
+        with open("/proc/%d/cmdline" % pid, "rb") as f:
+            argv = f.read().split(b"\0")
+    except (OSError, TypeError):
+        return [DEFAULT_LANE]
+    if b"--bg-spare" not in argv and b"--bg-pty-host" not in argv:
+        return _lane_list(_environ_value(pid, LANES_ENV))
+    if pid != _claude_process()[0]:
+        return [DEFAULT_LANE]
+    own = os.environ.get(BG_LANES_ENV)
+    if own == _environ_value(pid, BG_LANES_ENV):
+        return [DEFAULT_LANE]
+    return _lane_list(own)
 
 
 def lease_name(lane):
