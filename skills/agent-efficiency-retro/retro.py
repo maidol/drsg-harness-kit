@@ -72,6 +72,7 @@ def analyse(rows):
     nsf = []              # no such file 报错的命令
     posts = []            # (时间, tool_use id, 工具名, 输入)：审核方发出的判定候选
     errored = set()       # 返回 is_error 的 tool_use id
+    replies = {}          # event_reply 的 tool_use id -> (时间, 工具名, 输入)，等结果里读出收件项目
     seen_msg = set()
     prev_user_t = None
     last_t = None
@@ -85,6 +86,8 @@ def analyse(rows):
                     calls.append((c['name'], c.get('input', {})))
                     if c['name'].endswith(('__event_post', '__commit_auth_post')):
                         posts.append((t, c['id'], c['name'], c.get('input', {})))
+                    elif c['name'].endswith('__event_reply'):
+                        replies[c['id']] = (t, c['name'], c.get('input', {}))
                     per_msg[mid] += 1
             if mid not in seen_msg:
                 seen_msg.add(mid)
@@ -108,6 +111,12 @@ def analyse(rows):
                             errored.add(c.get('tool_use_id'))
                         out = c.get('content')
                         out = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False)
+                        reply = replies.pop(c.get('tool_use_id'), None)
+                        posted = re.search(r'posted evt-\S+? to (/[^\s"\\]+)', out)
+                        if reply and posted:
+                            rt, rname, rinp = reply
+                            posts.append((rt, c.get('tool_use_id'), rname,
+                                          dict(rinp, recipient=posted.group(1))))
                         if 'no such file or directory' in out.lower():
                             name, inp = pending.get(c.get('tool_use_id'), ('?', {}))
                             nsf.append((inp.get('command') or inp.get('file_path') or name)[:80])
@@ -221,7 +230,7 @@ def escape_origin(ref, since):
 def verdicts(posts, since):
     """第 7 节：验收判定与标注的验收逃逸。按收件项目分单：同一项目同时只做一单，
     一次「通过」结束一单，之前的「不通过」都算这一单的轮次。"""
-    print('\n## 7. 验收判定（本范围内发出的 event_post / commit_auth_post）')
+    print('\n## 7. 验收判定（本范围内发出的 event_post / event_reply / commit_auth_post）')
     seq = collections.defaultdict(list)       # 收件项目 -> [是否通过]
     reasons, layers = collections.Counter(), collections.Counter()
     npass = nfail = nesc = nreview = ndesign = 0

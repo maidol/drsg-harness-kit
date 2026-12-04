@@ -81,6 +81,44 @@ check verdict_tasks "$(echo "$OUT" | grep -o '结单 [0-9]* 单，首次验收�
 check verdict_reasons "$(echo "$OUT" | grep '^原因类别:')" "原因类别: 漏测边界 1, 判据缺失 1, 范围偏移 1, 未标类别 1"
 check verdict_layers "$(echo "$OUT" | grep '^按层:')" "按层: 计划/验收测试 2, 判据 1"
 check plan_reviews "$(echo "$OUT" | grep -o '设计/计划评审 [0-9]* 次，设计层退回 [0-9]* 次')" "设计/计划评审 2 次，设计层退回 1 次"
+check verdict_header "$(echo "$OUT" | grep '^## 7\.')" "## 7. 验收判定（本范围内发出的 event_post / event_reply / commit_auth_post）"
+
+# Verdicts sent with event_reply: the input names no recipient, the tool result
+# does ("posted <key> to <path>"). Project /p/d: a fail (string result), then a
+# pass (list result, path followed by an escaped newline once dumped). A reply
+# that errored and one whose result has no "posted ... to" must not count.
+mkdir -p "$T/home/.claude/projects/-replies"
+python3 - "$T/home/.claude/projects/-replies/s.jsonl" <<'PY'
+import json
+import sys
+
+replies = [
+    ({"event_key": "evt-x-1796000000-aaaaaa", "summary": "验收不通过：[漏测边界] 少一条"},
+     "posted evt-p-d-1796000001-bbbbbb to /p/d", False),
+    ({"event_key": "evt-x-1796000002-cccccc", "summary": "验收不通过：[约定不符] 发送失败"},
+     "posted evt-p-d-1796000003-dddddd to /p/d", True),
+    ({"event_key": "evt-x-1796000004-eeeeee", "summary": "验收通过：没投递出去"},
+     "refused: invalid_reference", False),
+    ({"event_key": "evt-x-1796000006-ffffff", "summary": "验收通过：好了"},
+     [{"type": "text", "text": "posted evt-p-d-1796000007-abcdef to /p/d\nadvice: none"}], False),
+]
+with open(sys.argv[1], "w", encoding="utf-8") as fh:
+    for i, (inp, result, errored) in enumerate(replies):
+        t = "2026-12-05T00:%02d:00Z" % i
+        use = {"type": "tool_use", "id": f"r-{i}", "name": "mcp__drsg-events__event_reply", "input": inp}
+        fh.write(json.dumps({"type": "assistant", "timestamp": t,
+                             "message": {"id": f"rm{i}", "content": [use]}}, ensure_ascii=False) + "\n")
+        res = {"type": "tool_result", "tool_use_id": f"r-{i}", "content": result}
+        if errored:
+            res["is_error"] = True
+        fh.write(json.dumps({"type": "user", "timestamp": t,
+                             "message": {"content": [res]}}, ensure_ascii=False) + "\n")
+PY
+
+OUT="$(HOME="$T/home" python3 "$RETRO" --project='-replies' 2>&1)"
+check reply_totals "$(echo "$OUT" | grep -o '验收判定 [0-9]* 次：通过 [0-9]*，不通过 [0-9]*（其中升级 [0-9]*）')" "验收判定 2 次：通过 1，不通过 1（其中升级 0）"
+check reply_tasks "$(echo "$OUT" | grep -o '结单 [0-9]* 单，首次验收通过 [0-9]* 单（[0-9]*%），平均 [0-9.]* 轮；未结 [0-9]* 单')" "结单 1 单，首次验收通过 0 单（0%），平均 2.0 轮；未结 0 单"
+check reply_reasons "$(echo "$OUT" | grep '^原因类别:')" "原因类别: 漏测边界 1"
 
 printf '\nPASS %d/%d\n' "$OK" "$RAN"
 [ "$OK" -eq "$RAN" ]
