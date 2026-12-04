@@ -685,6 +685,32 @@ def bash_category(command):
         return None
 
 
+PART = ("\nDenied part: command %d of %d (%s, %s file); the other %d did not run "
+        "either. Send them again without this part, and replace this part with a "
+        "structure-only read from above.")
+PART_ZH = ("\n被拒的是第 %d 段（共 %d 段，%s，读 %s 类文件）；其余 %d 段也没有运行："
+           "去掉这一段后重发，这一段改用上面的只读结构写法。")
+
+
+def _denied_part(hook):
+    """Which part of a compound Bash command was denied: its number and its
+    program, a name from READERS, GREPS or jq. Never echoes command text.
+    Read and Grep have no command, so they get nothing."""
+    try:
+        parts = segments(hook["tool_input"].get("command") or "")
+        if len(parts) < 2:
+            return ""
+        for number, seg in enumerate(parts, 1):
+            cat = segment_category(seg)
+            if cat:
+                program = os.path.basename(_strip_prefix(shlex.split(seg, posix=True))[0])
+                args = (number, len(parts), program, cat, len(parts) - 1)
+                return PART % args + PART_ZH % args
+    except (ParseError, ValueError):
+        return ""
+    return ""
+
+
 def decide(hook):
     tool = hook.get("tool_name")
     inp = hook.get("tool_input")
@@ -712,7 +738,7 @@ def main():
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
-            "permissionDecisionReason": REASON % cat,
+            "permissionDecisionReason": REASON % cat + _denied_part(hook),
         }}, ensure_ascii=False))
 
 

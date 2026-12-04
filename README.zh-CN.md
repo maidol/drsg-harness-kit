@@ -416,7 +416,7 @@ python3 -c 'import json, os; d=json.load(open(os.path.expanduser("~/.claude/sett
 
 ## 敏感文件读取守卫（`sensitive-file-read-guard.py`）
 
-`setup.sh` 会把这个脚本注册成 `~/.claude/settings.json` 里的全局 `PreToolUse` 钩子，matcher 是 `Bash|Read|Grep`（`--no-sensitive-read-guard` 可跳过）。凡是会把可能带凭据的文件整段打出来的工具调用，在执行前就被拒绝：那些内容会进会话记录，并随下一轮请求发给模型。拒绝理由只写文件类别和安全的替代写法，不回显命令。
+`setup.sh` 会把这个脚本注册成 `~/.claude/settings.json` 里的全局 `PreToolUse` 钩子，matcher 是 `Bash|Read|Grep`（`--no-sensitive-read-guard` 可跳过）。凡是会把可能带凭据的文件整段打出来的工具调用，在执行前就被拒绝：那些内容会进会话记录，并随下一轮请求发给模型。拒绝理由只写文件类别和安全的替代写法，不回显命令。复合命令里有一段被拒时，拒绝理由还会写出是第几段、哪个读取程序，例如 `被拒的是第 2 段（共 3 段，jq，读 claude-config 类文件）`，方便把其余几段单独重发；程序名取自守卫内置的读取程序清单，仍不回显命令文本。
 
 - **拒绝**：用 `cat`、`head`、`tail`、`less`、`sed`、`awk` 等读取命令（包括 `|`、`&&`、`;` 之后和 `$(...)` 里面）读 `.mcp.json`、`~/.claude.json`、`.claude/settings.json`、`settings.local.json`、`.env`、`.env.*`、`*.env`、`.netrc`、`.npmrc`、`.pypirc`、`*.pem`、`*.key`、`id_rsa*`、`id_ed25519*`，以及它们的副本（`*.new`、`*.tmp`、`*.bak*`、`*.orig`、`*.old`、`*.save`）；不带 `-c/-l/-L/-q` 的 `grep`/`rg`；过滤器会打出值的 `jq`；`Read`；`output_mode: content` 的 `Grep`。
 - **放行**：每一项输出都只是键名、计数、类型、布尔值（`has`、`==`、`test` 等）、字面量、`type`/`url`/`command`/`matcher` 字段，或停留在 settings 的 `hooks` 里的路径（`.hooks.PreToolUse[].matcher`、`.hooks.SessionStart`）的 `jq`，这些可以用 `,`、`|`、`[...]`、`{...}`、`select`、`map`、`join`、`to_entries`（它的 `.key` 是键名）等组合，每一部分都放行的 `"\(...)"` 字符串也放行；`--arg`/`--argjson` 绑定的 `$name` 是命令行上的值，其余 `$var`（包括 `--slurpfile`/`--rawfile` 读进来的）、`env`、`input`、`debug` 以及不在清单里的函数一律拒绝；输出重定向到敏感文件本身或它的副本的 `jq`，也就是改文件的写法 `jq '<filter>' f > f.new && mv f.new f`（重定向到其他文件，例如 `/tmp/x`，照样拒绝）；`grep -c/-l/-L/-q`；`ls`、`stat`、`wc`；`source` 一个 env 文件、往里面写；heredoc 正文里的内容（那是数据，不是命令）；以及 `*.example*`、`*.sample`、`*.template`、`*.pub`。

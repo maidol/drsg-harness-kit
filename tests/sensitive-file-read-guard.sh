@@ -108,6 +108,24 @@ actual_reason() {
   esac
 }
 
+actual_part() {
+  local key="$1" output
+  case "$key" in
+    multi|multi-zh) output="$(bash_d "pwd; jq -r '.env.X' ~/.claude/settings.json; ls /tmp")" ;;
+    single) output="$(bash_d 'cat /secret-dir-name/.mcp.json')" ;;
+    no-echo|no-echo-part) output="$(bash_d 'cd /x && FOO=1 cat /secret-dir-name/.env')" ;;
+    unparsed) output="$(bash_d "pwd; cat .mcp.json 'oops")" ;;
+    read) output="$(decision Read '{"file_path": "/x/.mcp.json"}')" ;;
+  esac
+  case "$key" in
+    multi) printf '%s' "$output" | grep -cF 'Denied part: command 2 of 3 (jq, claude-config file); the other 2 did not run either.' ;;
+    multi-zh) printf '%s' "$output" | grep -cF '被拒的是第 2 段（共 3 段，jq，读 claude-config 类文件）；其余 2 段也没有运行' ;;
+    no-echo) printf '%s' "$output" | grep -c 'secret-dir-name' ;;
+    no-echo-part) printf '%s' "$output" | grep -cF 'Denied part: command 2 of 2 (cat, env file)' ;;
+    single|unparsed|read) printf '%s' "$output" | grep -c 'Denied part' ;;
+  esac
+}
+
 # --- denied: the two incident commands first ---
 check "incident 10-19: cat .mcp.json || true" deny actual_first_bash 'cat .mcp.json || true'
 check "incident 10-18: cat .mcp.json | head -20" deny actual_first_bash 'cat .mcp.json | head -20'
@@ -233,6 +251,13 @@ check "reason does not echo the command" 0 actual_reason no-command
 check "reason says to run a config read alone" 1 actual_reason separate
 check "reason gives the grep -c count alternative" 1 actual_reason count
 check "reason says to run a config read alone (zh)" 1 actual_reason separate-zh
+check "P1 compound denial names the denied part" 1 actual_part multi
+check "P2 compound denial names the denied part (zh)" 1 actual_part multi-zh
+check "P3 single command gets no part line" 0 actual_part single
+check "P4 part line does not echo the command" 0 actual_part no-echo
+check "P5 part line names the reader program" 1 actual_part no-echo-part
+check "P6 unparseable command gets no part line" 0 actual_part unparsed
+check "P7 Read denial gets no part line" 0 actual_part read
 
 actual_setup() {
   local mode="$1" result
