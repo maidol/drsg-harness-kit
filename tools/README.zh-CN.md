@@ -96,7 +96,7 @@ Usage 行按 `(项目标签, assistant message.id)` 去重。副本中相同的�
 
 ### 默认工作流权限
 
-`workflow_permissions.py` 分两层管理权限。普通 `setup.sh`（包括 `--no-skills`）向用户级 `settings.json` 合并 `Edit(//tmp/**)` 和带标记的 `autoMode.allow` 文案；目录取 `CLAUDE_CONFIG_DIR`，默认 `~/.claude`。项目安装向 `.claude/settings.local.json` 合并七个精确的 `mcp__drsg-events__` allow：`event_list`、`event_post`、`event_reply`、`event_done`、`event_take`、`commit_auth_post`、`commit_auth_apply`，不用通配符放行未来工具。批量 setup 复用同一个项目安装器。
+`workflow_permissions.py` 分两层管理权限。普通 `setup.sh`（包括 `--no-skills`）向用户级 `settings.json` 合并 `Edit(//tmp/**)` 和带标记的 `autoMode.allow` 文案；目录取 `CLAUDE_CONFIG_DIR`，默认 `~/.claude`。项目安装向 `.claude/settings.local.json` 合并精确的 allow：七个 `mcp__drsg-events__` 工具（`event_list`、`event_post`、`event_reply`、`event_done`、`event_take`、`commit_auth_post`、`commit_auth_apply`），以及 20 个只读的代码图工具，auto mode 调用它们时不再经过分类器：十四个 `mcp__drsg-watch__` 工具（`affected`、`attachments`、`context`、`describe`、`describe_plane`、`fathom`、`get_node`、`history`、`impact`、`list_planes`、`mounts`、`recall`、`trace`、`traverse`），六个 `mcp__codegraph__` 工具（`graph_repos`、`graph_context`、`graph_impact`、`graph_trace`、`graph_describe`、`graph_describe_plane`）。有意不放行：`cypher`、`query`、`graph_cypher`（能写）；`search`、`hybrid`（会把查询文本发给 embedding 服务）；`snippet`、`graph_snippet`、`grep`、`graph_grep`（会返回文件原文，凭据文件也不例外，例如 `.drsg/env`、`.mcp.json`，或者没被 `.gitignore` 排除的 `.env`，所以继续经过分类器）；`ask`、`algo`、`deployed`；写入、挂载、attach、rebuild、digest 这类工具。不用通配符放行未来工具。这些工具上已有的 ask、deny 规则保留，并报 `conflict:`。批量 setup 复用同一个项目安装器。
 
 在本目录执行；安装和 `apply` 会持久化修改配置，须先获部署授权：
 

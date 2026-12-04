@@ -17,6 +17,19 @@ import tempfile
 EVENT_ALLOW = tuple('mcp__drsg-events__' + name for name in (
     'event_list', 'event_post', 'event_reply', 'event_done', 'event_take',
     'commit_auth_post', 'commit_auth_apply'))
+# Read-only code-graph tools; auto mode does not send allowed calls to its classifier.
+# Left out: cypher, query and graph_cypher can write; search and hybrid send the query
+# to an embedding service; snippet, graph_snippet, grep and graph_grep return file
+# text, credential files included, such as .drsg/env, .mcp.json or an unignored .env
+# (snippet takes a path:start-end, grep searches unignored files and takes all_files),
+# and the sensitive-file guard does not see MCP calls; ask, algo, deployed and the
+# write, mount, attach, rebuild and digest tools are not read-only lookups.
+READONLY_ALLOW = tuple('mcp__drsg-watch__' + name for name in (
+    'affected', 'attachments', 'context', 'describe', 'describe_plane', 'fathom',
+    'get_node', 'history', 'impact', 'list_planes', 'mounts', 'recall',
+    'trace', 'traverse')) + tuple('mcp__codegraph__graph_' + name for name in (
+    'repos', 'context', 'impact', 'trace', 'describe', 'describe_plane'))
+PROJECT_ALLOW = EVENT_ALLOW + READONLY_ALLOW
 TMP_ALLOW = 'Edit(//tmp/**)'
 TMP_MARK = '(drsg-harness-kit temporary-workspace) '
 TMP_POLICY = (
@@ -62,7 +75,7 @@ def load(path):
 
 def conflicts(rule, required):
     if required.startswith('mcp__'):
-        return rule == 'mcp__drsg-events' or fnmatch.fnmatchcase(required, rule)
+        return rule == required.rsplit('__', 1)[0] or fnmatch.fnmatchcase(required, rule)
     if rule in ('*', 'Edit', 'Write', 'NotebookEdit'):
         return True
     if rule.startswith('Edit(') and rule.endswith(')'):
@@ -75,7 +88,7 @@ def conflicts(rule, required):
 def issues(data, user=False):
     validate(data)
     perms = data.get('permissions', {})
-    required = (TMP_ALLOW,) if user else EVENT_ALLOW
+    required = (TMP_ALLOW,) if user else PROJECT_ALLOW
     allow = perms.get('allow', [])
     result = []
     for rule in required:
@@ -108,7 +121,7 @@ def apply(path, user=False):
     before = json.dumps(data, sort_keys=True)
     perms = data.setdefault('permissions', {})
     allow = perms.setdefault('allow', [])
-    required = (TMP_ALLOW,) if user else EVENT_ALLOW
+    required = (TMP_ALLOW,) if user else PROJECT_ALLOW
     merged = []
     for rule in allow:
         if rule not in required or rule not in merged:

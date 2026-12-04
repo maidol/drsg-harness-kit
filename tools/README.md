@@ -158,10 +158,24 @@ memory daemon, not by this repository.
 `workflow_permissions.py` manages two scopes. Normal `setup.sh` runs (including
 `--no-skills`) merge `Edit(//tmp/**)` and a marked `autoMode.allow` policy into
 user `settings.json` under `CLAUDE_CONFIG_DIR` (default `~/.claude`). Project
-installation merges seven exact `mcp__drsg-events__` allow entries into
-`.claude/settings.local.json`: `event_list`, `event_post`, `event_reply`,
-`event_done`, `event_take`, `commit_auth_post`, `commit_auth_apply`. No wildcard
-is added for future tools. Batch setup uses the same project installer.
+installation merges exact allow entries into `.claude/settings.local.json`:
+seven `mcp__drsg-events__` tools (`event_list`, `event_post`, `event_reply`,
+`event_done`, `event_take`, `commit_auth_post`, `commit_auth_apply`) and 20
+read-only code-graph tools, which auto mode then runs without asking its
+classifier: fourteen `mcp__drsg-watch__` tools (`affected`, `attachments`,
+`context`, `describe`, `describe_plane`, `fathom`, `get_node`, `history`,
+`impact`, `list_planes`, `mounts`, `recall`, `trace`, `traverse`) and six
+`mcp__codegraph__` tools (`graph_repos`, `graph_context`, `graph_impact`,
+`graph_trace`, `graph_describe`, `graph_describe_plane`). Left out on purpose:
+`cypher`, `query` and `graph_cypher` (they can write), `search` and `hybrid`
+(they send the query text to an embedding service), `snippet`, `graph_snippet`,
+`grep` and `graph_grep` (they return file text, credential files included, such
+as `.drsg/env`, `.mcp.json` or a `.env` that `.gitignore` does not exclude, so
+they stay with the classifier), `ask`, `algo`, `deployed`, and the write, mount,
+attach, rebuild and digest tools. No wildcard is added for future tools. An
+existing ask or deny rule
+for any of these tools is kept and reported as `conflict:`. Batch setup uses the
+same project installer.
 
 From this directory, after authorizing persistent configuration changes:
 

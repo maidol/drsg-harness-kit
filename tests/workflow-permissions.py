@@ -14,7 +14,29 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = Path(os.environ.get('WORKFLOW_PERMISSIONS_SCRIPT', ROOT / 'tools/workflow_permissions.py'))
 TOOLS = ('event_list', 'event_post', 'event_reply', 'event_done', 'event_take',
          'commit_auth_post', 'commit_auth_apply')
-EXPECTED = ['mcp__drsg-events__' + name for name in TOOLS]
+EVENTS = ['mcp__drsg-events__' + name for name in TOOLS]
+READONLY = [
+    'mcp__drsg-watch__affected', 'mcp__drsg-watch__attachments', 'mcp__drsg-watch__context',
+    'mcp__drsg-watch__describe', 'mcp__drsg-watch__describe_plane', 'mcp__drsg-watch__fathom',
+    'mcp__drsg-watch__get_node', 'mcp__drsg-watch__history',
+    'mcp__drsg-watch__impact', 'mcp__drsg-watch__list_planes', 'mcp__drsg-watch__mounts',
+    'mcp__drsg-watch__recall', 'mcp__drsg-watch__trace',
+    'mcp__drsg-watch__traverse',
+    'mcp__codegraph__graph_repos', 'mcp__codegraph__graph_context', 'mcp__codegraph__graph_impact',
+    'mcp__codegraph__graph_trace', 'mcp__codegraph__graph_describe',
+    'mcp__codegraph__graph_describe_plane']
+EXPECTED = EVENTS + READONLY
+EXCLUDED = [
+    'mcp__drsg-watch__snippet', 'mcp__drsg-watch__grep', 'mcp__codegraph__graph_snippet',
+    'mcp__codegraph__graph_grep',
+    'mcp__drsg-watch__cypher', 'mcp__drsg-watch__query', 'mcp__drsg-watch__search',
+    'mcp__drsg-watch__hybrid', 'mcp__drsg-watch__ask', 'mcp__drsg-watch__algo',
+    'mcp__drsg-watch__deployed', 'mcp__drsg-watch__write_nodes', 'mcp__drsg-watch__write_edges',
+    'mcp__drsg-watch__create_plane', 'mcp__drsg-watch__drop_plane', 'mcp__drsg-watch__mount',
+    'mcp__drsg-watch__unmount', 'mcp__drsg-watch__attach', 'mcp__drsg-watch__detach',
+    'mcp__drsg-watch__wire', 'mcp__drsg-watch__rebuild', 'mcp__drsg-watch__digest',
+    'mcp__codegraph__graph_cypher', 'mcp__drsg-watch__*', 'mcp__codegraph__*',
+    'mcp__drsg-events__future_tool']
 TMP_RULE = 'Edit(//tmp/**)'
 TMP_TEXT = (
     '(drsg-harness-kit temporary-workspace) For a user-requested task, creating, reading and '
@@ -161,10 +183,30 @@ class Permissions(unittest.TestCase):
 
     def test_exact_constants_and_no_future_tool(self):
         mod = self.module()
-        self.assertEqual(list(mod.EVENT_ALLOW), EXPECTED)
+        self.assertEqual(list(mod.EVENT_ALLOW), EVENTS)
+        self.assertEqual(list(mod.READONLY_ALLOW), READONLY)
+        self.assertEqual(list(mod.PROJECT_ALLOW), EXPECTED)
         self.assertEqual(mod.TMP_ALLOW, TMP_RULE)
         self.assertEqual(mod.TMP_POLICY, TMP_TEXT)
-        self.assertNotIn('mcp__drsg-events__future_tool', mod.EVENT_ALLOW)
+        for name in EXCLUDED:
+            self.assertNotIn(name, mod.PROJECT_ALLOW)
+
+    def test_readonly_server_conflicts(self):
+        cases = [('mcp__drsg-watch', 'mcp__drsg-watch__context', 'mcp__codegraph__graph_context'),
+                 ('mcp__codegraph', 'mcp__codegraph__graph_context', 'mcp__drsg-watch__context')]
+        for server, tool, other in cases:
+            for rule in [tool, server + '__*', server]:
+                with self.subTest(rule=rule):
+                    self.local.write_text(json.dumps({'permissions': {'deny': [rule]}}))
+                    result = self.run_cli()
+                    lines = result.stdout.splitlines()
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn('conflict: deny ' + tool, lines)
+                    self.assertNotIn('conflict: deny ' + other, lines)
+                    self.assertNotIn('conflict: deny ' + EVENTS[0], lines)
+                    data = json.loads(self.local.read_text())
+                    self.assertEqual(data['permissions']['deny'], [rule])
+                    self.assertEqual(data['permissions']['allow'], EXPECTED)
 
     def audit(self):
         sys.path.insert(0, str(ROOT / 'tools'))
