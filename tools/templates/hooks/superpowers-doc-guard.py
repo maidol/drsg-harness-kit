@@ -885,6 +885,24 @@ def _fast_allow(data, reviewer, project, cwd, tool, tool_input):
     return False
 
 
+HINT_WRITE = ("Write/Edit can only target files under that archive; for any other "
+              "reviewer file, ask the reviewer as described below.")
+HINT_UNVERIFIABLE = ("This Bash command names a reviewer path together with variables, "
+                     "substitutions, loops or a program the guard cannot check (such as "
+                     "python3). Send the part that names the reviewer path as its own "
+                     "command, using only read commands (cat, ls, grep, git log/show/diff); "
+                     "write archive files with Write/Edit.")
+HINT_TARGET = ("A write in this Bash command lands outside that archive or cannot be "
+               "resolved. Write archive files with Write/Edit; a Bash command may write "
+               "at most one file, at a literal path inside the archive; any other change "
+               "to the reviewer repository is for the user to run with `!`.")
+
+
+def _hinted(only, allowed, hint):
+    """Add the fix for this denial; without an archive there is nothing to point to."""
+    return only if allowed is None else "%s. %s" % (only, hint)
+
+
 def decide(data):
     """Return None to allow or a safe denial reason."""
     if not isinstance(data, dict):
@@ -932,7 +950,7 @@ def decide(data):
             if not isinstance(target, str) or not target:
                 return "cannot verify the write target"
             if not _check_target(target, cwd, reviewer_real, allowed):
-                return only
+                return _hinted(only, allowed, HINT_WRITE)
             return None
         command = tool_input.get("command")
         if not isinstance(command, str) or not command:
@@ -940,9 +958,9 @@ def decide(data):
         if not _bash_related(command, cwd, reviewer_real):
             return None
         if _related_unverifiable(command):
-            return only
+            return _hinted(only, allowed, HINT_UNVERIFIABLE)
         if _bash_decision(_strip_heredocs(command), cwd, reviewer_real, allowed):
-            return only
+            return _hinted(only, allowed, HINT_TARGET)
         return None
     except (OSError, ValueError, TypeError):
         return "cannot safely resolve the write target"

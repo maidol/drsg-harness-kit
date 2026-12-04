@@ -296,6 +296,34 @@ with tempfile.TemporaryDirectory(prefix="superpowers-guard-") as td:
           "cp <file> /tmp/" in result and "separate command" in result, True)
     check("denial names only this project's allowed archive",
           str(allowed) in result and "never display" not in result, True)
+    hint_markers = {
+        "W": "Write/Edit can only target files under that archive",
+        "U": "names a reviewer path together with variables",
+        "T": "lands outside that archive or cannot be resolved",
+    }
+
+    def hints(text):
+        return sorted(key for key, marker in hint_markers.items() if marker in text)
+
+    check("H1 Write outside the archive gets only the Write hint", hints(result), ["W"])
+    unverifiable = call("Bash", {"command": "python3 x.py %s/reviews/other/a.md" % reviewer})
+    check("H2 script on a reviewer file is denied", denied(unverifiable), True)
+    check("H2 script on a reviewer file gets only the split-command hint",
+          hints(unverifiable), ["U"])
+    target = call("Bash", {"command": "cp src/a %s/reviews/other/x.md" % reviewer})
+    check("H3 Bash copy outside the archive is denied", denied(target), True)
+    check("H3 Bash copy outside the archive gets only the write-target hint",
+          hints(target), ["T"])
+    both = call("Bash", {"command": "python3 x.py && cp src/a %s/reviews/other/x.md" % reviewer})
+    check("H4 a command with both causes gets only the first hint", hints(both), ["U"])
+    check("H5 invalid input keeps the generic denial word for word",
+          call("Write", "not a dict"),
+          'Writing to the reviewer repository is restricted; only this project\'s archive '
+          'is allowed. invalid hook input If only the reviewer can unblock the next step, '
+          'send a `kind="handoff"` Event with `summary` beginning `请求协助：` before ending; '
+          'this guard never sends it. To read a reviewer file with a script, first copy it '
+          'in its own command (cp <file> /tmp/), then run the script on the copy in a '
+          'separate command.')
     check("project Edit outside the allowed archive is denied",
           denied(call("Edit", {"file_path": str(reviewer / "README.md"), "old_string": "x", "new_string": "y"})), True)
     check("project NotebookEdit outside the allowed archive is denied",
@@ -314,6 +342,9 @@ with tempfile.TemporaryDirectory(prefix="superpowers-guard-") as td:
     no_project_output = json.loads(no_project.stdout) if no_project.stdout.strip() else {}
     check("missing project root does not assume reviewer self-access",
           no_project_output.get("hookSpecificOutput", {}).get("permissionDecision"), "deny")
+    check("H6 no archive to point to keeps the reason without a hint",
+          hints(no_project_output.get("hookSpecificOutput", {})
+                .get("permissionDecisionReason", "")), [])
 
     # A reviewer nested beneath the project must not bypass the relative-path check.
     nested_project = base / "nested-project"

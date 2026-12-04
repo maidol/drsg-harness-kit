@@ -124,6 +124,8 @@ class SuperpowersDocsTests(unittest.TestCase):
         self.assertIn(str(self.reviewer / "reviews/alpha/docs/superpowers/plans/"), block)
         self.assertIn("旧文件不迁移", block)
         self.assertIn("优先于", block)
+        self.assertIn("写这些归档文件用 Write/Edit", block)
+        self.assertIn("带审核方仓库路径的 Bash 命令单独发一条", block)
 
     def test_managed_block_append_refresh_and_remove_preserve_outside_bytes(self):
         path = self.project / "CLAUDE.md"
