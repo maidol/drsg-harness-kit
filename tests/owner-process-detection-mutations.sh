@@ -65,9 +65,40 @@ run_mutation() {
 import sys
 
 variant, target, *paths = sys.argv[1:]
+selected = paths if target == "all" else [target]
+
+# Single-anchor mutations: (text to find, replacement). Each anchor must occur exactly once.
+GUARD = "        except ValueError:\n            pass"
+SIMPLE = {
+    "identity-versions": (
+        "        if is_native_claude or is_node_claude:\n",
+        '        if is_native_claude or is_node_claude or "/claude/versions/" in "".join(argv[:1]):\n'),
+    "session-no-versions": (
+        '                     or re.search(r"/claude/versions/\\d+(\\.\\d+)+$", argv[0])\n', ""),
+    "no-guard-poller": (
+        "            pid = int(override)\n" + GUARD, "            pid = int(override)\n"
+        "        except ZeroDivisionError:\n            pass"),
+    "no-guard-session": (
+        "            return int(override)\n" + GUARD, "            return int(override)\n"
+        "        except ZeroDivisionError:\n            pass"),
+    "no-guard-hook": (
+        "            return int(override)\n" + GUARD, "            return int(override)\n"
+        "        except ZeroDivisionError:\n            pass"),
+    "no-guard-event": (
+        "            pid = int(override)\n" + GUARD, "            pid = int(override)\n"
+        "        except ZeroDivisionError:\n            pass"),
+}
+if variant in SIMPLE:
+    old, new = SIMPLE[variant]
+    for path in selected:
+        text = open(path, encoding="utf-8").read()
+        if text.count(old) != 1:
+            raise SystemExit("mutation target not unique: " + variant)
+        with open(path, "w", encoding="utf-8") as out:
+            out.write(text.replace(old, new, 1))
+    raise SystemExit(0)
 if variant not in ("no-node-rule", "no-package-path-gate"):
     raise SystemExit("unknown mutation")
-selected = paths if target == "all" else [target]
 for path in selected:
     text = open(path, encoding="utf-8").read()
     if path.endswith("drsg_hook_common.py"):
@@ -126,12 +157,18 @@ run_mutation no-session-start-node-rule npm-session-start no-node-rule session_s
 run_mutation no-user-prompt-node-rule npm-user-prompt no-node-rule user_prompt
 run_mutation no-event-node-rule npm-event no-node-rule event
 run_mutation no-package-path-gate ccr-poller no-package-path-gate all
+run_mutation identity-takes-versions versions-poller identity-versions poller
+run_mutation session-skips-versions versions-session session-no-versions poller
+run_mutation no-poller-guard invalid-poller no-guard-poller poller
+run_mutation no-session-guard invalid-session no-guard-session poller
+run_mutation no-hook-guard invalid-hook no-guard-hook session_start
+run_mutation no-event-guard invalid-event no-guard-event event
 if [ "${MUTATION_SELF_TEST:-0}" = 1 ]; then
   run_mutation self-test-noop npm-event no-op all
 fi
 
-if [ "$NOT_RUN" -gt 0 ] || [ "$KILLED" -ne 5 ]; then
-  printf 'MUTATION RESULT: NOT RUN (%d; killed %d/5)\n' "$NOT_RUN" "$KILLED"
+if [ "$NOT_RUN" -gt 0 ] || [ "$KILLED" -ne 11 ]; then
+  printf 'MUTATION RESULT: NOT RUN (%d; killed %d/11)\n' "$NOT_RUN" "$KILLED"
   exit 2
 fi
 if [ "$SURVIVED" -gt 0 ]; then

@@ -87,8 +87,15 @@ def _proc(pid):
 
 
 def _claude_pid():
-    if os.environ.get("EVENT_POLL_OWNER_PID"):
-        return int(os.environ["EVENT_POLL_OWNER_PID"])
+    # For a background session running as `.../claude/versions/<n>` this deliberately stops
+    # at its `claude bg-pty-host` (one per session, observed 2026-12-05), as the poller's
+    # owner_process() does; only the poller's session_process() looks at the session itself.
+    override = os.environ.get("EVENT_POLL_OWNER_PID")   # tests only
+    if override:
+        try:
+            return int(override)
+        except ValueError:
+            pass                                        # not a number: as if unset
     pid = os.getppid()
     while pid > 1:
         try:

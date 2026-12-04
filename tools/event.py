@@ -926,11 +926,19 @@ def _claude_process():
     """(pid, start) of the Claude Code process this call runs under — the walk
     event-poller.py makes — or (None, None) when there is none, i.e. a person
     running this from their own shell. EVENT_POLL_OWNER_PID stands in for it
-    in tests; 0 means "no Claude Code"."""
-    if os.environ.get("EVENT_POLL_OWNER_PID"):          # tests only
-        pid = int(os.environ["EVENT_POLL_OWNER_PID"])
-        st = _proc(pid) if pid else None
-        return (pid, st[0]) if st else (None, None)
+    in tests; 0 means "no Claude Code", a non-number is ignored. For a
+    background session running as `.../claude/versions/<n>` the walk deliberately
+    stops at its `claude bg-pty-host` (one per session, observed 2026-12-05);
+    only the poller's session_process() looks at the session itself."""
+    override = os.environ.get("EVENT_POLL_OWNER_PID")   # tests only
+    if override:
+        try:
+            pid = int(override)
+        except ValueError:
+            pass
+        else:
+            st = _proc(pid) if pid else None
+            return (pid, st[0]) if st else (None, None)
     pid = os.getppid()
     while pid > 1:
         try:

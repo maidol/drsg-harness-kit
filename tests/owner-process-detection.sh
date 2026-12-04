@@ -18,6 +18,8 @@ done
 
 case "$ONLY" in
   ""|npm-poller|npm-session-start|npm-user-prompt|npm-event|npm-nodejs-poller|ccr-poller) ;;
+  versions-poller|versions-hook|versions-event|versions-session) ;;
+  invalid-poller|invalid-session|invalid-hook|invalid-event) ;;
   *)
     printf 'FAIL owner-process-detection: unknown ONLY case %s\n' "$ONLY"
     exit 2
@@ -84,8 +86,60 @@ except Exception as exc:
 sys.exit(0 if passed else 1)
 PY
 
+# One detector, compared with the pid the shell recorded in $WANT_FILE.
+cat >"$T/pid_probe.py" <<'PY'
+import importlib.util
+import os
+import sys
+
+try:
+    path, function, want_file = sys.argv[1:]
+    spec = importlib.util.spec_from_file_location("owner_pid_probe", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["owner_pid_probe"] = module
+    spec.loader.exec_module(module)
+    result = getattr(module, function)()
+    actual = result[0] if isinstance(result, tuple) else result
+    with open(want_file) as stream:
+        want = int(stream.read())
+    if actual != want:
+        print("got %s, want %s" % (actual, want))
+        sys.exit(1)
+except Exception as exc:
+    print("probe error: " + type(exc).__name__)
+    sys.exit(2)
+PY
+
 passed=0
 ran=0
+result() {   # $1 = label, $2 = exit status
+  ran=$((ran + 1))
+  if [ "$2" -eq 0 ]; then
+    printf 'ok   %s\n' "$1"
+    passed=$((passed + 1))
+  else
+    printf 'FAIL %s\n' "$1"
+  fi
+}
+# A background session started without a spare: `claude bg-pty-host` above a process whose
+# argv[0] is .../claude/versions/<n>. The three identity rules stop at the host on purpose;
+# session_process() stops at the session itself.
+run_versions_case() {   # $1 = label, $2 = module, $3 = function, $4 = host|session
+  env -u EVENT_POLL_OWNER_PID -u DRSG_EVENT_LANES HOME="$T/home" \
+    PROBE="$T/pid_probe.py" MODULE="$2" FUNCTION="$3" HOSTFILE="$T/host.pid" \
+    SESSIONFILE="$T/session.pid" WANTFILE="$T/$4.pid" \
+    bash -c 'exec -a claude bash -c "$1" outer --bg-pty-host' _ \
+    'echo $$ > "$HOSTFILE"; ( exec -a /opt/claude/versions/9.9.9 bash -c '\''echo $$ > "$SESSIONFILE"; python3 "$PROBE" "$MODULE" "$FUNCTION" "$WANTFILE"; exit $?'\'' inner --session-id 5 ); exit $?'
+  result "$1" $?
+}
+# A non-numeric EVENT_POLL_OWNER_PID counts as unset: the walk still finds `claude`.
+run_invalid_case() {   # $1 = label, $2 = module, $3 = function
+  env -u DRSG_EVENT_LANES HOME="$T/home" EVENT_POLL_OWNER_PID=abc \
+    PROBE="$T/pid_probe.py" MODULE="$2" FUNCTION="$3" HOSTFILE="$T/host.pid" \
+    bash -c 'exec -a claude bash -c "$1"' _ \
+    'echo $$ > "$HOSTFILE"; python3 "$PROBE" "$MODULE" "$FUNCTION" "$HOSTFILE"; exit $?'
+  result "$1" $?
+}
 run_node_case() {
   local label="$1" target="$2" expected="$3" cli
   if [ "$expected" = different ]; then
@@ -151,6 +205,14 @@ if [ -z "$ONLY" ]; then
   run_native_case native-user-prompt user_prompt
   run_native_case native-event event
 fi
+selected versions-poller && run_versions_case versions-poller "$SOURCE_POLLER" owner_process host
+selected versions-hook && run_versions_case versions-hook "$SOURCE_SESSION_START" _claude_pid host
+selected versions-event && run_versions_case versions-event "$SOURCE_EVENT" _claude_process host
+selected versions-session && run_versions_case versions-session "$SOURCE_POLLER" session_process session
+selected invalid-poller && run_invalid_case invalid-poller "$SOURCE_POLLER" owner_process
+selected invalid-session && run_invalid_case invalid-session "$SOURCE_POLLER" session_process
+selected invalid-hook && run_invalid_case invalid-hook "$SOURCE_SESSION_START" _claude_pid
+selected invalid-event && run_invalid_case invalid-event "$SOURCE_EVENT" _claude_process
 
 printf 'PASS %d/%d\n' "$passed" "$ran"
 [ "$passed" -eq "$ran" ]

@@ -822,7 +822,11 @@ there is one this session has not been told about yet.
   `<session>.<pid>.seen.json`, `<session>.<pid>.pid`, `poller.log`; `<pid>` is
   the Claude Code process). Tuning for tests: `EVENT_POLL_INTERVAL`,
   `EVENT_POLL_TICK` (seconds); `EVENT_POLL_OWNER_PID` stands in for the Claude
-  Code process, in the poller and in the hooks' owner line.
+  Code process, in the poller and in the hooks' owner line; a value that is not a
+  number is ignored. In a background session running as `…/claude/versions/<n>`,
+  that process is deliberately the session's `claude bg-pty-host` parent (one per
+  session, observed 2026-12-05); only the one-shot check looks at the session
+  process itself.
 - After a takeover, Events the previous session was woken for but did not close
   are announced again — also to a session that takes the lease back: the poller
   cannot tell "half done" from "done, waiting for the user", so the wake-up text

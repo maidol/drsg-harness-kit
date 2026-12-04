@@ -141,10 +141,18 @@ def cmdline(pid):
 
 def owner_process():
     """The Claude Code process this hook belongs to: the nearest ancestor whose
-    first or second argv names `claude`."""
-    if os.environ.get("EVENT_POLL_OWNER_PID"):          # tests only
-        pid = int(os.environ["EVENT_POLL_OWNER_PID"])
-        return pid, proc_start(pid)
+    first or second argv names `claude`. For a background session running as
+    `.../claude/versions/<n>` it deliberately stops one level up, at that session's
+    `claude bg-pty-host` (one per session, observed 2026-12-05); session_process()
+    is the exception."""
+    override = os.environ.get("EVENT_POLL_OWNER_PID")   # tests only
+    if override:
+        try:
+            pid = int(override)
+        except ValueError:
+            pass                                        # not a number: as if unset
+        else:
+            return pid, proc_start(pid)
     pid = os.getppid()
     while pid > 1:
         argv = cmdline(pid)
@@ -168,8 +176,12 @@ def session_process():
     """The session's own Claude Code process, for the one-shot check only. Unlike
     owner_process() it also stops at `.../claude/versions/<n>` (a background session
     started without a spare); lease ownership stays with owner_process()."""
-    if os.environ.get("EVENT_POLL_OWNER_PID"):          # tests only
-        return int(os.environ["EVENT_POLL_OWNER_PID"])
+    override = os.environ.get("EVENT_POLL_OWNER_PID")   # tests only
+    if override:
+        try:
+            return int(override)
+        except ValueError:
+            pass
     pid = os.getppid()
     while pid > 1:
         argv = cmdline(pid)
