@@ -31,6 +31,22 @@ claude() {
   [ "${CLAUDE_PICK_LANES:-1}" = 0 ] && show_lanes=0
   [ "${DRSG_EVENT_LANES+x}" = x ] && show_lanes=0
 
+  # A background session takes its lane from --settings, not from this shell: no
+  # lane menu for it, and say so where a lane would otherwise have been expected.
+  local bg=0 declared=0
+  for a in "$@"; do
+    case "$a" in
+      --bg|--background) bg=1 ;;
+      *DRSG_BG_LANES*) declared=1 ;;
+    esac
+  done
+  if [ "$bg" -eq 1 ]; then
+    show_lanes=0
+    if [ "$declared" -eq 0 ] && { [ "${DRSG_EVENT_LANES+x}" = x ] || [ -f .drsg/lanes ]; }; then
+      printf '%s\n' "Background sessions ignore DRSG_EVENT_LANES and have no lane menu; declare a lane with: claude --bg \"<task>\" --settings '{\"env\":{\"DRSG_BG_LANES\":\"<lane>\"}}'" >&2
+    fi
+  fi
+
   if [ "${CLAUDE_PICK_FORCE_TTY:-0}" != 1 ] && { [ ! -t 0 ] || [ ! -t 1 ]; }; then
     command claude "$@"; return
   fi
@@ -50,7 +66,7 @@ claude() {
   # Claude Code exports CLAUDECODE to its children, so DRSG_EVENT_LANES next to it was
   # inherited from another Claude session (e.g. a tmux server started from its Bash tool),
   # not set by you: offer the lane menu and keep that value away from this session.
-  if [ "${CLAUDE_PICK_LANES:-1}" != 0 ] && [ "${DRSG_EVENT_LANES+x}" = x ] && [ -n "${CLAUDECODE:-}" ]; then
+  if [ "$bg" -eq 0 ] && [ "${CLAUDE_PICK_LANES:-1}" != 0 ] && [ "${DRSG_EVENT_LANES+x}" = x ] && [ -n "${CLAUDECODE:-}" ]; then
     printf 'Ignoring DRSG_EVENT_LANES=%s inherited from a Claude session (CLAUDECODE is set); unset CLAUDECODE to pin a lane by hand.\n' \
       "$DRSG_EVENT_LANES" >&2
     show_lanes=1

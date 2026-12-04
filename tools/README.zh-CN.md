@@ -494,6 +494,26 @@ bash setup.sh --no-skills
   claude
   ```
 
+  **后台会话怎么声明车道。** 用 `--settings` 传 `DRSG_BG_LANES`（和 `DRSG_EVENT_LANES` 一样用逗号分隔）：
+
+  ```bash
+  claude --bg "<任务>" --settings '{"env":{"DRSG_BG_LANES":"sub2api"}}'
+  ```
+
+  `DRSG_EVENT_LANES=sub2api claude --bg` 不生效：后台会话跑在后台服务下面，运行中的服务不接受调用方的环境。所以后台会话不认 `DRSG_EVENT_LANES`，没声明就是默认车道；SessionStart 的车道行会写明来源，例如 `当前声明车道 sub2api（后台会话：本会话声明）`、`默认车道（后台会话：默认，未声明 DRSG_BG_LANES）`。限制：
+
+  - 后台服务自己的环境里带了 `DRSG_BG_LANES` 时，声明同一个值的会话和继承的分不开：落默认车道，车道行会明说。停掉服务，再从不带这个变量的 shell 启动（停服务会影响正在运行的后台会话）：
+
+    ```bash
+    claude daemon stop --any
+    env -u DRSG_BG_LANES claude --bg "<任务>" --settings '{"env":{"DRSG_BG_LANES":"sub2api"}}'
+    ```
+
+  - 后台会话里状态栏显示的车道可能不对，以 SessionStart 的车道行为准。
+  - `claude stop` 之后在前台 `--resume`，车道跟那个 shell 走。
+  - `claude-model-picker.sh` 对 `--bg` / `--background` 不提供车道菜单。
+  - 升级 kit 时已经在跑的后台会话，可能继续占着从服务继承来的车道租约，重启它们才会放开（`claude respawn --all`）。
+
   每条车道一份租约（`lease.<车道>.json`，规则和 `lease.json` 相同）。某个发件项目的车道没有活着的 owner 时，它的 Event 回落到默认车道，所以车道会话退出后，它的 Event 会被接管并重新通知。一条 Event 第一次唤醒了哪条车道，就留在哪条车道（记在 `claims.json`），直到那条车道没有活着的 owner：后启动的车道会话拿不走默认会话已经在做的 Event，只接这个发件项目之后发来的。谁都不声明车道时只有 `lease.json`，行为不变。用了车道时，身份说明是这几种：
 
   ```text

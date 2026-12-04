@@ -864,6 +864,40 @@ there is one this session has not been told about yet.
   claude
   ```
 
+  **Background sessions declare their lane differently.** Pass it in
+  `--settings` as `DRSG_BG_LANES` (comma-separated like `DRSG_EVENT_LANES`):
+
+  ```bash
+  claude --bg "<task>" --settings '{"env":{"DRSG_BG_LANES":"sub2api"}}'
+  ```
+
+  `DRSG_EVENT_LANES=sub2api claude --bg` does not work: a background session
+  runs under the background service, and a running service does not take the
+  caller's environment. A background session therefore ignores
+  `DRSG_EVENT_LANES` and holds the default lane unless it declares one; its
+  SessionStart line says which, for example `当前声明车道 sub2api（后台会话：本会话声明）`
+  or `默认车道（后台会话：默认，未声明 DRSG_BG_LANES）`. Limits:
+
+  - If the service's own environment carries `DRSG_BG_LANES`, a session
+    declaring that same value cannot be told apart from one inheriting it: it
+    holds the default lane and its line says so. Stop the service and start it
+    from a shell without the variable (running background sessions are affected
+    by stopping it):
+
+    ```bash
+    claude daemon stop --any
+    env -u DRSG_BG_LANES claude --bg "<task>" --settings '{"env":{"DRSG_BG_LANES":"sub2api"}}'
+    ```
+
+  - The lane in the status line may be wrong in a background session; trust the
+    SessionStart line.
+  - After `claude stop`, resuming the session in the foreground (`--resume`)
+    takes the lane of that shell.
+  - `claude-model-picker.sh` has no lane menu for `--bg` / `--background`.
+  - Sessions already running when the kit is upgraded can keep a lane lease
+    they inherited from the service until they are restarted
+    (`claude respawn --all`).
+
   Each lane has its own lease (`lease.<lane>.json`, same rules as `lease.json`).
   A sender whose lane has no live owner falls back to the default lane, so when
   a lane session exits its Events are taken over and announced again. An Event

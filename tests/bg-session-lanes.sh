@@ -200,5 +200,25 @@ LIMIT=3 run $A >/dev/null
 check "T10 and still holds after a new poll"   "$(lease_pid lease.b.json)" "$A"
 fi
 
+# T11. the launcher offers no lane menu for a background session, and says why
+if want T11; then
+mkdir -p "$T/bin" "$T/lanes-proj/.drsg"; printf 'a\nb\n' >"$T/lanes-proj/.drsg/lanes"
+printf '#!/usr/bin/env bash\necho "ARGS:$* lanes=${DRSG_EVENT_LANES-unset}"\n' >"$T/bin/claude"; chmod +x "$T/bin/claude"
+HINT='Background sessions ignore DRSG_EVENT_LANES and have no lane menu; declare a lane with: claude --bg "<task>" --settings '\''{"env":{"DRSG_BG_LANES":"<lane>"}}'\'''
+launch() {   # $@ = environment assignments, then --, then the arguments of claude
+  local -a vars=()
+  while [ "$1" != -- ]; do vars+=("$1"); shift; done; shift
+  (cd "$T/lanes-proj" && env -u CLAUDECODE PATH="$T/bin:$PATH" CLAUDE_PICK_MODEL=0 "${vars[@]}" \
+    PICKER="$TOOLS/claude-model-picker.sh" bash -c '. "$PICKER"; claude "$@"' _ "$@" </dev/null 2>"$T/launch.err")
+}
+check "T11 --bg: launched as asked"            "$(launch CLAUDE_PICK_FORCE_TTY=1 -- --bg hi)" "ARGS:--bg hi lanes=unset"
+check "T11 --bg: only the hint"                "$(cat "$T/launch.err")" "$HINT"
+check "T11 --background without a terminal"    "$(launch -- --background hi; cat "$T/launch.err")" "ARGS:--background hi lanes=unset
+$HINT"
+check "T11 inherited variable: no second note" "$(launch CLAUDE_PICK_FORCE_TTY=1 CLAUDECODE=1 DRSG_EVENT_LANES=a -- --bg hi; cat "$T/launch.err")" "ARGS:--bg hi lanes=a
+$HINT"
+check "T11 lane already declared: silent"      "$(launch CLAUDE_PICK_FORCE_TTY=1 -- --bg hi --settings '{"env":{"DRSG_BG_LANES":"a"}}' >/dev/null; cat "$T/launch.err")" ""
+fi
+
 echo "PASS $OK/$RAN"
-[ "$OK" -eq "$RAN" ] && { [ -n "${ONLY:-}" ] || [ "$RAN" -eq 29 ]; }
+[ "$OK" -eq "$RAN" ] && { [ -n "${ONLY:-}" ] || [ "$RAN" -eq 34 ]; }
