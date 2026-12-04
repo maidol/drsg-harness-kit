@@ -111,17 +111,23 @@ actual_reason() {
 actual_part() {
   local key="$1" output
   case "$key" in
-    multi|multi-zh) output="$(bash_d "pwd; jq -r '.env.X' ~/.claude/settings.json; ls /tmp")" ;;
+    multi|multi-zh|multi-tail) output="$(bash_d "pwd; jq -r '.env.X' ~/.claude/settings.json; ls /tmp")" ;;
     single) output="$(bash_d 'cat /secret-dir-name/.mcp.json')" ;;
     no-echo|no-echo-part) output="$(bash_d 'cd /x && FOO=1 cat /secret-dir-name/.env')" ;;
     unparsed) output="$(bash_d "pwd; cat .mcp.json 'oops")" ;;
     read) output="$(decision Read '{"file_path": "/x/.mcp.json"}')" ;;
   esac
   case "$key" in
-    multi) printf '%s' "$output" | grep -cF 'Denied part: command 2 of 3 (jq, claude-config file); the other 2 did not run either.' ;;
-    multi-zh) printf '%s' "$output" | grep -cF '被拒的是第 2 段（共 3 段，jq，读 claude-config 类文件）；其余 2 段也没有运行' ;;
+    multi) printf '%s\n' "$output" | grep -cxF 'Denied part: command 2 of 3 (jq, claude-config file); the other 2 did not run either. Send them again without this part, and replace this part with a structure-only read from above.' ;;
+    multi-zh) printf '%s\n' "$output" | grep -cxF '被拒的是第 2 段（共 3 段，jq，读 claude-config 类文件）；其余 2 段也没有运行：去掉这一段后重发，这一段改用上面的只读结构写法。' ;;
+    multi-tail)
+      if [ "$(printf '%s\n' "$output" | tail -n 2)" = "$(printf '%s\n%s' 'Denied part: command 2 of 3 (jq, claude-config file); the other 2 did not run either. Send them again without this part, and replace this part with a structure-only read from above.' '被拒的是第 2 段（共 3 段，jq，读 claude-config 类文件）；其余 2 段也没有运行：去掉这一段后重发，这一段改用上面的只读结构写法。')" ]; then
+        echo 1
+      else
+        echo 0
+      fi ;;
     no-echo) printf '%s' "$output" | grep -c 'secret-dir-name' ;;
-    no-echo-part) printf '%s' "$output" | grep -cF 'Denied part: command 2 of 2 (cat, env file)' ;;
+    no-echo-part) printf '%s\n' "$output" | grep -cxF 'Denied part: command 2 of 2 (cat, env file); the other 1 did not run either. Send them again without this part, and replace this part with a structure-only read from above.' ;;
     single|unparsed|read) printf '%s' "$output" | grep -c 'Denied part' ;;
   esac
 }
@@ -258,6 +264,7 @@ check "P4 part line does not echo the command" 0 actual_part no-echo
 check "P5 part line names the reader program" 1 actual_part no-echo-part
 check "P6 unparseable command gets no part line" 0 actual_part unparsed
 check "P7 Read denial gets no part line" 0 actual_part read
+check "P8 part lines close the reason, English first" 1 actual_part multi-tail
 
 actual_setup() {
   local mode="$1" result

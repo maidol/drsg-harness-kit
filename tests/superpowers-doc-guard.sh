@@ -316,6 +316,26 @@ with tempfile.TemporaryDirectory(prefix="superpowers-guard-") as td:
           hints(target), ["T"])
     both = call("Bash", {"command": "python3 x.py && cp src/a %s/reviews/other/x.md" % reviewer})
     check("H4 a command with both causes gets only the first hint", hints(both), ["U"])
+    reason_head = ("Writing to the reviewer repository is restricted; only this project's "
+                   "archive is allowed. only %s is allowed. " % allowed)
+    reason_tail = (' If only the reviewer can unblock the next step, send a `kind="handoff"` '
+                   'Event with `summary` beginning `请求协助：` before ending; this guard never '
+                   'sends it. To read a reviewer file with a script, first copy it in its own '
+                   'command (cp <file> /tmp/), then run the script on the copy in a separate '
+                   'command.')
+    check("H7 Write denial reason word for word", result, reason_head
+          + "Write/Edit can only target files under that archive; for any other reviewer "
+            "file, ask the reviewer as described below." + reason_tail)
+    check("H8 script denial reason word for word", unverifiable, reason_head
+          + "This Bash command names a reviewer path together with variables, substitutions, "
+            "loops or a program the guard cannot check (such as python3). Send the part that "
+            "names the reviewer path as its own command, using only read commands (cat, ls, "
+            "grep, git log/show/diff); write archive files with Write/Edit." + reason_tail)
+    check("H9 Bash write-target denial reason word for word", target, reason_head
+          + "A write in this Bash command lands outside that archive or cannot be resolved. "
+            "Write archive files with Write/Edit; a Bash command may write at most one file, "
+            "at a literal path inside the archive; any other change to the reviewer repository "
+            "is for the user to run with `!`." + reason_tail)
     check("H5 invalid input keeps the generic denial word for word",
           call("Write", "not a dict"),
           'Writing to the reviewer repository is restricted; only this project\'s archive '
