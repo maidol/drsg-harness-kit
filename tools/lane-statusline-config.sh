@@ -18,12 +18,16 @@ import tempfile
 action, shown = sys.argv[1], sys.argv[2]
 path = os.path.realpath(shown)
 
-# Lane names are [A-Za-z0-9._-], comma-joined; anything else is dropped so a
-# hand-set variable cannot break the JSON label.
-LANE = '"$(printf %s "${DRSG_EVENT_LANES:-default}" | tr -cd "A-Za-z0-9._,-")"'
-STANDALONE = 'printf "lane:%s" ' + LANE
+# lane-label.py works out the lane by the hooks' rules; the shell fallback covers
+# a kit that was removed or a Python that cannot start.
+LABEL = 'python3 -I "${DRSG_MEM_DIR:-$HOME/.drsg-memory}/tools/lane-label.py"'
+STANDALONE = LABEL + ' 2>/dev/null || printf "lane:?"'
 PREFIX = "CLAUDE_HUD_ALLOW_EXTRA_CMD=1 "
-SUFFIX = " --extra-cmd '" + 'printf "{\\"label\\":\\"lane:%s\\"}" ' + LANE + "'"
+SUFFIX = " --extra-cmd '" + LABEL + ' --json 2>/dev/null || printf "{\\"label\\":\\"lane:?\\"}"' + "'"
+# What earlier versions wrote: enable replaces these, disable removes them.
+LANE = '"$(printf %s "${DRSG_EVENT_LANES:-default}" | tr -cd "A-Za-z0-9._,-")"'
+LEGACY_STANDALONE = 'printf "lane:%s" ' + LANE
+LEGACY_SUFFIX = " --extra-cmd '" + 'printf "{\\"label\\":\\"lane:%s\\"}" ' + LANE + "'"
 # The unfiltered form that was written by hand before this script existed.
 OLD_SUFFIX = " --extra-cmd '" + 'printf "{\\"label\\":\\"lane:%s\\"}" "${DRSG_EVENT_LANES:-default}"' + "'"
 
@@ -52,7 +56,7 @@ def is_plain_hud(command):
 
 def kit_base(command):
     """The user's own HUD command inside one that the kit wrote, else None."""
-    for suffix in (SUFFIX, OLD_SUFFIX):
+    for suffix in (SUFFIX, LEGACY_SUFFIX, OLD_SUFFIX):
         if command.startswith(PREFIX) and command.endswith(suffix):
             base = command[len(PREFIX):-len(suffix)]
             if is_plain_hud(base):
@@ -77,7 +81,7 @@ ours = isinstance(command, str) and current.get("type") == "command"
 base = kit_base(command) if ours else None
 
 if action == "disable":
-    if ours and command == STANDALONE:
+    if ours and command in (STANDALONE, LEGACY_STANDALONE):
         del data["statusLine"]
     elif base is not None:
         current["command"] = base
@@ -91,6 +95,8 @@ elif not ours:
 elif command == STANDALONE or (base is not None and command.endswith(SUFFIX)):
     print("lane status line: already enabled in " + shown)
     sys.exit(0)
+elif command == LEGACY_STANDALONE:
+    current["command"] = STANDALONE
 elif base is not None:
     current["command"] = PREFIX + base + SUFFIX
 elif is_plain_hud(command):

@@ -32,7 +32,8 @@ choice. Full instructions are in the root README's “Model picker at startup”
 section.
 
 `lane-statusline-config.sh enable|disable` (or `setup.sh --lane-statusline`) shows
-the declared Event lane in the status line; it is off by default. See the root
+the declared Event lane in the status line; it is off by default. The label is
+printed by `lane-label.py`. See the root
 README's “Lane in the status line” section.
 
 The same function can also show an Event-lane menu, served by
@@ -889,8 +890,10 @@ there is one this session has not been told about yet.
     env -u DRSG_BG_LANES claude --bg "<task>" --settings '{"env":{"DRSG_BG_LANES":"sub2api"}}'
     ```
 
-  - The lane in the status line may be wrong in a background session; trust the
-    SessionStart line.
+  - The status line shows a background session's lane as `lane(bg):…`, or
+    `lane(bg?):default` when it cannot tell. Upgrade a status line written by an
+    earlier kit version with
+    `~/.drsg-memory/tools/lane-statusline-config.sh enable`.
   - After `claude stop`, resuming the session in the foreground (`--resume`)
     takes the lane of that shell.
   - `claude-model-picker.sh` has no lane menu for `--bg` / `--background`.

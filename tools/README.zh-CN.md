@@ -12,7 +12,7 @@
 
 同一个函数还可以在用 `.drsg/lanes` 启用的项目里显示 Event 车道菜单，由 `tools/claude-lane-picker.py` 提供。前提是已启用模型选择器；只想要车道菜单就设 `CLAUDE_PICK_MODEL=0`。详见根目录 README 的同一节。
 
-`lane-statusline-config.sh enable|disable`（或 `setup.sh --lane-statusline`）让状态栏显示声明的 Event 车道，默认关闭。详见根目录 README 的“状态栏显示车道”一节。
+`lane-statusline-config.sh enable|disable`（或 `setup.sh --lane-statusline`）让状态栏显示声明的 Event 车道，默认关闭；标签由 `lane-label.py` 打印。详见根目录 README 的“状态栏显示车道”一节。
 
 ## 代码图路由器与 usage report
 
@@ -509,7 +509,7 @@ bash setup.sh --no-skills
     env -u DRSG_BG_LANES claude --bg "<任务>" --settings '{"env":{"DRSG_BG_LANES":"sub2api"}}'
     ```
 
-  - 后台会话里状态栏显示的车道可能不对，以 SessionStart 的车道行为准。
+  - 状态栏把后台会话的车道显示为 `lane(bg):…`，认不出时为 `lane(bg?):default`。旧版 kit 写的状态栏命令用这条升级：`~/.drsg-memory/tools/lane-statusline-config.sh enable`。
   - `claude stop` 之后在前台 `--resume`，车道跟那个 shell 走。
   - `claude-model-picker.sh` 对 `--bg` / `--background` 不提供车道菜单。
   - 升级 kit 时已经在跑的后台会话，可能继续占着从服务继承来的车道租约，重启它们才会放开（`claude respawn --all`）。
