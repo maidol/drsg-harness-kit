@@ -448,7 +448,8 @@ Claude Code status line:
 ~/.drsg-memory/tools/lane-statusline-config.sh disable  # remove what the kit added
 ```
 
-`enable` upgrades a status line that an earlier version of the kit wrote. Before
+`setup.sh` without `--lane-statusline` also upgrades a status line that an earlier
+version of the kit wrote, and says so; `enable` does the same by hand. Before
 downgrading the kit, run `disable`: an older version does not recognize the new
 command.
 

@@ -53,7 +53,8 @@
 #   --model-picker    source claude-model-picker.sh from ~/.bashrc, so an
 #                     interactive `claude` asks which model to use first (opt-in)
 #   --lane-statusline show the declared Event lane in the status line; with
-#                     claude-hud this allows its --extra-cmd (opt-in)
+#                     claude-hud this allows its --extra-cmd (opt-in). Without
+#                     it, a status line an earlier version wrote is upgraded
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -205,9 +206,13 @@ if [ "$MODEL_PICKER" -eq 1 ]; then
   "$TOOLS/claude-model-picker-config.sh" enable
 fi
 
-# Opt-in as well: it edits the user's own statusLine.
+# Opt-in as well: it edits the user's own statusLine. Without the flag, only what
+# an earlier version of the kit wrote there is brought up to date.
 if [ "$LANE_STATUSLINE" -eq 1 ]; then
   "$TOOLS/lane-statusline-config.sh" enable
+else
+  "$TOOLS/lane-statusline-config.sh" upgrade ||
+    echo "   WARNING: lane status line not upgraded; run $TOOLS/lane-statusline-config.sh enable" >&2
 fi
 
 # The to-do poller: global hooks, so every session in every project checks its

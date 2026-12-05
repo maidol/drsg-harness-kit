@@ -256,7 +256,7 @@ CLAUDE_PICK_MODELS="opus fable" claude   # 手动指定选单
 ~/.drsg-memory/tools/lane-statusline-config.sh disable  # 撤销 kit 添加的内容
 ```
 
-旧版 kit 写的状态栏命令用 `enable` 升级到新形态。降级 kit 之前先执行 `disable`：旧版认不出新命令。
+不带 `--lane-statusline` 的 `setup.sh` 也会把旧版 kit 写的状态栏命令升级到新形态，并打印一行说明；手动升级用 `enable`。降级 kit 之前先执行 `disable`：旧版认不出新命令。
 
 `statusLine` 是简单的 claude-hud 命令时，会追加 `--extra-cmd` 并设置 `CLAUDE_HUD_ALLOW_EXTRA_CMD=1`，即允许 HUD 每次刷新执行这条 shell 命令。没有配置 `statusLine` 时，写一条只打印车道的命令。其他状态栏、已有 `--extra-cmd` 或复合命令一律不改，命令退出 1。重新安装 HUD 状态栏可能去掉车道显示，再执行一次 `enable`。显示的是声明的车道，不代表已取得租约。`install.sh --audit` 不检查 `statusLine`。
 

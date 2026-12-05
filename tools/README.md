@@ -891,8 +891,8 @@ there is one this session has not been told about yet.
     ```
 
   - The status line shows a background session's lane as `lane(bg):…`, or
-    `lane(bg?):default` when it cannot tell. Upgrade a status line written by an
-    earlier kit version with
+    `lane(bg?):default` when it cannot tell. A status line written by an earlier
+    kit version is upgraded by `setup.sh`, or by
     `~/.drsg-memory/tools/lane-statusline-config.sh enable`.
   - After `claude stop`, resuming the session in the foreground (`--resume`)
     takes the lane of that shell.

@@ -509,7 +509,7 @@ bash setup.sh --no-skills
     env -u DRSG_BG_LANES claude --bg "<任务>" --settings '{"env":{"DRSG_BG_LANES":"sub2api"}}'
     ```
 
-  - 状态栏把后台会话的车道显示为 `lane(bg):…`，认不出时为 `lane(bg?):default`。旧版 kit 写的状态栏命令用这条升级：`~/.drsg-memory/tools/lane-statusline-config.sh enable`。
+  - 状态栏把后台会话的车道显示为 `lane(bg):…`，认不出时为 `lane(bg?):default`。旧版 kit 写的状态栏命令由 `setup.sh` 升级，或手动执行 `~/.drsg-memory/tools/lane-statusline-config.sh enable`。
   - `claude stop` 之后在前台 `--resume`，车道跟那个 shell 走。
   - `claude-model-picker.sh` 对 `--bg` / `--background` 不提供车道菜单。
   - 升级 kit 时已经在跑的后台会话，可能继续占着从服务继承来的车道租约，重启它们才会放开（`claude respawn --all`）。

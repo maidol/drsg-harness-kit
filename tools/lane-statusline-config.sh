@@ -2,8 +2,8 @@
 # Show the declared Event lane in the Claude Code status line (opt-in).
 set -euo pipefail
 
-if [ "$#" -ne 1 ] || { [ "$1" != enable ] && [ "$1" != disable ]; }; then
-  printf 'Usage: lane-statusline-config.sh {enable|disable}\n' >&2
+if [ "$#" -ne 1 ] || { [ "$1" != enable ] && [ "$1" != disable ] && [ "$1" != upgrade ]; }; then
+  printf 'Usage: lane-statusline-config.sh {enable|disable|upgrade}\n' >&2
   exit 2
 fi
 
@@ -24,7 +24,7 @@ LABEL = 'python3 -I "${DRSG_MEM_DIR:-$HOME/.drsg-memory}/tools/lane-label.py"'
 STANDALONE = LABEL + ' 2>/dev/null || printf "lane:?"'
 PREFIX = "CLAUDE_HUD_ALLOW_EXTRA_CMD=1 "
 SUFFIX = " --extra-cmd '" + LABEL + ' --json 2>/dev/null || printf "{\\"label\\":\\"lane:?\\"}"' + "'"
-# What earlier versions wrote: enable replaces these, disable removes them.
+# What earlier versions wrote: enable and upgrade replace these, disable removes them.
 LANE = '"$(printf %s "${DRSG_EVENT_LANES:-default}" | tr -cd "A-Za-z0-9._,-")"'
 LEGACY_STANDALONE = 'printf "lane:%s" ' + LANE
 LEGACY_SUFFIX = " --extra-cmd '" + 'printf "{\\"label\\":\\"lane:%s\\"}" ' + LANE + "'"
@@ -71,7 +71,11 @@ try:
 except FileNotFoundError:
     data = {}
 except (OSError, ValueError):
+    if action == "upgrade":
+        sys.exit(0)
     fail("settings.json cannot be read as JSON")
+if action == "upgrade" and not isinstance(data, dict):
+    sys.exit(0)
 if not isinstance(data, dict):
     fail("settings.json is not a JSON object")
 
@@ -79,8 +83,13 @@ current = data.get("statusLine")
 command = current.get("command") if isinstance(current, dict) else None
 ours = isinstance(command, str) and current.get("type") == "command"
 base = kit_base(command) if ours else None
+legacy = ours and (command == LEGACY_STANDALONE or (base is not None and not command.endswith(SUFFIX)))
 
-if action == "disable":
+if action == "upgrade":
+    if not legacy:
+        sys.exit(0)
+    current["command"] = STANDALONE if command == LEGACY_STANDALONE else PREFIX + base + SUFFIX
+elif action == "disable":
     if ours and command in (STANDALONE, LEGACY_STANDALONE):
         del data["statusLine"]
     elif base is not None:

@@ -5,7 +5,9 @@
 set -u
 unset DRSG_EVENT_LANES DRSG_BG_LANES EVENT_POLL_OWNER_PID CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TOOLS="${TOOLS:-$HERE/../tools}"
+REPO="$(cd "$HERE/.." && pwd)"
+TOOLS="${TOOLS:-$REPO/tools}"
+SETUP="${SETUP:-$REPO/setup.sh}"
 TOGGLE="$TOOLS/lane-statusline-config.sh"
 T="$(mktemp -d)"
 PIDS=()
@@ -137,7 +139,7 @@ FORM_standalone='printf "lane:%s" '"$LANE"
 FORM_suffix="CLAUDE_HUD_ALLOW_EXTRA_CMD=1 $HUD --extra-cmd 'printf \"{\\\"label\\\":\\\"lane:%s\\\"}\" $LANE'"
 FORM_handwritten="CLAUDE_HUD_ALLOW_EXTRA_CMD=1 $HUD --extra-cmd 'printf \"{\\\"label\\\":\\\"lane:%s\\\"}\" \"\${DRSG_EVENT_LANES:-default}\"'"
 
-# T6-T8. each old form: enable rewrites it, disable removes it
+# T6-T8. each old form: enable and upgrade rewrite it, disable removes it
 n=6
 for form in standalone suffix handwritten; do
   if want T$n; then
@@ -146,17 +148,52 @@ for form in standalone suffix handwritten; do
   seed_command "en$n" "$old"
   check "T$n $form: enable" "$(toggle en$n enable)/$(command_of en$n)" \
     "$(printf 'lane status line: enabled in %s\nrc=0' "$(settings en$n)")/$new"
+  seed_command "up$n" "$old"
+  check "T$n $form: upgrade" "$(toggle up$n upgrade)/$(command_of up$n)" \
+    "$(printf 'lane status line: upgraded in %s\nrc=0' "$(settings up$n)")/$new"
   seed_command "dis$n" "$old"
   check "T$n $form: disable" "$(toggle dis$n disable >/dev/null; command_of dis$n)" "$off"
   fi
   n=$((n+1))
 done
 
-# T9. disable removes the new forms
+# T9. upgrade leaves everything else alone and says nothing; disable removes the new forms
 if want T9; then
+i=0
+for other in "$STANDALONE" "$WRAPPED" "my-statusline.sh" "$HUD" "$HUD --extra-cmd 'date'"; do
+  i=$((i+1)); seed_command "keep$i" "$other"; before="$(cat "$(settings keep$i)")"
+  check "T9 upgrade leaves it ($i)" "$(toggle keep$i upgrade)/$(cat "$(settings keep$i)")" "rc=0/$before"
+done
+mkdir -p "$T/bad"; echo '{not json' > "$(settings bad)"
+check "T9 upgrade, unreadable settings" "$(toggle bad upgrade)/$(cat "$(settings bad)")" 'rc=0/{not json'
+check "T9 upgrade, no settings file"    "$(toggle absent upgrade)/$([ -e "$(settings absent)" ] && echo made)" 'rc=0/'
 seed_command off1 "$STANDALONE"; seed_command off2 "$WRAPPED"
 check "T9 disable the new standalone" "$(toggle off1 disable >/dev/null; command_of off1)" none
 check "T9 disable the new wrapped"    "$(toggle off2 disable >/dev/null; command_of off2)" "$HUD"
+fi
+
+# T10-T11. setup.sh without --lane-statusline: upgrades the kit's own form, and a failure only warns
+bundle() {   # $1 = name: a copy of the checkout with the tools under test
+  mkdir -p "$T/$1-bundle"
+  tar -C "$REPO" --exclude=.git --exclude=.drsg --exclude=dist --exclude=./tools -cf - . | tar -C "$T/$1-bundle" -xf -
+  cp -r "$(cd "$TOOLS" && pwd)" "$T/$1-bundle/tools"; cp "$SETUP" "$T/$1-bundle/setup.sh"
+}
+setup() {
+  HOME="$T/$1-home" DRSG_MEM_DIR="$T/$1-mem" CLAUDE_CONFIG_DIR="$T/$1" \
+    bash "$T/$1-bundle/setup.sh" --no-skills --no-event-poller --no-streak-hint >"$T/$1.log" 2>&1
+  echo $?
+}
+if want T10; then
+bundle s1; seed_command s1 "$FORM_suffix"
+check "T10 setup succeeds"          "$(setup s1)" 0
+check "T10 the old form is upgraded" "$(command_of s1)" "$WRAPPED"
+check "T10 and setup says so"        "$(grep '^lane status line' "$T/s1.log")" "lane status line: upgraded in $(settings s1)"
+fi
+if want T11; then
+bundle s2; printf '#!/bin/sh\nexit 1\n' > "$T/s2-bundle/tools/lane-statusline-config.sh"; seed_command s2 "$FORM_suffix"
+check "T11 setup still succeeds"   "$(setup s2)" 0
+check "T11 the warning, whole line" "$(grep 'lane status line' "$T/s2.log")" \
+  "   WARNING: lane status line not upgraded; run $T/s2-mem/tools/lane-statusline-config.sh enable"
 fi
 
 echo "PASS $OK/$RAN"
