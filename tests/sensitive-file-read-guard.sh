@@ -116,6 +116,7 @@ actual_part() {
     no-echo|no-echo-part) output="$(bash_d 'cd /x && FOO=1 cat /secret-dir-name/.env')" ;;
     unparsed) output="$(bash_d "pwd; cat .mcp.json 'oops")" ;;
     read) output="$(decision Read '{"file_path": "/x/.mcp.json"}')" ;;
+    counted) output="$(bash_d "grep -n X .env | wc -l; cat .mcp.json")" ;;
   esac
   case "$key" in
     multi) printf '%s\n' "$output" | grep -cxF 'Denied part: command 2 of 3 (jq, claude-config file); the other 2 did not run either. Send them again without this part, and replace this part with a structure-only read from above.' ;;
@@ -128,6 +129,7 @@ actual_part() {
       fi ;;
     no-echo) printf '%s' "$output" | grep -c 'secret-dir-name' ;;
     no-echo-part) printf '%s\n' "$output" | grep -cxF 'Denied part: command 2 of 2 (cat, env file); the other 1 did not run either. Send them again without this part, and replace this part with a structure-only read from above.' ;;
+    counted) printf '%s\n' "$output" | grep -cxF 'Denied part: command 3 of 3 (cat, mcp-config file); the other 2 did not run either. Send them again without this part, and replace this part with a structure-only read from above.' ;;
     single|unparsed|read) printf '%s' "$output" | grep -c 'Denied part' ;;
   esac
 }
@@ -221,6 +223,49 @@ check "jq mcpServers args in ~/.claude.json" deny actual_first_bash "jq '.mcpSer
 check "jq projects mcpServers env" deny actual_first_bash "jq '.projects[].mcpServers[].env' ~/.claude.json"
 check "jq whole settings file" deny actual_first_bash "jq . ~/.claude/settings.json"
 check "Read settings file" deny actual_first_decision Read '{"file_path": "/x/.claude/settings.json"}'
+# 12-12 todo-68: constructs the jq parser did not know (--slurpfile, if,
+# map_values, del, with_entries(select), `as $v`) and `grep ... | wc -l`.
+# Each allowed case reads only what the rules above already allow.
+check "jq --slurpfile then a count (12-12 S1)" allow actual_bash "jq -n -e --slurpfile a ~/.claude/settings.json '\$a[0].permissions.allow | length > 0'"
+check "jq --slurpfile compare two files" allow actual_bash "jq -n -e --slurpfile a ~/.claude/settings.json.bak --slurpfile b ~/.claude/settings.json '\$a[0] == \$b[0]'"
+check "jq --slurpfile edit then compare (12-04 16:35)" allow actual_bash "jq -n -e --slurpfile a ~/.claude/settings.json.bak-todo63 --slurpfile b ~/.claude/settings.json '(\$a[0] | .permissions.allow |= map(select(. != \"mcp__codegraph__graph_repos\"))) == \$b[0]'"
+check "jq if keys else type (12-09 16:14)" allow actual_bash "jq -c '.autoMode | if type==\"object\" then (to_entries|map({k:.key,n:(.value|if type==\"array\" then length else type end)})) else type end' ~/.claude/settings.json"
+check "jq if on autoMode with else ." allow actual_bash "jq -c '.autoMode | if type==\"object\" then (to_entries|map({k:.key,n:(.value|if type==\"array\" then length else type end)})) else . end' ~/.claude/settings.json"
+check "jq if with elif" allow actual_bash "jq -c '.autoMode | if type==\"object\" then keys elif type==\"array\" then length else type end' ~/.claude/settings.json"
+check "jq if on a header with literal branches" allow actual_bash "jq -r '.mcpServers[\"a\"].headers.Authorization | if test(\"x\") then \"y\" else \"z\" end' .mcp.json"
+check "jq map_values of a safe field" allow actual_bash "jq '.mcpServers | map_values(.type)' .mcp.json"
+check "jq map_values of type, url and header keys (12-08 16:57)" allow actual_bash "jq '.mcpServers | map_values({type, url, headers: (.headers|keys?)})' .mcp.json"
+check "jq del on a hook object" allow actual_bash "jq -c '.hooks.SessionStart[].hooks[] | del(.command)' ~/.claude/settings.json"
+check "jq with_entries select on a hook object" allow actual_bash "jq -c '.hooks.SessionStart[].hooks[] | with_entries(select(.key != \"command\"))' ~/.claude/settings.json"
+check "jq hook object filtered by del and with_entries (12-04 16:40)" allow actual_bash "jq -c '.hooks.SessionStart[].hooks[] | select(.command | test(\"event-poller\")) | del(.command) | with_entries(select(.key | test(\"token|secret|key\$\") | not))' ~/.claude/settings.json"
+check "jq as binding of an event name (12-05 15:32)" allow actual_bash "jq -r '.hooks // {} | to_entries[] | .key as \$e | .value[] | .hooks[] | \"\\(\$e): \\(.command)\"' ~/.claude/settings.json"
+check "jq as binding without //" allow actual_bash "jq -r '.hooks | to_entries[] | .key as \$e | .value[] | .hooks[] | \"\\(\$e): \\(.command)\"' ~/.claude/settings.json"
+check "grep piped into wc -l (12-09 16:47)" allow actual_bash "grep -n 'ego-run' .claude/settings.local.json | wc -l"
+check "grep piped into wc -l inside \$()" allow actual_bash 'echo "lines: $(grep TOKEN .env | wc -l)"'
+check "jq --slurpfile prints an env value" deny actual_first_bash "jq -n --slurpfile a ~/.claude/settings.json '\$a[0].env'"
+check "jq --slurpfile prints the whole file" deny actual_first_bash "jq -n --slurpfile a ~/.claude/settings.json '\$a[0]'"
+check "jq --slurpfile del leaves the rest" deny actual_first_bash "jq -n --slurpfile a ~/.claude/settings.json '\$a[0] | del(.env)'"
+check "jq --slurpfile variable alone" deny actual_first_bash "jq -n --slurpfile a .mcp.json '\$a'"
+check "jq update prints the whole file" deny actual_first_bash "jq '.permissions.allow |= map(select(. != \"x\"))' ~/.claude/settings.json"
+check "jq if with an else that prints env" deny actual_first_bash "jq -c '.env | if type==\"object\" then keys else . end' ~/.claude/settings.json"
+check "jq if without else on env" deny actual_first_bash "jq -c '.env | if type==\"object\" then keys end' ~/.claude/settings.json"
+check "jq if that captures part of a header (12-09 06:56)" deny actual_first_bash "jq -r '.mcpServers[\"robotgo-ego-script\"].headers.Authorization | if test(\"\\\\\$\\\\{[A-Z_]+\\\\}\") then \"env-ref: \" + (capture(\"\\\\\$\\\\{(?<v>[A-Z_]+)\\\\}\").v) else \"literal (len \\(length))\" end' .mcp.json"
+check "jq map_values of env" deny actual_first_bash "jq '.mcpServers | map_values(.env)' .mcp.json"
+check "jq map_values of headers" deny actual_first_bash "jq '.mcpServers | map_values(.headers)' .mcp.json"
+check "jq map_values of args" deny actual_first_bash "jq '.mcpServers | map_values(.args)' .mcp.json"
+check "jq del on the whole file" deny actual_first_bash "jq 'del(.permissions)' ~/.claude/settings.json"
+check "jq del env from a server" deny actual_first_bash "jq -c '.mcpServers.x | del(.env)' .mcp.json"
+check "jq with_entries select on env" deny actual_first_bash "jq '.env | with_entries(select(.key != \"X\"))' ~/.claude/settings.json"
+check "jq with_entries that changes values" deny actual_first_bash "jq -c '.hooks.SessionStart[].hooks[] | with_entries(.value |= tostring)' ~/.claude/settings.json"
+check "jq as binding of an env value" deny actual_first_bash "jq -r '.env | to_entries[] | .value as \$v | \$v' ~/.claude/settings.json"
+check "jq as binding of a key, body prints the value" deny actual_first_bash "jq -r '.env | to_entries[] | .key as \$k | .value' ~/.claude/settings.json"
+check "jq comma before an as binding" deny actual_first_bash "jq -r '.env, .hooks as \$h | 1' ~/.claude/settings.json"
+check "grep piped into head" deny actual_first_bash 'grep X .claude/settings.local.json | head'
+check "grep piped into wc -c" deny actual_first_bash 'grep X .claude/settings.local.json | wc -c'
+check "grep piped through tee into wc -l" deny actual_first_bash 'grep X .env | tee o | wc -l'
+check "grep piped into a reader with wc -l in a substitution" deny actual_first_bash 'grep X .env | cat - $(wc -l)'
+check "grep -o a key" deny actual_first_bash "grep -o '\"cleanupPeriodDays\"[^,}]*' ~/.claude/settings.json"
+check "cat a copy back over settings (12-04 15:29)" deny actual_first_bash 'cat settings.local.json.tmp > settings.local.json'
 check "grep -c" allow actual_bash 'grep -c WDZT_AK config.env'
 check "grep -l" allow actual_bash 'grep -l Bearer .mcp.json'
 check "grep -q in combined flags" allow actual_bash 'grep -iq token .env && echo yes'
@@ -265,6 +310,7 @@ check "P5 part line names the reader program" 1 actual_part no-echo-part
 check "P6 unparseable command gets no part line" 0 actual_part unparsed
 check "P7 Read denial gets no part line" 0 actual_part read
 check "P8 part lines close the reason, English first" 1 actual_part multi-tail
+check "P9 part line skips a counted grep" 1 actual_part counted
 
 actual_setup() {
   local mode="$1" result

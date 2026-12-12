@@ -7,7 +7,8 @@ credentials (.mcp.json, ~/.claude.json, .claude/settings*.json, env files,
 the model. Structure-only reads stay allowed: `jq` filters that print only keys,
 counts, booleans, whitelisted fields, hook settings, or the permissions,
 autoMode and statusLine blocks of a settings file,
-`grep -c/-l/-L/-q`, `ls`, `stat`, sourcing an env file. A `jq` whose output is
+`grep -c/-l/-L/-q`, a `grep` piped straight into `wc -l`, `ls`, `stat`,
+sourcing an env file. A `jq` whose output is
 redirected to a sensitive file or its copy (an edit: `jq ... f > f.new && mv
 f.new f`) prints nothing; a copy (`f.new`, `f.bak-1022`) is as sensitive as `f`.
 
@@ -60,6 +61,8 @@ JQ_ARG1 = {"-L", "--indent"}
 JQ_ARG2 = {"--arg", "--argjson", "--slurpfile", "--rawfile"}
 # A path element: the entries of an object (`to_entries`), whose `.key` is a key name.
 ENTRIES = "<entries>"
+# A path element: the array a `--slurpfile` variable holds; `$name[0]` is the file's root.
+SLURP = "<slurp>"
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 OPERATORS = ("||", "&&", "|&", "|", ";", "&", "\n")
 
@@ -176,16 +179,22 @@ def segments(text, depth=0):
     quotes; $(...), <(...) and backtick bodies are returned as their own
     segments, replaced in the outer one by a placeholder. Heredoc bodies are
     skipped."""
+    return [seg for seg, _, _ in _split(text, depth)]
+
+
+def _split(text, depth=0):
+    """The segments of `text`, each as (command, the operator after it or None,
+    nesting depth: 0 at the top, 1 inside one $(...), and so on)."""
     if depth > 8:
         raise ParseError("nesting limit")
     out, cur, quote, i = [], [], None, 0
     heredocs = []
 
-    def flush():
+    def flush(op):
         s = "".join(cur).strip()
         cur.clear()
         if s:
-            out.append(s)
+            out.append((s, op, depth))
 
     while i < len(text):
         c = text[i]
@@ -201,7 +210,7 @@ def segments(text, depth=0):
             continue
         if text.startswith(("$(", "<(", ">("), i):
             end = _close(text, i + 1, "(", ")")
-            out.extend(segments(text[i + 2:end], depth + 1))
+            out.extend(_split(text[i + 2:end], depth + 1))
             cur.append("__SUB__")
             i = end + 1
             continue
@@ -209,7 +218,7 @@ def segments(text, depth=0):
             end = text.find("`", i + 1)
             if end < 0:
                 raise ParseError("unclosed backtick")
-            out.extend(segments(text[i + 1:end], depth + 1))
+            out.extend(_split(text[i + 1:end], depth + 1))
             cur.append("__SUB__")
             i = end + 1
             continue
@@ -232,7 +241,7 @@ def segments(text, depth=0):
             continue
         op = next((o for o in OPERATORS if text.startswith(o, i)), None)
         if op:
-            flush()
+            flush(op)
             i += len(op)
             if op == "\n" and heredocs:
                 i = _skip_heredocs(text, i, heredocs)
@@ -241,7 +250,7 @@ def segments(text, depth=0):
         i += 1
     if quote:
         raise ParseError("unclosed quote")
-    flush()
+    flush(None)
     return out
 
 
@@ -352,7 +361,7 @@ def _jq_tokens(text):
             m = re.match(r"\$([A-Za-z_][A-Za-z0-9_]*)", text[i:])
             out.append(("var", m.group(1)))
             i += m.end()
-        elif text[i:i + 2] in ("//", "==", "!=", "<=", ">="):
+        elif text[i:i + 2] in ("//", "==", "!=", "<=", ">=", "|="):
             out.append(("op", text[i:i + 2]))
             i += 2
         elif c in "[]{}(),|:;?+-*/%<>":
@@ -379,7 +388,7 @@ class _JqFilter:
     literals and safe fields. Each parse step returns (safe, path): `path` is
     the field path from the file's root when the output is a pure path."""
 
-    def __init__(self, text, variables=(), sections=()):
+    def __init__(self, text, variables=(), sections=(), slurps=(), bound=None):
         self.toks = _jq_tokens(text)
         self.i = 0
         # Names bound by --arg/--argjson: values from the command line, not the file.
@@ -387,6 +396,10 @@ class _JqFilter:
         # Top-level blocks whose values may be printed (JQ_SETTINGS_SECTIONS for
         # a settings file, nothing otherwise).
         self.sections = frozenset(sections)
+        # Names bound by --slurpfile: `$name[0]` is a file's root, like `.`.
+        self.slurps = set(slurps)
+        # Names bound by `EXPR as $name`: the (safe, path) of that EXPR.
+        self.bound = dict(bound or {})
 
     def peek(self, value=None):
         tok = self.toks[self.i] if self.i < len(self.toks) else (None, None)
@@ -421,12 +434,22 @@ class _JqFilter:
         return safe, path
 
     def alt(self, ctx):
-        safe, path = self.boolean(ctx)
+        safe, path = self.update(ctx)
         while self.peek("//"):
             self.take()
-            s, _ = self.boolean(ctx)
+            s, _ = self.update(ctx)
             safe, path = safe and s, None
         return safe, path
+
+    def update(self, ctx):
+        """`PATH |= f`: the input with the value at PATH replaced by f of it,
+        so as safe as the input and f's output together."""
+        left = self.boolean(ctx)
+        if not self.peek("|="):
+            return left
+        self.take()
+        right, _ = self.boolean(left)
+        return ctx[0] and right, None
 
     def boolean(self, ctx):
         result = self.arith(ctx)
@@ -475,10 +498,56 @@ class _JqFilter:
                 safe, path = self.step(safe, path, name)
             elif value == "?" and kind == "op":
                 self.take()
+            elif self.peek("as"):
+                return self.bind(ctx, (safe, path))
             else:
                 return safe, path
 
+    def bind(self, ctx, term):
+        """`TERM as $name | BODY`: BODY reads the same input as TERM, and
+        $name stands for TERM's output."""
+        self.take("as")
+        kind, name = self.take()
+        if kind != "var":
+            raise _JqUnsafe()  # destructuring patterns are not understood
+        self.take("|")
+        saved = self.bound.get(name)
+        self.bound[name] = term
+        try:
+            return self.pipe(ctx)
+        finally:
+            if saved is None:
+                self.bound.pop(name, None)
+            else:
+                self.bound[name] = saved
+
+    def conditional(self, ctx):
+        """`if C then A elif C2 then B else E end`: the conditions are only
+        evaluated; every branch may be printed, and a missing else prints
+        the input."""
+        safe = True
+        while True:
+            self.pipe(ctx)
+            self.take("then")
+            s, _ = self.pipe(ctx)
+            safe = safe and s
+            if not self.peek("elif"):
+                break
+            self.take()
+        if self.peek("else"):
+            self.take()
+            s, _ = self.pipe(ctx)
+            safe = safe and s
+        else:
+            safe = safe and ctx[0]
+        self.take("end")
+        return safe, None
+
     def step(self, safe, path, name):
+        if path == (SLURP,):
+            if name == 0:
+                return False, ()  # `$name[0]`: the file's root, as `.` at the start
+            raise _JqUnsafe()
         if path is not None and path[-2:] == (ENTRIES, 0):
             if name == "key":
                 return True, None
@@ -509,13 +578,17 @@ class _JqFilter:
         if kind == "interp":
             safe = True
             for body in _jq_interp_bodies(value):
-                sub = _JqFilter(body, self.vars, self.sections)
+                sub = _JqFilter(body, self.vars, self.sections, self.slurps, self.bound)
                 s, _ = sub.pipe(ctx)
                 if sub.i != len(sub.toks):
                     raise _JqUnsafe()
                 safe = safe and s
             return safe, None
         if kind == "var":
+            if value in self.bound:
+                return self.bound[value]
+            if value in self.slurps:
+                return False, (SLURP,)
             if value in self.vars:
                 return True, None
             raise _JqUnsafe()
@@ -534,6 +607,8 @@ class _JqFilter:
             return safe, None
         if value == "{" and kind == "op":
             return self.object(ctx)
+        if kind == "ident" and value == "if":
+            return self.conditional(ctx)
         if kind == "ident":
             return self.call(ctx, value)
         raise _JqUnsafe()
@@ -569,8 +644,10 @@ class _JqFilter:
         args = []
         if self.peek("("):
             self.take()
-            if name == "map":
+            if name in ("map", "map_values"):
                 args.append(self.pipe((ctx[0], (ctx[1] if ctx[1] is not None else (None,)) + (0,))))
+            elif name == "with_entries":
+                args.append(self.pipe((ctx[0], (ctx[1] if ctx[1] is not None else (None,)) + (ENTRIES, 0))))
             else:
                 args.append(self.pipe(ctx))
             while self.peek(";"):
@@ -585,14 +662,27 @@ class _JqFilter:
             return ctx[0], (ctx[1] if ctx[1] is not None else (None,)) + (ENTRIES,)
         if name == "map":
             return args[0][0] if args else False, None
+        if name == "map_values":
+            # An object with the input's keys and f of each value.
+            return args[0][0] if args else False, None
+        if name == "del" and args:
+            # The input with some paths removed: no more than the input.
+            return ctx
+        if name == "with_entries" and args:
+            # Only with_entries(select(...)) is understood: it drops entries
+            # and keeps the others as they are.
+            entries = (ctx[1] if ctx[1] is not None else (None,)) + (ENTRIES, 0)
+            if args[0][1] != entries:
+                raise _JqUnsafe()
+            return ctx
         if name in JQ_PASS:
             return ctx[0] and all(s for s, _ in args), None
         raise _JqUnsafe()
 
 
-def _jq_structural(flt, variables=(), sections=()):
+def _jq_structural(flt, variables=(), sections=(), slurps=()):
     try:
-        return _JqFilter(flt, variables, sections).safe()
+        return _JqFilter(flt, variables, sections, slurps).safe()
     except (_JqUnsafe, IndexError, TypeError):
         return False
 
@@ -637,12 +727,14 @@ def segment_category(seg):
 
 def _jq_category(args, to_file):
     """The category of a sensitive file this jq prints, or None."""
-    variables, files, positional, from_file, i = [], [], [], False, 0
+    variables, slurps, files, positional, from_file, i = [], [], [], [], False, 0
     while i < len(args):
         a = args[i]
         if a in JQ_ARG2:
+            if a == "--slurpfile":
+                slurps.extend(args[i + 1:i + 2])
             if a in ("--slurpfile", "--rawfile"):
-                files.extend(args[i + 2:i + 3])  # its variable stays unknown
+                files.extend(args[i + 2:i + 3])  # the file is read
             else:
                 variables.extend(args[i + 1:i + 2])
             i += 3
@@ -663,18 +755,41 @@ def _jq_category(args, to_file):
     hits = [category(a) for a in files if category(a)]
     sections = (JQ_SETTINGS_SECTIONS if hits and all(c == "claude-config" for c in hits)
                 else ())
-    if hits and not to_file and (flt is None or not _jq_structural(flt, variables, sections)):
+    if hits and not to_file and (flt is None or not _jq_structural(flt, variables, sections, slurps)):
         return hits[0]
+    return None
+
+
+def _counted(parts, i):
+    """Whether the grep in parts[i] prints only into `| wc -l`: its output
+    goes through `|` straight to the next command at the same depth, and that
+    command is exactly `wc -l`."""
+    seg, op, depth = parts[i]
+    if op != "|" or i + 1 >= len(parts):
+        return False
+    nxt, _, nxt_depth = parts[i + 1]
+    argv = _strip_prefix(shlex.split(seg, posix=True))
+    return (nxt_depth == depth and bool(argv) and os.path.basename(argv[0]) in GREPS
+            and _strip_prefix(shlex.split(nxt, posix=True)) == ["wc", "-l"])
+
+
+def _denied(command):
+    """(number, total, program, category) of the first simple command in
+    `command` that prints a sensitive file, or None. The program is a name
+    from READERS, GREPS or jq, never command text."""
+    parts = _split(command)
+    for number, (seg, _, _) in enumerate(parts, 1):
+        cat = segment_category(seg)
+        if cat and not _counted(parts, number - 1):
+            program = os.path.basename(_strip_prefix(shlex.split(seg, posix=True))[0])
+            return number, len(parts), program, cat
     return None
 
 
 def bash_category(command):
     try:
-        for seg in segments(command):
-            cat = segment_category(seg)
-            if cat:
-                return cat
-        return None
+        found = _denied(command)
+        return found[3] if found else None
     except (ParseError, ValueError):
         # Unparseable: deny only when a sensitive name and a reader both appear.
         words = re.findall(r"[^\s'\"|;&<>()`$]+", command)
@@ -697,18 +812,14 @@ def _denied_part(hook):
     program, a name from READERS, GREPS or jq. Never echoes command text.
     Read and Grep have no command, so they get nothing."""
     try:
-        parts = segments(hook["tool_input"].get("command") or "")
-        if len(parts) < 2:
-            return ""
-        for number, seg in enumerate(parts, 1):
-            cat = segment_category(seg)
-            if cat:
-                program = os.path.basename(_strip_prefix(shlex.split(seg, posix=True))[0])
-                args = (number, len(parts), program, cat, len(parts) - 1)
-                return PART % args + PART_ZH % args
+        found = _denied(hook["tool_input"].get("command") or "")
     except (ParseError, ValueError):
         return ""
-    return ""
+    if not found or found[1] < 2:
+        return ""
+    number, total, program, cat = found
+    args = (number, total, program, cat, total - 1)
+    return PART % args + PART_ZH % args
 
 
 def decide(hook):

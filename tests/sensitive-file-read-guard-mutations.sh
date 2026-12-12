@@ -12,7 +12,7 @@ trap 'rm -rf "$T"' EXIT
 KILLED=0
 SURVIVED=0
 NOT_RUN=0
-EXPECTED=38
+EXPECTED=51
 
 run_mutation() {
   local name="$1" only="$2" variant="$3" copy="$T/$1.py"
@@ -33,7 +33,7 @@ pairs = {
     "no-example-allow": ('{"example", "sample", "template"} & set(parts[1:])', "False"),
     "no-grep-quiet": ("def _grep_quiet(args):\n", "def _grep_quiet(args):\n    return False\n"),
     "no-pipe-split": ('"|&", "|", ";"', '"|&", ";"'),
-    "no-subst": ("            out.extend(segments(text[i + 2:end], depth + 1))\n", ""),
+    "no-subst": ("            out.extend(_split(text[i + 2:end], depth + 1))\n", ""),
     "read-allows": ('        return category(inp.get("file_path"))\n', "        return None\n"),
     "switch-ignored": ('    if os.environ.get("DRSG_SENSITIVE_READ_GUARD_DISABLED") == "1":\n        return\n', ""),
     "grep-pattern-as-file": ("            positional = positional[1:]  # the first one is the pattern\n", "            pass\n"),
@@ -52,7 +52,7 @@ pairs = {
     "heredoc-never-ends": ("            if (line.lstrip(\"\\t\") if strip else line) == word:\n", "            if False:\n"),
     "jq-arg-values-as-files": ("        if a in JQ_ARG2:\n", "        if False:\n"),
     "jq-undefined-var-safe": ("            if value in self.vars:\n", "            if True:\n"),
-    "jq-rawfile-ignored": ("                files.extend(args[i + 2:i + 3])  # its variable stays unknown\n", "                pass\n"),
+    "jq-rawfile-ignored": ("                files.extend(args[i + 2:i + 3])  # the file is read\n", "                pass\n"),
     "jq-interp-bodies-ignored": ('                safe = safe and s\n            return safe, None\n        if kind == "var":', '                pass\n            return safe, None\n        if kind == "var":'),
     "jq-entries-any-field": ('            if name == "key":\n', "            if True:\n"),
     "jq-redirect-file-ignored": ("            if stdout_target and category(a):\n                to_file = True\n", "            if stdout_target and category(a):\n                pass\n"),
@@ -67,6 +67,19 @@ pairs = {
     "jq-section-statusline-off": ('JQ_SETTINGS_SECTIONS = {"permissions", "autoMode", "statusLine"}', 'JQ_SETTINGS_SECTIONS = {"permissions", "autoMode"}'),
     "jq-section-any-depth": ('        if known and path[0] in self.sections:\n', '        if known and any(p in self.sections for p in path):\n'),
     "jq-section-any-file": ('all(c == "claude-config" for c in hits)', 'True'),
+    "jq-slurp-unbound": ("                slurps.extend(args[i + 1:i + 2])\n", "                pass\n"),
+    "jq-slurp-root-safe": ("                return False, ()  # `$name[0]`", "                return True, ()  # `$name[0]`"),
+    "jq-update-token-missing": ('("//", "==", "!=", "<=", ">=", "|=")', '("//", "==", "!=", "<=", ">=")'),
+    "jq-update-ignores-input": ("        return ctx[0] and right, None\n", "        return right, None\n"),
+    "jq-if-else-ignored": ("            safe = safe and s\n        else:\n            safe = safe and ctx[0]\n", "            pass\n        else:\n            safe = safe and ctx[0]\n"),
+    "jq-if-missing-else-safe": ("            safe = safe and ctx[0]\n", "            pass\n"),
+    "jq-map-values-safe": ("            # An object with the input's keys and f of each value.\n            return args[0][0] if args else False, None\n", "            # An object with the input's keys and f of each value.\n            return True, None\n"),
+    "jq-del-ignores-input": ("            # The input with some paths removed: no more than the input.\n            return ctx\n", "            # The input with some paths removed: no more than the input.\n            return True, None\n"),
+    "jq-with-entries-any": ("            if args[0][1] != entries:\n", "            if False:\n"),
+    "jq-as-binds-safe": ("        self.bound[name] = term\n", "        self.bound[name] = (True, None)\n"),
+    "grep-count-any-wc": ('== ["wc", "-l"])', '[:1] == ["wc"])'),
+    "grep-count-any-depth": ("(nxt_depth == depth and bool(argv)", "(bool(argv)"),
+    "part-line-ignores-count": ("        if cat and not _counted(parts, number - 1):\n", "        if cat:\n"),
     "no-op": ("def category(path):\n", "def category(path):  # no-op\n"),
 }
 old, new = pairs[variant]
@@ -127,6 +140,19 @@ run_mutation jq-section-automode-off "jq autoMode allow list (10-20 17:30)" jq-s
 run_mutation jq-section-statusline-off "jq statusLine object (10-27 08:38)" jq-section-statusline-off
 run_mutation jq-section-any-depth "jq permissions below the top level" jq-section-any-depth
 run_mutation jq-section-any-file "jq permissions in .mcp.json" jq-section-any-file
+run_mutation jq-slurp-unbound "jq --slurpfile then a count (12-12 S1)" jq-slurp-unbound
+run_mutation jq-slurp-root-safe "jq --slurpfile prints the whole file" jq-slurp-root-safe
+run_mutation jq-update-token-missing "jq --slurpfile edit then compare (12-04 16:35)" jq-update-token-missing
+run_mutation jq-update-ignores-input "jq update prints the whole file" jq-update-ignores-input
+run_mutation jq-if-else-ignored "jq if with an else that prints env" jq-if-else-ignored
+run_mutation jq-if-missing-else-safe "jq if without else on env" jq-if-missing-else-safe
+run_mutation jq-map-values-safe "jq map_values of env" jq-map-values-safe
+run_mutation jq-del-ignores-input "jq del on the whole file" jq-del-ignores-input
+run_mutation jq-with-entries-any "jq with_entries that changes values" jq-with-entries-any
+run_mutation jq-as-binds-safe "jq as binding of an env value" jq-as-binds-safe
+run_mutation grep-count-any-wc "grep piped into wc -c" grep-count-any-wc
+run_mutation grep-count-any-depth "grep piped into a reader with wc -l in a substitution" grep-count-any-depth
+run_mutation part-line-ignores-count "P9 part line skips a counted grep" part-line-ignores-count
 if [ "${MUTATION_SELF_TEST:-0}" = 1 ]; then
   EXPECTED=$((EXPECTED + 1))
   run_mutation self-test-noop "incident 10-19: cat .mcp.json || true" no-op
