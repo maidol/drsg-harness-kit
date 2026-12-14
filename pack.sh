@@ -39,7 +39,9 @@ if command -v sha256sum >/dev/null 2>&1; then SHA=(sha256sum); else SHA=(shasum 
 # its --history mode does not, deliberately — this repository is private and its
 # history is not being rewritten, so failing the build on it would be a gate
 # nobody could pass.
-if ! python3 "$REPO/tools/check-docs.py"; then
+# check-docs.py checks the git repository it is started in, so start it in
+# this one: run from anywhere else it would check that repository instead.
+if ! (cd "$REPO" && python3 tools/check-docs.py); then
   echo "refusing to build a bundle with documentation quality/coverage issues" >&2
   exit 1
 fi
