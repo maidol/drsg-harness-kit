@@ -117,6 +117,8 @@ actual_part() {
     unparsed) output="$(bash_d "pwd; cat .mcp.json 'oops")" ;;
     read) output="$(decision Read '{"file_path": "/x/.mcp.json"}')" ;;
     counted) output="$(bash_d "grep -n X .env | wc -l; cat .mcp.json")" ;;
+    keyword) output="$(bash_d 'pwd; for f in .mcp.json; do cat $f; done')" ;;
+    wrapper) output="$(bash_d 'pwd; timeout 5 cat .env')" ;;
   esac
   case "$key" in
     multi) printf '%s\n' "$output" | grep -cxF 'Denied part: command 2 of 3 (jq, claude-config file); the other 2 did not run either. Send them again without this part, and replace this part with a structure-only read from above.' ;;
@@ -130,6 +132,8 @@ actual_part() {
     no-echo) printf '%s' "$output" | grep -c 'secret-dir-name' ;;
     no-echo-part) printf '%s\n' "$output" | grep -cxF 'Denied part: command 2 of 2 (cat, env file); the other 1 did not run either. Send them again without this part, and replace this part with a structure-only read from above.' ;;
     counted) printf '%s\n' "$output" | grep -cxF 'Denied part: command 3 of 3 (cat, mcp-config file); the other 2 did not run either. Send them again without this part, and replace this part with a structure-only read from above.' ;;
+    keyword) printf '%s\n' "$output" | grep -cxF 'Denied part: command 3 of 4 (cat, mcp-config file); the other 3 did not run either. Send them again without this part, and replace this part with a structure-only read from above.' ;;
+    wrapper) printf '%s\n' "$output" | grep -cxF 'Denied part: command 2 of 2 (cat, env file); the other 1 did not run either. Send them again without this part, and replace this part with a structure-only read from above.' ;;
     single|unparsed|read) printf '%s' "$output" | grep -c 'Denied part' ;;
   esac
 }
@@ -266,6 +270,74 @@ check "grep piped through tee into wc -l" deny actual_first_bash 'grep X .env | 
 check "grep piped into a reader with wc -l in a substitution" deny actual_first_bash 'grep X .env | cat - $(wc -l)'
 check "grep -o a key" deny actual_first_bash "grep -o '\"cleanupPeriodDays\"[^,}]*' ~/.claude/settings.json"
 check "cat a copy back over settings (12-04 15:29)" deny actual_first_bash 'cat settings.local.json.tmp > settings.local.json'
+# 12-20 todo-69: a segment that starts with a shell keyword, a subshell or a
+# wrapper is judged by the command after it; a variable given a value earlier
+# in the same command, a glob, `{a,b}` and `bash -c STRING` are judged by the
+# names they stand for. Names known only at run time stay out of reach.
+check "for body reads a file" deny actual_first_bash 'for p in a; do cat .mcp.json; done'
+check "then branch reads a file" deny actual_first_bash 'if true; then cat .mcp.json; fi'
+check "else branch reads a file" deny actual_first_bash 'if false; then :; else cat .mcp.json; fi'
+check "if condition reads a file" deny actual_first_bash 'if cat .mcp.json; then :; fi'
+check "while body reads a file" deny actual_first_bash 'while true; do cat .mcp.json; break; done'
+check "until body reads a file" deny actual_first_bash 'until false; do cat .mcp.json; done'
+check "brace group reads a file" deny actual_first_bash '{ cat .mcp.json; }'
+check "subshell reads a file" deny actual_first_bash '(cat .mcp.json)'
+check "negated command reads a file" deny actual_first_bash '! cat .mcp.json'
+check "case branch reads a file" deny actual_first_bash 'case x in x) cat .mcp.json;; esac'
+check "function body reads a file" deny actual_first_bash 'f() { cat .mcp.json; }; f'
+check "timeout wraps a reader" deny actual_first_bash 'timeout 5 cat .mcp.json'
+check "timeout -k wraps a reader" deny actual_first_bash 'timeout -k 1 5 cat .mcp.json'
+check "nice wraps a reader" deny actual_first_bash 'nice cat .mcp.json'
+check "nice -n wraps a reader" deny actual_first_bash 'nice -n 10 cat .mcp.json'
+check "stdbuf wraps a reader" deny actual_first_bash 'stdbuf -o0 cat .mcp.json'
+check "ionice wraps a reader" deny actual_first_bash 'ionice -c 3 cat .mcp.json'
+check "variable assigned a sensitive name" deny actual_first_bash 'f=.mcp.json; cat $f'
+check "quoted variable after &&" deny actual_first_bash 'f=.mcp.json && cat "$f"'
+check "braced variable to jq" deny actual_first_bash 'F=~/.claude/settings.json; jq . "${F}"'
+check "exported variable" deny actual_first_bash 'export F=.env; cat $F'
+check "variable whose value holds another variable" deny actual_first_bash 'f=$D/.mcp.json; cat $f'
+check "for list of sensitive files" deny actual_first_bash 'for f in .mcp.json ~/.claude.json; do jq . "$f"; done'
+check "for list with the sensitive file second" deny actual_first_bash 'for f in a.txt .mcp.json; do head -c 200 $f; done'
+check "for list builds a path" deny actual_first_bash 'for p in robotgo kit; do cat /srv/$p/.mcp.json; done'
+check "for list prints env values (12-18 03:17)" deny actual_first_bash "for f in ~/.claude/settings.json x/.claude/settings.local.json; do jq -r '(.env // {}) | to_entries[] | \"\\(.key)=\\(.value)\"' \"\$f\"; done"
+check "variable inside bash -c" deny actual_first_bash 'f=.mcp.json; bash -c "cat $f"'
+check "glob .mcp*" deny actual_first_bash 'cat .mcp*'
+check "glob settings*.json in .claude" deny actual_first_bash 'cat .claude/settings*.json'
+check "glob *.json in ~/.claude" deny actual_first_bash 'cat ~/.claude/*.json'
+check "bracket glob" deny actual_first_bash 'cat .mcp.jso[n]'
+check "brace expansion" deny actual_first_bash 'cat .mcp.json{,}'
+check "bare * in .claude" deny actual_first_bash 'cat .claude/*'
+check "glob *.env" deny actual_first_bash 'cat *.env'
+check "grep -rn over settings*.json (12-01 07:24)" deny actual_first_bash 'grep -rn X ~/.claude/settings*.json'
+check "jq on a glob" deny actual_first_bash 'jq . ~/.claude/settings*.json'
+check "bash -c reads a file" deny actual_first_bash "bash -c 'cat .mcp.json'"
+check "sh -c runs jq on a file" deny actual_first_bash 'sh -c "jq . .mcp.json"'
+check "bash -lc with a for loop" deny actual_first_bash "bash -lc 'for f in .mcp.json; do cat \$f; done'"
+check "for body runs a structure-only jq" allow actual_bash "for p in a; do jq '.mcpServers | keys' .mcp.json; done"
+check "if tests a file exists" allow actual_bash 'if [ -f .mcp.json ]; then echo yes; fi'
+check "timeout wraps a structure-only jq" allow actual_bash "timeout 5 jq '.mcpServers | keys' .mcp.json"
+check "for list into a structure-only jq" allow actual_bash "for f in .mcp.json; do jq '.mcpServers | keys' \$f; done"
+check "for list into grep -c" allow actual_bash 'for f in .mcp.json; do grep -c KEY $f; done'
+check "for list of plain files" allow actual_bash 'for f in a b; do cat $f; done'
+check "variable assigned a plain file" allow actual_bash 'f=README.md; cat $f'
+check "last assignment wins" allow actual_bash 'f=.mcp.json; f=README.md; cat $f'
+check "for over projects reading hook keys (12-13 15:33)" allow actual_bash "for p in /srv/a /srv/b; do jq -r '(.hooks//{}) | keys' \$p/.claude/settings.json; done"
+check "glob *.json outside .claude" allow actual_bash 'cat *.json'
+check "glob docs/*.md" allow actual_bash 'cat docs/*.md'
+check "ls of a glob in .claude" allow actual_bash 'ls .claude/*.json'
+check "grep -rn over bare *" allow actual_bash 'grep -rn foo *'
+check "bash -c runs a structure-only jq" allow actual_bash "bash -c 'jq \".mcpServers | keys\" .mcp.json'"
+check "bash runs a script file" allow actual_bash 'bash script.sh .mcp.json'
+check "while read names known only at run time" allow actual_bash 'while read f; do cat "$f"; done'
+check "for over a command substitution" allow actual_bash 'for f in $(ls); do cat $f; done'
+check "positional parameter" allow actual_bash 'cat $1'
+check "variable never assigned" allow actual_bash 'cat "$UNSET"'
+check "keyword as an argument to echo" allow actual_bash 'echo do cat .mcp.json'
+check "keyword as a grep pattern" allow actual_bash 'grep -c then .mcp.json'
+check "shell variable inside a single-quoted jq filter" allow actual_bash "a=.env; jq -n --slurpfile a ~/.claude/settings.json '\$a[0].permissions.allow[]'"
+check "subshell without a sensitive file" allow actual_bash '(cd /tmp && ls)'
+check "arithmetic expansion" allow actual_bash 'echo $((1+2))'
+check "counted grep inside a subshell" allow actual_bash '(grep -n X .env | wc -l)'
 check "grep -c" allow actual_bash 'grep -c WDZT_AK config.env'
 check "grep -l" allow actual_bash 'grep -l Bearer .mcp.json'
 check "grep -q in combined flags" allow actual_bash 'grep -iq token .env && echo yes'
@@ -311,6 +383,8 @@ check "P6 unparseable command gets no part line" 0 actual_part unparsed
 check "P7 Read denial gets no part line" 0 actual_part read
 check "P8 part lines close the reason, English first" 1 actual_part multi-tail
 check "P9 part line skips a counted grep" 1 actual_part counted
+check "P10 part line names the reader after a keyword" 1 actual_part keyword
+check "P11 part line names the reader after a wrapper" 1 actual_part wrapper
 
 actual_setup() {
   local mode="$1" result

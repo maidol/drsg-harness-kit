@@ -425,12 +425,12 @@ python3 -c 'import json, os; d=json.load(open(os.path.expanduser("~/.claude/sett
 
 ## 敏感文件读取守卫（`sensitive-file-read-guard.py`）
 
-`setup.sh` 会把这个脚本注册成 `~/.claude/settings.json` 里的全局 `PreToolUse` 钩子，matcher 是 `Bash|Read|Grep`（`--no-sensitive-read-guard` 可跳过）。凡是会把可能带凭据的文件整段打出来的工具调用，在执行前就被拒绝：那些内容会进会话记录，并随下一轮请求发给模型。拒绝理由只写文件类别和安全的替代写法，不回显命令。复合命令里有一段被拒时，拒绝理由还会写出是第几段、哪个读取程序，例如 `被拒的是第 2 段（共 3 段，jq，读 claude-config 类文件）`，方便把其余几段单独重发；程序名取自守卫内置的读取程序清单，仍不回显命令文本。
+`setup.sh` 会把这个脚本注册成 `~/.claude/settings.json` 里的全局 `PreToolUse` 钩子，matcher 是 `Bash|Read|Grep`（`--no-sensitive-read-guard` 可跳过）。凡是会把可能带凭据的文件整段打出来的工具调用，在执行前就被拒绝：那些内容会进会话记录，并随下一轮请求发给模型。拒绝理由只写文件类别和安全的替代写法，不回显命令。复合命令里有一段被拒时，拒绝理由还会写出是第几段、哪个读取程序，例如 `被拒的是第 2 段（共 3 段，jq，读 claude-config 类文件）`，方便把其余几段单独重发；程序名取自守卫内置的读取程序和 shell 清单，仍不回显命令文本。
 
-- **拒绝**：用 `cat`、`head`、`tail`、`less`、`sed`、`awk` 等读取命令（包括 `|`、`&&`、`;` 之后和 `$(...)` 里面）读 `.mcp.json`、`~/.claude.json`、`.claude/settings.json`、`settings.local.json`、`.env`、`.env.*`、`*.env`、`.netrc`、`.npmrc`、`.pypirc`、`*.pem`、`*.key`、`id_rsa*`、`id_ed25519*`，以及它们的副本（`*.new`、`*.tmp`、`*.bak*`、`*.orig`、`*.old`、`*.save`）；不带 `-c/-l/-L/-q` 的 `grep`/`rg`；过滤器会打出值的 `jq`；`Read`；`output_mode: content` 的 `Grep`。
+- **拒绝**：用 `cat`、`head`、`tail`、`less`、`sed`、`awk` 等读取命令（包括 `|`、`&&`、`;` 之后，`$(...)`、`( )`、`{ }` 和 `for`/`while`/`if`/`case` 里面，`timeout`/`nice`/`stdbuf`/`ionice` 后面，以及 `bash -c '...'`/`sh -c` 里）读 `.mcp.json`、`~/.claude.json`、`.claude/settings.json`、`settings.local.json`、`.env`、`.env.*`、`*.env`、`.netrc`、`.npmrc`、`.pypirc`、`*.pem`、`*.key`、`id_rsa*`、`id_ed25519*`，以及它们的副本（`*.new`、`*.tmp`、`*.bak*`、`*.orig`、`*.old`、`*.save`）；不带 `-c/-l/-L/-q` 的 `grep`/`rg`；过滤器会打出值的 `jq`；`Read`；`output_mode: content` 的 `Grep`。
 - **放行**：每一项输出都只是键名、计数、类型、布尔值（`has`、`==`、`test` 等）、字面量、`type`/`url`/`command`/`matcher` 字段，或停留在 settings 的 `hooks` 里的路径（`.hooks.PreToolUse[].matcher`、`.hooks.SessionStart`）的 `jq`，这些可以用 `,`、`|`、`[...]`、`{...}`、`select`、`map`、`join`、`to_entries`（它的 `.key` 是键名）等组合，每一部分都放行的 `"\(...)"` 字符串也放行；`--arg`/`--argjson` 绑定的 `$name` 是命令行上的值；`--slurpfile` 绑定的 `$name[0]` 是那个文件的根，和 `.` 一样判；`EXPR as $v | ...` 里的 `$v` 和 `EXPR` 一样判；`if ... then ... else ... end` 每个分支都放行才放行（没写 `else` 时会打出输入本身）；`map_values(f)` 和 `map(f)` 一样判；`del(...)`、`with_entries(select(...))`、`PATH |= f` 不比它们的输入更安全；其余 `$var`（包括 `--rawfile` 读进来的）、`env`、`input`、`debug` 以及不在清单里的函数一律拒绝；输出重定向到敏感文件本身或它的副本的 `jq`，也就是改文件的写法 `jq '<filter>' f > f.new && mv f.new f`（重定向到其他文件，例如 `/tmp/x`，照样拒绝）；`grep -c/-l/-L/-q`，以及直接用管道接 `wc -l` 的 `grep`（`grep -n KEY f | wc -l`）；`ls`、`stat`、`wc`；`source` 一个 env 文件、往里面写；heredoc 正文里的内容（那是数据，不是命令）；以及 `*.example*`、`*.sample`、`*.template`、`*.pub`。
 - **settings 里的三块**（用户 2026-10-27 定）：`settings.json`、`settings.local.json`、`~/.claude.json` 顶层的 `permissions`、`autoMode`、`statusLine` 三块，里面的值可以打印，例如 `jq -r '.permissions.allow[]?' ~/.claude/settings.json`、`jq -r '.statusLine.command' ~/.claude/settings.json`。只认顶层（`.projects[...].permissions` 不算），`.mcp.json` 不在内；有人把 token 直接写进 `statusLine.command` 时会被打出来。省掉一端的切片（`[7:]`、`[:3]`）和 `// empty` 都能识别；读配置单独发一条命令，被拒的命令整条都不运行。
-- 它拦的是顺手 `cat .mcp.json` 这类无意泄露，不防刻意绕过；你自己用 `!` 运行的命令不经过钩子。
+- 它拦的是顺手 `cat .mcp.json` 这类无意泄露，不防刻意绕过；你自己用 `!` 运行的命令不经过钩子。同一条命令里先赋给变量的文件名（`f=.mcp.json; cat $f`、`for f in .mcp.json; do cat $f; done`），以及能匹配到敏感文件的通配符或 `{a,b}`（`cat .mcp*`、`cat .claude/*.json`；和 bash 一样，开头的 `*` 不匹配以点开头的文件），都按那个文件名判；运行时才知道的文件名（`while read`、`$(ls)`、`xargs`、`find -exec`）看不到。
 - 会话开始时，项目钩子还会检查 `.mcp.json`：有明文 `Authorization` 头就在终端提示，只写 server 名，不写值。`drsg-watch` 除外：`codegraph-router.py` 和 `codegraph.sh` 原样读取它的 token，不展开 `${VAR}`，所以它必须保持明文。
 
 ```bash
@@ -444,6 +444,7 @@ jq -n -e --slurpfile a ~/.claude/settings.json.bak --slurpfile b ~/.claude/setti
 jq -c '.autoMode | if type == "object" then keys else type end' ~/.claude/settings.json
 grep -c WDZT_AK config.env
 grep -n WDZT_AK config.env | wc -l
+for f in .mcp.json ~/.claude.json; do jq '.mcpServers | keys' "$f"; done
 ```
 
 安装时跳过注册：

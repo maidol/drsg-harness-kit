@@ -12,7 +12,7 @@ trap 'rm -rf "$T"' EXIT
 KILLED=0
 SURVIVED=0
 NOT_RUN=0
-EXPECTED=51
+EXPECTED=78
 
 run_mutation() {
   local name="$1" only="$2" variant="$3" copy="$T/$1.py"
@@ -80,6 +80,32 @@ pairs = {
     "grep-count-any-wc": ('== ["wc", "-l"])', '[:1] == ["wc"])'),
     "grep-count-any-depth": ("(nxt_depth == depth and bool(argv)", "(bool(argv)"),
     "part-line-ignores-count": ("        if cat and not _counted(parts, number - 1):\n", "        if cat:\n"),
+    "keyword-not-skipped": ("        if a in KEYWORDS or ASSIGNMENT.match(a):\n", "        if ASSIGNMENT.match(a):\n"),
+    "keyword-then-missing": ('KEYWORDS = {"if", "then", "else",', 'KEYWORDS = {"if", "else",'),
+    "paren-not-split": ('"&", "\\n", "(", ")")', '"&", "\\n")'),
+    "timeout-not-wrapper": ('WRAPPER_VALUE_OPTS = {"timeout": {"-k", "-s", "--kill-after", "--signal"},\n                      "nice"', 'WRAPPER_VALUE_OPTS = {"nice"'),
+    "timeout-duration-kept": ('            if name == "timeout":\n                i += 1  # the duration\n', ""),
+    "wrapper-option-value-kept": ("                i += 2 if argv[i] in opts else 1\n", "                i += 1\n"),
+    "assignment-not-bound": ("            env[name] = [value]\n", "            pass\n"),
+    "assignment-appends": ("            env[name] = [value]\n", "            env.setdefault(name, []).append(value)\n"),
+    "export-not-bound": ('    if argv[:1] == ["export"]:\n        argv = argv[1:]\n', ""),
+    "for-not-bound": ('    elif len(argv) >= 3 and argv[0] == "for" and argv[2] == "in":\n', "    elif False:\n"),
+    "for-first-value-only": ('        env[argv[1]] = argv[3:] or [""]\n', '        env[argv[1]] = argv[3:4] or [""]\n'),
+    "expand-not-applied": ("        for variant in _expand(seg, env):\n", "        for variant in [seg]:\n"),
+    "var-ref-no-braces": ('VAR_REF = re.compile(r"\\$(?:\\{([A-Za-z_][A-Za-z0-9_]*)\\}|([A-Za-z_][A-Za-z0-9_]*))")', 'VAR_REF = re.compile(r"\\$()([A-Za-z_][A-Za-z0-9_]*)")'),
+    "single-quotes-expanded": ("        if quote == \"'\":\n            quote = None if c == \"'\" else quote\n", "        if False:\n            pass\n"),
+    "glob-not-checked": ("        if not GLOB_CHARS.search(word):\n            continue\n", "        if True:\n            continue\n"),
+    "glob-bracket-off": ('GLOB_CHARS = re.compile(r"[*?\\[]")', 'GLOB_CHARS = re.compile(r"[*?]")'),
+    "glob-dotglob": ('    if name.startswith(".") and not pattern.startswith("."):\n        return False\n', ""),
+    "glob-bare-star-any": ("            if need is None and not literal:\n", "            if False:\n"),
+    "glob-settings-any-dir": ("            if need and not (", "            if False and not ("),
+    "braces-not-expanded": ('    m = re.search(r"\\{([^{}]*,[^{}]*)\\}", word)\n', "    m = None\n"),
+    "reader-glob-ignored": ("        hits = [arg_category(a) for a in positional if arg_category(a)]\n        return hits[0] if hits else None\n", "        hits = [category(a) for a in positional if category(a)]\n        return hits[0] if hits else None\n"),
+    "grep-glob-ignored": ("        hits = [arg_category(a) for a in positional if arg_category(a)]\n        return hits[0] if hits and not", "        hits = [category(a) for a in positional if category(a)]\n        return hits[0] if hits and not"),
+    "jq-glob-ignored": ("    hits = [arg_category(a) for a in files if arg_category(a)]\n", "    hits = [category(a) for a in files if category(a)]\n"),
+    "shell-c-ignored": ("    if cmd in SHELLS:\n        return _shell_c_category(argv, depth)\n", ""),
+    "shell-c-exact-flag": ('re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", a)', 'a == "-c"'),
+    "part-line-raw-argv0": ("            program = os.path.basename(_strip_prefix(shlex.split(seg, posix=True))[0])\n", "            program = os.path.basename(shlex.split(seg, posix=True)[0])\n"),
     "no-op": ("def category(path):\n", "def category(path):  # no-op\n"),
 }
 old, new = pairs[variant]
@@ -153,6 +179,33 @@ run_mutation jq-as-binds-safe "jq as binding of an env value" jq-as-binds-safe
 run_mutation grep-count-any-wc "grep piped into wc -c" grep-count-any-wc
 run_mutation grep-count-any-depth "grep piped into a reader with wc -l in a substitution" grep-count-any-depth
 run_mutation part-line-ignores-count "P9 part line skips a counted grep" part-line-ignores-count
+run_mutation keyword-not-skipped "for body reads a file" keyword-not-skipped
+run_mutation keyword-then-missing "then branch reads a file" keyword-then-missing
+run_mutation paren-not-split "subshell reads a file" paren-not-split
+run_mutation timeout-not-wrapper "timeout wraps a reader" timeout-not-wrapper
+run_mutation timeout-duration-kept "timeout -k wraps a reader" timeout-duration-kept
+run_mutation wrapper-option-value-kept "nice -n wraps a reader" wrapper-option-value-kept
+run_mutation assignment-not-bound "variable assigned a sensitive name" assignment-not-bound
+run_mutation assignment-appends "last assignment wins" assignment-appends
+run_mutation export-not-bound "exported variable" export-not-bound
+run_mutation for-not-bound "for list of sensitive files" for-not-bound
+run_mutation for-first-value-only "for list with the sensitive file second" for-first-value-only
+run_mutation expand-not-applied "quoted variable after &&" expand-not-applied
+run_mutation var-ref-no-braces "braced variable to jq" var-ref-no-braces
+run_mutation single-quotes-expanded "shell variable inside a single-quoted jq filter" single-quotes-expanded
+run_mutation glob-not-checked "glob .mcp*" glob-not-checked
+run_mutation glob-bracket-off "bracket glob" glob-bracket-off
+run_mutation glob-dotglob "glob *.json outside .claude" glob-dotglob
+run_mutation glob-bare-star-any "grep -rn over bare *" glob-bare-star-any
+run_mutation glob-settings-any-dir "glob *.json outside .claude" glob-settings-any-dir
+run_mutation braces-not-expanded "brace expansion" braces-not-expanded
+run_mutation reader-glob-ignored "glob settings*.json in .claude" reader-glob-ignored
+run_mutation grep-glob-ignored "grep -rn over settings*.json (12-01 07:24)" grep-glob-ignored
+run_mutation jq-glob-ignored "jq on a glob" jq-glob-ignored
+run_mutation shell-c-ignored "bash -c reads a file" shell-c-ignored
+run_mutation shell-c-exact-flag "bash -lc with a for loop" shell-c-exact-flag
+run_mutation part-line-raw-argv0 "P10 part line names the reader after a keyword" part-line-raw-argv0
+run_mutation part-line-raw-argv0-wrapper "P11 part line names the reader after a wrapper" part-line-raw-argv0
 if [ "${MUTATION_SELF_TEST:-0}" = 1 ]; then
   EXPECTED=$((EXPECTED + 1))
   run_mutation self-test-noop "incident 10-19: cat .mcp.json || true" no-op

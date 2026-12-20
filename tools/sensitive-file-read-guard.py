@@ -19,6 +19,8 @@ not go through hooks.
 Fail-open: any error or unparseable payload allows the call silently.
 Disable at runtime with DRSG_SENSITIVE_READ_GUARD_DISABLED=1.
 """
+import fnmatch
+import itertools
 import json
 import os
 import re
@@ -35,6 +37,16 @@ GREP_QUIET_LONG = {"--count", "--files-with-matches", "--files-without-match",
 # holds the same credentials as the file it was made from.
 COPY_SUFFIX = re.compile(r"\.(?:new|tmp|bak|orig|old|save)(?:[-.][\w.-]*)?$")
 WRAPPERS = {"sudo", "env", "command", "nohup", "time", "exec"}
+# Wrappers whose options can take a value as the next word; timeout also takes
+# a duration before the command (todo-69).
+WRAPPER_VALUE_OPTS = {"timeout": {"-k", "-s", "--kill-after", "--signal"},
+                      "nice": {"-n", "--adjustment"},
+                      "stdbuf": {"-i", "-o", "-e", "--input", "--output", "--error"},
+                      "ionice": {"-c", "-n", "-p", "-P", "-u", "--class", "--classdata"}}
+# Shell words that start a segment without being its command: `do cat f`.
+KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{"}
+# Shells whose `-c STRING` is judged as a command of its own.
+SHELLS = {"bash", "sh", "dash", "zsh", "ksh"}
 # Fields a jq filter may print: an MCP server's type/url/command and a hook's
 # matcher/command. args, env and headers can carry credentials.
 JQ_SAFE_FIELDS = {"type", "url", "command", "matcher"}
@@ -64,7 +76,9 @@ ENTRIES = "<entries>"
 # A path element: the array a `--slurpfile` variable holds; `$name[0]` is the file's root.
 SLURP = "<slurp>"
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-OPERATORS = ("||", "&&", "|&", "|", ";", "&", "\n")
+# `(` and `)` outside $(...), <(...) and quotes open or close a subshell, or
+# end a case pattern: they split segments as `;` does (todo-69).
+OPERATORS = ("||", "&&", "|&", "|", ";", "&", "\n", "(", ")")
 
 REASON = (
     "This file may hold credentials (category: %s). Its full content would land "
@@ -110,6 +124,58 @@ def category(path):
         return "credentials"
     if base.endswith((".pem", ".key")) or base.startswith(("id_rsa", "id_ed25519")):
         return "private-key"
+    return None
+
+
+GLOB_CHARS = re.compile(r"[*?\[]")
+# What a glob is matched against: one name per kind of sensitive file. A
+# settings file only counts inside `.claude`, so `cat *.json` elsewhere stays
+# allowed.
+GLOB_NAMES = [(None, n) for n in (".mcp.json", ".claude.json", ".env", ".env.local",
+                                  "app.env", ".netrc", ".npmrc", ".pypirc", "id_rsa",
+                                  "id_ed25519", "server.pem", "server.key")]
+GLOB_NAMES += [(".claude", "settings.json"), (".claude", "settings.local.json")]
+
+
+def _braces(word, limit=64):
+    """`word` with its `{a,b}` groups expanded (no nesting), at most `limit` words."""
+    m = re.search(r"\{([^{}]*,[^{}]*)\}", word)
+    if not m:
+        return [word]
+    out = []
+    for alt in m.group(1).split(","):
+        out.extend(_braces(word[:m.start()] + alt + word[m.end():], limit))
+    return out[:limit]
+
+
+def _glob_match(name, pattern):
+    """fnmatch as bash does it by default: a leading `.` is matched only by a
+    pattern that starts with `.` (no dotglob)."""
+    if name.startswith(".") and not pattern.startswith("."):
+        return False
+    return fnmatch.fnmatchcase(name, pattern)
+
+
+def arg_category(arg):
+    """category() of a command-line word, also when it is a glob or holds
+    `{a,b}`: the category of a sensitive file it can match (todo-69)."""
+    for word in _braces(arg):
+        found = category(word)
+        if found:
+            return found
+        if not GLOB_CHARS.search(word):
+            continue
+        path = word.rstrip("/")
+        base, parent = os.path.basename(path), os.path.basename(os.path.dirname(path))
+        literal = GLOB_CHARS.sub("", re.sub(r"\[[^]]*\]", "", base))
+        for need, name in GLOB_NAMES:
+            if need is None and not literal:
+                continue  # a bare `*` names no particular file
+            if need and not (_glob_match(need, parent) if GLOB_CHARS.search(parent)
+                             else parent == need):
+                continue
+            if _glob_match(name, base) or _glob_match(name + ".bak", base):
+                return category(os.path.join(need or "", name))
     return None
 
 
@@ -255,16 +321,21 @@ def _split(text, depth=0):
 
 
 def _strip_prefix(argv):
-    """Drop leading VAR=value assignments and wrappers such as sudo or env."""
+    """Drop leading shell keywords (`do`, `then`, `{`, ...), VAR=value
+    assignments and wrappers such as sudo, env or timeout."""
     i = 0
     while i < len(argv):
         a = argv[i]
-        if ASSIGNMENT.match(a):
+        name = os.path.basename(a)
+        if a in KEYWORDS or ASSIGNMENT.match(a):
             i += 1
-        elif os.path.basename(a) in WRAPPERS:
+        elif name in WRAPPERS or name in WRAPPER_VALUE_OPTS:
+            opts = WRAPPER_VALUE_OPTS.get(name, ())
             i += 1
             while i < len(argv) and argv[i].startswith("-"):
-                i += 1
+                i += 2 if argv[i] in opts else 1
+            if name == "timeout":
+                i += 1  # the duration
         else:
             break
     return argv[i:]
@@ -687,12 +758,14 @@ def _jq_structural(flt, variables=(), sections=(), slurps=()):
         return False
 
 
-def segment_category(seg):
+def segment_category(seg, depth=0):
     """The category of a sensitive file this simple command would print, or None."""
     argv = _strip_prefix(shlex.split(seg, posix=True))
     if not argv:
         return None
     cmd = os.path.basename(argv[0])
+    if cmd in SHELLS:
+        return _shell_c_category(argv, depth)
     args, skip, stdout_target, to_file = [], False, False, False
     for a in argv[1:]:
         if skip:
@@ -715,13 +788,24 @@ def segment_category(seg):
     if cmd in GREPS:
         if "-e" not in args and "-f" not in args and positional:
             positional = positional[1:]  # the first one is the pattern
-        hits = [category(a) for a in positional if category(a)]
+        hits = [arg_category(a) for a in positional if arg_category(a)]
         return hits[0] if hits and not _grep_quiet(args) else None
     if cmd == "jq":
         return _jq_category(args, to_file)
     if cmd in READERS:
-        hits = [category(a) for a in positional if category(a)]
+        hits = [arg_category(a) for a in positional if arg_category(a)]
         return hits[0] if hits else None
+    return None
+
+
+def _shell_c_category(argv, depth):
+    """`bash -c STRING` and the like: STRING is judged as a command of its own."""
+    for j, a in enumerate(argv[1:], 1):
+        if not a.startswith("-"):
+            return None  # a script file, not a -c string
+        if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", a) and j + 1 < len(argv):
+            found = _denied(argv[j + 1], depth + 1)
+            return found[3] if found else None
     return None
 
 
@@ -752,7 +836,7 @@ def _jq_category(args, to_file):
     else:
         flt = positional[0]
         files += positional[1:]
-    hits = [category(a) for a in files if category(a)]
+    hits = [arg_category(a) for a in files if arg_category(a)]
     sections = (JQ_SETTINGS_SECTIONS if hits and all(c == "claude-config" for c in hits)
                 else ())
     if hits and not to_file and (flt is None or not _jq_structural(flt, variables, sections, slurps)):
@@ -773,13 +857,82 @@ def _counted(parts, i):
             and _strip_prefix(shlex.split(nxt, posix=True)) == ["wc", "-l"])
 
 
-def _denied(command):
+VAR_REF = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
+
+
+def _bind(seg, env):
+    """Record in `env` the words `NAME=WORD` (also after export) or `for NAME
+    in WORDS` gives NAME, as written: a `$X` or `$(...)` inside stays text."""
+    argv = shlex.split(seg, posix=True)
+    while argv and argv[0] in KEYWORDS:
+        argv = argv[1:]
+    if argv[:1] == ["export"]:
+        argv = argv[1:]
+    if argv and all(ASSIGNMENT.match(a) for a in argv):
+        for a in argv:
+            name, value = a.split("=", 1)
+            env[name] = [value]
+    elif len(argv) >= 3 and argv[0] == "for" and argv[2] == "in":
+        env[argv[1]] = argv[3:] or [""]
+
+
+def _expand(seg, env):
+    """`seg` once for each combination of values its known variables can
+    hold. `$NAME` inside single quotes is left alone."""
+    pieces, last, quote, i = [], 0, None, 0
+    while i < len(seg):
+        c = seg[i]
+        if quote == "'":
+            quote = None if c == "'" else quote
+        elif c == "\\":
+            i += 1
+        elif c in "'\"" and quote is None:
+            quote = c
+        elif c == '"' and quote == '"':
+            quote = None
+        elif c == "$":
+            m = VAR_REF.match(seg, i)
+            name = m.group(1) or m.group(2) if m else None
+            if name in env:
+                pieces += [seg[last:i], (name, quote == '"')]
+                i = last = m.end()
+                continue
+        i += 1
+    if not pieces:
+        return [seg]
+    pieces.append(seg[last:])
+    names = sorted({p[0] for p in pieces if isinstance(p, tuple)})
+    combos = list(itertools.islice(itertools.product(*(env[n] for n in names)), 65))
+    if len(combos) > 64:
+        raise ParseError("too many expansions")
+    out = []
+    for combo in combos:
+        value = dict(zip(names, combo))
+        out.append("".join(
+            p if isinstance(p, str)
+            else re.sub(r'(["\\$`])', r"\\\1", value[p[0]]) if p[1]
+            else shlex.quote(value[p[0]])
+            for p in pieces))
+    return out
+
+
+def _denied(command, depth=0):
     """(number, total, program, category) of the first simple command in
     `command` that prints a sensitive file, or None. The program is a name
-    from READERS, GREPS or jq, never command text."""
+    from READERS, GREPS, SHELLS or jq, never command text. A variable given
+    a literal value earlier in the same command (`f=.mcp.json; cat $f`,
+    `for f in a .env; do cat $f; done`) is judged by every value it can hold."""
+    if depth > 8:
+        raise ParseError("nesting limit")
     parts = _split(command)
+    env = {}
     for number, (seg, _, _) in enumerate(parts, 1):
-        cat = segment_category(seg)
+        cat = None
+        for variant in _expand(seg, env):
+            cat = segment_category(variant, depth)
+            if cat:
+                break
+        _bind(seg, env)
         if cat and not _counted(parts, number - 1):
             program = os.path.basename(_strip_prefix(shlex.split(seg, posix=True))[0])
             return number, len(parts), program, cat
