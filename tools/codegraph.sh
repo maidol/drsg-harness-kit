@@ -248,8 +248,9 @@ db_holder_pid() {
 }
 
 # What a pid is listening on, and who holds an address — the two directions of
-# the same `ss` table.
-pid_addr()     { ss -ltnp 2>/dev/null | awk -v p="pid=$1," '$0 ~ p {print $4; exit}'; }
+# the same `ss` table. awk reads the table to the end: leaving at the first match
+# can kill ss with SIGPIPE, which pipefail turns into exit 141 for the caller.
+pid_addr()     { ss -ltnp 2>/dev/null | awk -v p="pid=$1," '$0 ~ p && !n++ {print $4}'; }
 # A daemon that already holds the database but has not bound its port yet (the
 # first seconds of a cold start) has no address. Give it up to 10 s rather than
 # report an empty address as a port mismatch; empty after that is a real fault.
@@ -262,7 +263,7 @@ listen_addr() {
   done
   printf '%s' "$addr"
 }
-addr_holder()  { ss -ltnp 2>/dev/null | awk -v a="$1" '$4 == a {sub(/.*pid=/, ""); sub(/,.*/, ""); print; exit}'; }
+addr_holder()  { ss -ltnp 2>/dev/null | awk -v a="$1" '$4 == a && !n++ {sub(/.*pid=/, ""); sub(/,.*/, ""); print}'; }
 
 healthy() { curl -sf -m 2 "http://$ADDR/health" >/dev/null 2>&1; }
 
