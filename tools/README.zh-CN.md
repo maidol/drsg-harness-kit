@@ -14,6 +14,11 @@
 
 `lane-statusline-config.sh enable|disable`（或 `setup.sh --lane-statusline`）让状态栏显示声明的 Event 车道，默认关闭；标签由 `lane-label.py` 打印。详见根目录 README 的“状态栏显示车道”一节。
 
+## Codex 入口
+
+`codex-hook.py` 是 Codex 唯一运行的钩子命令；`codex-mcp.py` 启动 Event 服务，并为记忆服务提供请求头；
+`codex_project.py` 读取使用 Codex 的项目名单。两个入口都会设置 `DRSG_HARNESS=codex`，带着它的会话对 Event 只读。
+
 ## 代码图路由器与 usage report
 
 运行时 bundle 包含 router 和 usage-report 二进制，但项目配置默认是可选的。使用 `codegraph-router-setup.sh` 配置 router MCP 访问，使用 `codegraph-usage-setup.sh` 配置 Stop hook 报告，或者使用显式的组合封装脚本 `codegraph-hub-setup.sh`。usage report 同时统计本地原生代码图调用和经由 router 的 `codegraph` 调用；它不会由 `install.sh` 或默认的 `setup.sh` 安装。

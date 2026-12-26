@@ -914,8 +914,11 @@ def main(now=None):
         owner = event_owner(proj_dir, sid)
         if owner:
             terminal_lines.insert(0, owner)
-        ev_block = ("⏳ Open for you (set the Event node's `status` to \"done\" "
-                    "once handled):\n" + "\n".join(ev_lines))
+        heading = ("⏳ Open for this project (read-only in a Codex session):\n"
+                   if _common.codex_session() else
+                   "⏳ Open for you (set the Event node's `status` to \"done\" "
+                   "once handled):\n")
+        ev_block = heading + "\n".join(ev_lines)
         parts.append(ev_block)
         # Same list, second audience. Only Events get a terminal line: the
         # briefing and the protocol are standing context, while a to-do is a

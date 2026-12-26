@@ -49,6 +49,13 @@ with `~/.drsg-memory/tools/main-branch-workflow-config.sh enable|disable|status`
 `~/.claude/.main-branch-workflow.disabled`). This is guidance, not an enforcement
 sandbox; it never switches branches.
 
+## Codex entry points
+
+`codex-hook.py` is the one hook command Codex runs, `codex-mcp.py` starts the Event
+server and supplies the memory server's header, and `codex_project.py` reads the
+list of projects that use Codex. Both entry points set `DRSG_HARNESS=codex`; a
+session with it sees Events read-only.
+
 ## Code graph router and usage reporting
 
 The runtime bundle includes the router and usage-report binaries, but project

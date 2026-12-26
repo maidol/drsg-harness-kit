@@ -77,6 +77,15 @@ def telemetry(proj_dir, record):
         pass
 
 
+CODEX_EVENTS = ("本会话是 Codex 会话，对 Event 只读：可以看，可以用 event_post / event_reply 发送和回复；"
+                "除非用户明确要求，不要执行这些 Event，也不能关闭它们。")
+
+
+def codex_session():
+    """True when codex-hook.py runs this hook."""
+    return os.environ.get("DRSG_HARNESS") == "codex"
+
+
 def _proc(pid):
     try:
         with open("/proc/%d/stat" % pid) as stream:
@@ -235,6 +244,8 @@ def _lane_owner_line(state, sid, me, lanes, proj_dir):
 
 def event_owner(proj_dir, sid):
     """Describe whether this session owns the project's Event work."""
+    if codex_session():
+        return CODEX_EVENTS
     try:
         state = os.path.join(os.environ.get("DRSG_MEM_DIR") or os.path.expanduser("~/.drsg-memory"),
                              "poller", hashlib.sha1(os.path.realpath(proj_dir).encode()).hexdigest()[:12])
@@ -392,6 +403,8 @@ def commit_resume_lane_change(proj_dir, sid, pending):
 
 
 def _owner_context(proj_dir, sid, source):
+    if codex_session():
+        return CODEX_EVENTS
     try:
         pid = _claude_pid()
         lanes, note = _hook_lane_source(pid)
@@ -419,7 +432,8 @@ def mark_events_shown(proj_dir, sid, keys):
 
 
 def ack_events(keys, sid, token, quiet=False):
-    if not keys:
+    # seen_at tells the sender that a session able to act on the Event has it.
+    if not keys or codex_session():
         return
     try:
         res = rpc("plane.cypher", {
