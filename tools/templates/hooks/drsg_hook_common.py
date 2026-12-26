@@ -103,6 +103,9 @@ def _claude_pid():
                 argv = [arg.decode("utf-8", "replace") for arg in stream.read().split(b"\0") if arg]
         except OSError:
             return None
+        # Codex, as in the poller's owner_process(): not an outer Claude Code session's hook.
+        if argv and os.path.basename(argv[0]) == "codex":
+            return None
         is_native_claude = any("claude" in os.path.basename(arg) for arg in argv[:2])
         is_node_claude = (
             len(argv) > 1 and os.path.basename(argv[0]).startswith("node")

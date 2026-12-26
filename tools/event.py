@@ -925,7 +925,8 @@ def _proc(pid):
 def _claude_process():
     """(pid, start) of the Claude Code process this call runs under — the walk
     event-poller.py makes — or (None, None) when there is none, i.e. a person
-    running this from their own shell. EVENT_POLL_OWNER_PID stands in for it
+    running this from their own shell; (0, None) inside Codex, a session that
+    owns nothing yet. EVENT_POLL_OWNER_PID stands in for it
     in tests; 0 means "no Claude Code", a non-number is ignored. For a
     background session running as `.../claude/versions/<n>` the walk deliberately
     stops at its `claude bg-pty-host` (one per session, observed 2026-12-05);
@@ -949,6 +950,10 @@ def _claude_process():
         st = _proc(pid)
         if not st:
             break
+        # Codex, as in the poller's owner_process(). Not (None, None): that is a person's
+        # shell, which owner_refusal() lets close any Event.
+        if argv and os.path.basename(argv[0]) == "codex":
+            return 0, None
         is_native_claude = any("claude" in os.path.basename(a) for a in argv[:2])
         is_node_claude = (
             len(argv) > 1

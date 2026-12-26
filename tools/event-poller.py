@@ -156,6 +156,10 @@ def owner_process():
     pid = os.getppid()
     while pid > 1:
         argv = cmdline(pid)
+        # Codex: this hook is its, not an outer Claude Code session's. Its prompt may
+        # say "claude", so look before that test. Same rule in event.py and the hooks.
+        if argv and os.path.basename(argv[0]) == "codex":
+            return None, None
         is_native_claude = any("claude" in os.path.basename(a) for a in argv[:2])
         is_node_claude = (
             len(argv) > 1
