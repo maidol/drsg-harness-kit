@@ -469,6 +469,36 @@ process, so the poller still finds the Claude Code process it ties its lease
 to. bash only. `CLAUDE_PICK_FORCE_TTY=1` is for tests: it treats stdin and
 stdout as a terminal.
 
+## Codex (opt-in, per project)
+
+Codex sessions get the same memory, Event list, code graph and guards. The project needs the memory layer first (`--project`); both can go in one command:
+
+```bash
+./setup.sh --codex /path/to/project      # turn on; safe to repeat
+./setup.sh --no-codex /path/to/project   # turn off; the last project also removes the user-level parts
+```
+
+Then start `codex` in the project once and choose to trust the 3 hooks it lists. Later kit upgrades do not ask again, because the hook command stays the same and only the scripts behind it change. **Without that step `codex exec` runs with no guards and says nothing.** `install.sh --audit` reports untrusted hooks and missing settings:
+
+```bash
+~/.drsg-memory/tools/install.sh --audit
+```
+
+What is written, all of it under your home directory: `~/.codex/hooks.json`, a few marked entries in `~/.codex/config.toml` (three MCP servers and the instruction file limits), a marked block in `~/.codex/AGENTS.md`, `~/.codex/rules/drsg.rules`, two links in `~/.agents/skills/`, and the project list `~/.drsg-memory/codex.json`. Your other settings stay as they are, and an entry you defined yourself is kept and reported. The memory token is not copied into the Codex configuration.
+
+| | Claude Code | Codex |
+|---|---|---|
+| Memory briefing and recall | yes | yes |
+| Events | receives, is woken, closes | sees, posts and replies; is not woken and cannot close or take over |
+| Commit on a review verdict | with your global exception | never; every commit, push and `gh pr create` asks you |
+| `git -C dir commit` and other spellings Codex cannot ask about | asks | denied, with the spelling that works |
+| Project instructions | `CLAUDE.md` | `CLAUDE.md`, unless the project has an `AGENTS.md` |
+| Compact handoff, status line, model menu, to-do poller | yes | no |
+
+- In a repository that is not on the list, only the credential file guard and the commit check run. Its own `.drsg/env` and `.claude/hooks/` are ignored.
+- Your own text in `~/.claude/CLAUDE.md` is not copied. Put what Codex should follow in `~/.codex/AGENTS.md`, outside the marked block.
+- claude-code-router can replace or delete `~/.codex/config.toml` when its Codex profile is turned off. Trust records and MCP servers go with it: run `--codex` again and trust the hooks again.
+
 ## Recover the to-do poller after reconnect
 
 When reconnecting to the same Claude session with `-c` / `--resume`, prefer returning to the original process with `tmux attach` when it was started in tmux. Starting a second process for the same session can make both terminals visible. The newer process takes the Event-owner lease only while the older process's poller is still alive and idle; the older process will not automatically take the lease back. The poller waits at least three seconds before waking the model for an Event, giving the host time to attach the hook's stderr.

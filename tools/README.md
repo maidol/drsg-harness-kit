@@ -2,7 +2,7 @@
 
 [中文版](README.zh-CN.md)
 
-> Today this supports Claude Code only. The hook contract (`SessionStart` /
+> Built for Claude Code; Codex can use it too (see “Codex entry points”). The hook contract (`SessionStart` /
 > `UserPromptSubmit` / `SessionEnd` plus a transcript path) and the `claude mcp
 > add` registration path are Claude Code's; porting to another harness means
 > replacing `templates/hooks/` and those calls in `install.sh`, not the memory
@@ -50,6 +50,8 @@ with `~/.drsg-memory/tools/main-branch-workflow-config.sh enable|disable|status`
 sandbox; it never switches branches.
 
 ## Codex entry points
+
+Installed by `setup.sh --codex DIR`; usage is in the root README's “Codex” section.
 
 `codex-hook.py` is the one hook command Codex runs, `codex-mcp.py` starts the Event
 server and supplies the memory server's header, and `codex_project.py` reads the

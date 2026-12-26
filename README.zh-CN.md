@@ -262,6 +262,36 @@ CLAUDE_PICK_MODELS="opus fable" claude   # 手动指定选单
 
 以下情况两个菜单都不弹：stdin 或 stdout 不是终端；参数含 `-p`/`--print`、`--help` 或 `--version`；子命令（`claude mcp …`、`claude attach …`）。显式 `--model` 只跳过模型菜单；已配置项目车道菜单时仍会显示。它是一个 shell 函数，不是包装进程，所以待办轮询仍能找到它要绑定租约的那个 Claude Code 进程。只支持 bash。`CLAUDE_PICK_FORCE_TTY=1` 只给测试用：把 stdin 和 stdout 当成终端。
 
+## Codex（可选，按项目开启）
+
+Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。项目要先装好记忆层（`--project`），两者可以写在同一条命令里：
+
+```bash
+./setup.sh --codex /path/to/project      # 开启，可重复运行
+./setup.sh --no-codex /path/to/project   # 关闭；关掉最后一个项目时，用户级的内容一并清掉
+```
+
+然后在项目里启动一次 `codex`，信任它列出的 3 条钩子。以后升级 kit 不会再问，因为钩子命令不变，变的只是它背后的脚本。**跳过这一步，`codex exec` 会在没有守卫的情况下运行，而且不提示。** `install.sh --audit` 会报出没信任的钩子和缺失的配置：
+
+```bash
+~/.drsg-memory/tools/install.sh --audit
+```
+
+写入的内容都在你的主目录下：`~/.codex/hooks.json`、`~/.codex/config.toml` 里几处带标记的条目（三个 MCP 服务和规则文件的读取设置）、`~/.codex/AGENTS.md` 里一个带标记的小节、`~/.codex/rules/drsg.rules`、`~/.agents/skills/` 下两个链接，以及项目名单 `~/.drsg-memory/codex.json`。其他设置不动；你自己定义过的同名条目会保留并提示。记忆服务的 token 不会写进 Codex 配置。
+
+| | Claude Code | Codex |
+|---|---|---|
+| 记忆摘要和召回 | 有 | 有 |
+| Event | 接收、被唤醒、关闭 | 能看、能发、能回复；不会被唤醒，不能关闭或接管 |
+| 按验收判定提交 | 有全局例外时可以 | 不可以；每次提交、推送、`gh pr create` 都会问你 |
+| `git -C 目录 commit` 等 Codex 问不了的写法 | 会询问 | 拒绝，并提示可用的写法 |
+| 项目规则 | `CLAUDE.md` | `CLAUDE.md`；项目有 `AGENTS.md` 时只读后者 |
+| 压缩交接、状态栏、模型菜单、待办轮询 | 有 | 没有 |
+
+- 不在名单里的仓库，只有凭据文件守卫和提交检查生效；它自带的 `.drsg/env` 和 `.claude/hooks/` 会被忽略。
+- 你自己写在 `~/.claude/CLAUDE.md` 里的内容不会复制过去。要让 Codex 遵守的，写进 `~/.codex/AGENTS.md`，放在标记小节之外。
+- claude-code-router 停用 Codex 配置时，可能替换或删掉 `~/.codex/config.toml`，信任记录和 MCP 服务会一起丢失：重跑 `--codex`，再信任一次钩子。
+
 ## 重新连接后恢复待办轮询
 
 用 `-c` / `--resume` 重新连接同一个 Claude 会话时，如果原会话是在 tmux 中启动的，优先用 `tmux attach` 回到原进程。另开一个相同会话的新进程可能让两个终端同时可见。只有旧进程的轮询器仍存活、处于空闲等待时，较新的进程才会接管 Event owner 租约；旧进程不会自动抢回租约。轮询器至少运行三秒后才会因待办唤醒模型，让宿主有时间接收 hook 的 stderr。

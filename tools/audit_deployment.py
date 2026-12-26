@@ -6,6 +6,7 @@ A simple hook comparison is necessary but insufficient. A full audit verifies:
   Layer 0: Project Discovery (only in --all mode: verifies daemon & project listing)
   Layer 1: Global Runtime Tools (~/.drsg-memory/tools/ vs HEAD/bundle tools/)
   Layer 2: Global Configuration & Skills (~/.claude/ rules, skills, hooks, permissions)
+  Layer 2b: Codex configuration (~/.codex, only when a project uses Codex)
   Layer 3: Project Memory Hooks (<proj>/.claude/hooks/ vs templates/hooks/)
   Layer 4: Project Settings & Docs (settings.local.json, CLAUDE.md Event block, .drsg/env)
   Layer 5: Code Graph Health (daemon connectivity & status where deployed)
@@ -26,6 +27,11 @@ import sys
 import urllib.request
 
 import workflow_permissions
+
+try:
+    import codex_config
+except ImportError:
+    codex_config = None
 
 
 def digest(data_bytes):
@@ -943,6 +949,14 @@ def main():
     # Layer 2
     l2 = check_layer2(repo_dir, claude_dir, deployed_tools)
     report["layers"].append(l2)
+
+    # Layer 2b, only when `setup.sh --codex` listed a project
+    if codex_config:
+        codex_config.TOOLS = deployed_tools
+        lines = codex_config.check()
+        if lines:
+            report["layers"].append({"name": "L2b: Codex", "ok": all(ok for ok, _ in lines),
+                                     "details": [line for _, line in lines]})
 
     for p in projects:
         if not os.path.isdir(p):

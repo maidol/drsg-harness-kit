@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-> 当前仅支持 Claude Code。hook 契约（`SessionStart` / `UserPromptSubmit` / `SessionEnd` 以及 transcript 路径）和 `claude mcp add` 注册流程都属于 Claude Code；要移植到其他 harness，需要替换 `templates/hooks/` 以及 `install.sh` 中的相关调用，底层记忆层无需改变。两个 MCP server（`codegraph-router.py`、`mcp_events.py`）已经与 harness 无关，任何 stdio MCP 客户端现在都可以注册它们。
+> 为 Claude Code 编写，Codex 也可以用（见「Codex 入口」）。hook 契约（`SessionStart` / `UserPromptSubmit` / `SessionEnd` 以及 transcript 路径）和 `claude mcp add` 注册流程都属于 Claude Code；要移植到其他 harness，需要替换 `templates/hooks/` 以及 `install.sh` 中的相关调用，底层记忆层无需改变。两个 MCP server（`codegraph-router.py`、`mcp_events.py`）已经与 harness 无关，任何 stdio MCP 客户端现在都可以注册它们。
 
 只需一条命令，即可把 Dr Strange 变成 Claude Code 项目的持久化跨会话记忆层：图会记住之前的会话结论，每个新会话都会从摘要而不是空白上下文开始。
 
@@ -15,6 +15,8 @@
 `lane-statusline-config.sh enable|disable`（或 `setup.sh --lane-statusline`）让状态栏显示声明的 Event 车道，默认关闭；标签由 `lane-label.py` 打印。详见根目录 README 的“状态栏显示车道”一节。
 
 ## Codex 入口
+
+由 `setup.sh --codex DIR` 安装，用法见根目录 README 的「Codex」一节。
 
 `codex-hook.py` 是 Codex 唯一运行的钩子命令；`codex-mcp.py` 启动 Event 服务，并为记忆服务提供请求头；
 `codex_project.py` 读取使用 Codex 的项目名单。两个入口都会设置 `DRSG_HARNESS=codex`，带着它的会话对 Event 只读。

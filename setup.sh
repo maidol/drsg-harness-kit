@@ -52,6 +52,9 @@
 #                     (push and PR still ask) and an autoMode rule allowing local commits
 #   --model-picker    source claude-model-picker.sh from ~/.bashrc, so an
 #                     interactive `claude` asks which model to use first (opt-in)
+#   --codex DIR       also use the kit from Codex in DIR: hooks, MCP servers and
+#                     rules under ~/.codex (opt-in; DIR needs the memory layer)
+#   --no-codex DIR    stop using it there; the last project removes all of it
 #   --lane-statusline show the declared Event lane in the status line; with
 #                     claude-hud this allows its --extra-cmd (opt-in). Without
 #                     it, a status line an earlier version wrote is upgraded
@@ -65,6 +68,7 @@ REVIEWER_ASSIST_GUARD=1
 PG_DIR=""; REVIEWS_DIR=""; PRUNE=0; SELF_COMMIT=0; MODEL_PICKER=0; LANE_STATUSLINE=0
 COMPACT_ACTION=""; COMPACT_PROJECT=""
 SUPERPOWERS_ACTION=""; SUPERPOWERS_PROJECT=""
+CODEX_ACTION=""; CODEX_PROJECT=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -96,6 +100,8 @@ while [ $# -gt 0 ]; do
     --self-commit) SELF_COMMIT=1; shift ;;
     --model-picker) MODEL_PICKER=1; shift ;;
     --lane-statusline) LANE_STATUSLINE=1; shift ;;
+    --codex)      CODEX_ACTION=on; CODEX_PROJECT="${2:?--codex needs a project path}"; shift 2 ;;
+    --no-codex)   CODEX_ACTION=off; CODEX_PROJECT="${2:?--no-codex needs a project path}"; shift 2 ;;
     -h|--help)    sed -n '2,/^set -euo/{/^#/p}' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument '$1'" >&2; exit 1 ;;
   esac
@@ -104,6 +110,10 @@ done
 # Argument validation happens here, before step 1: rejecting a bad combination
 # after the memory layer and the code graph are already installed is a late
 # error for a mistake that is knowable at parse time.
+if [ "$ALL_PROJECTS" -eq 1 ] && [ -n "$CODEX_PROJECT" ]; then
+  echo "ERROR: --all-projects cannot be combined with --codex or --no-codex" >&2
+  exit 1
+fi
 if [ "$ALL_PROJECTS" -eq 1 ]; then
   for option in PROJECT REPO HUB ROUTER USAGE_REPORT; do
     if [ -n "${!option}" ]; then
@@ -337,6 +347,12 @@ if [ -n "$PG_DIR" ] || [ -n "$REVIEWS_DIR" ]; then
   fi
 fi
 
+# Projects already using Codex get the current settings; no-op without any.
+if [ -z "$CODEX_ACTION" ] && [ -f "$TOOLS/codex_config.py" ]; then
+  python3 "$TOOLS/codex_config.py" refresh ||
+    echo "   WARNING: Codex settings not refreshed (see above)" >&2
+fi
+
 echo "== 3/6: locating drsg"
 if [ -z "$BIN" ]; then
   if command -v drsg >/dev/null 2>&1; then
@@ -454,6 +470,14 @@ elif [ "$ALL_PROJECTS" -eq 1 ]; then
   exit $?
 else
   echo "== 4/6: memory layer skipped (no --project/--all-projects)"
+fi
+
+if [ -n "$CODEX_ACTION" ]; then
+  echo "== optional: Codex $CODEX_ACTION -> $CODEX_PROJECT"
+  python3 "$TOOLS/codex_config.py" "$CODEX_ACTION" "$CODEX_PROJECT"
+  if [ "$CODEX_ACTION" = on ]; then
+    echo "   next: start codex in that project and trust the hooks it lists; until then no guard runs"
+  fi
 fi
 
 if [ -n "$REPO" ]; then
