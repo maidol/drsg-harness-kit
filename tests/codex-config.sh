@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codex_config.py on / off / refresh against the config.toml shapes that
+# codex_config.py on / off / refresh / check against the config.toml shapes that
 # Codex and claude-code-router write. The last line is "PASS n/n".
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,15 +38,16 @@ def run(*args):
     return done.returncode, done.stdout + done.stderr
 
 
-def fresh(config=None, hooks=None):
+def fresh(config=None, hooks=None, agents=None):
     for path in (HOME, MEM):
         shutil.rmtree(path, ignore_errors=True)
-    for path in (CODEX, MEM, A + "/.drsg", B + "/.drsg", BARE):
+    for path in (CODEX, MEM, HOME + "/.claude/skills/codegraph", A + "/.drsg", B + "/.drsg", BARE):
         os.makedirs(path, exist_ok=True)
     for path in (A, B):
         open(path + "/.drsg/env", "w").close()
     put(MEM + "/env", "\n".join(("DRSG_TOKEN=" + SECRET, "DRSG_API=http://127.0.0.1:7711/rpc", "")))
-    for name, text in (("config.toml", config), ("hooks.json", hooks)):
+    put(HOME + "/.claude/AGENT-EFFICIENCY.md", "EFFICIENCY-RULE\n")
+    for name, text in (("config.toml", config), ("hooks.json", hooks), ("AGENTS.md", agents)):
         if text is not None:
             put(CODEX + "/" + name, text)
 
@@ -79,7 +80,7 @@ def trust(position=0):
 
 # A: a first install next to a gateway's file
 MINE = json.dumps({"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "mine"}]}]}, "description": "d"})
-fresh(GATEWAY, MINE)
+fresh(GATEWAY, MINE, "# My rules\n")
 start = tree()
 check("A1 exit code", run("on", A)[0], 0)
 config = tomllib.loads(get("config.toml"))
@@ -103,9 +104,15 @@ check("A5 our hooks", [(e, g[-1].get("matcher"), g[-1]["hooks"][0]["command"]) f
        ("SessionStart", "startup|resume|clear|compact", "python3 %s/codex-hook.py SessionStart" % TOOLS),
        ("UserPromptSubmit", None, "python3 %s/codex-hook.py UserPromptSubmit" % TOOLS)])
 check("A5 the briefing is not cut", hooks["hooks"]["SessionStart"][0]["hooks"][0].get("additionalContextLimit"), 0)
+agents = get("AGENTS.md")
+check("A6 instructions", [agents.startswith("# My rules\n"), "EFFICIENCY-RULE" in agents, "MAIN-BRANCH" in agents], [True, True, False])
+check("A6 rules file", "\"commit\", \"push\"" in (get("rules/drsg.rules") or ""), True)
+link = HOME + "/.agents/skills/codegraph"
+check("A6 skill link", os.path.islink(link) and os.readlink(link), HOME + "/.claude/skills/codegraph")
 once = tree()
 run("on", A)
 check("A7 a second run changes nothing", tree() == once, True)
+check("A8 new config files are private", oct(os.stat(CODEX + "/rules/drsg.rules").st_mode & 0o777), "0o600")
 
 # B: Codex writes trust records between our tables
 trust(0)
@@ -121,15 +128,17 @@ check("B1 and keeps what Codex and the user added",
       [{"/p": {"trust_level": "trusted"}}, 3, False])
 
 # C: removal
-fresh(GATEWAY, MINE)
+fresh(GATEWAY, MINE, "# My rules\n")
 run("on", A)
 run("on", B)
 run("off", A)
 check("C1 another project keeps the setup", "codex-hook.py" in get("hooks.json"), True)
 run("off", B)
 check("C2 config.toml is byte-identical", get("config.toml"), GATEWAY)
+check("C2 AGENTS.md too", get("AGENTS.md"), "# My rules\n")
 check("C2 hooks.json has the same content", json.loads(get("hooks.json")), json.loads(MINE))
 check("C2 nothing else is left", sorted(set(tree()) ^ set(start)), [])
+check("C2 the skill link is gone", os.path.lexists(link), False)
 fresh()
 before = tree()
 run("on", A)
@@ -155,8 +164,7 @@ before = tree()
 check("D4 a project without the memory layer", [run("on", BARE)[0], tree() == before], [1, True])
 run("refresh")
 check("D5 refresh without projects writes nothing", tree() == before, True)
-check("D6 new files are private", [run("on", A)[0], oct(os.stat(CODEX + "/hooks.json").st_mode & 0o777)], [0, "0o600"])
-
+check("D5 check without projects says nothing", run("check"), (0, ""))
 TRICKY = 'notes = """\n# drsg-harness-kit\n[mcp_servers.drsg]\nurl = "x"\n"""\n'
 fresh(TRICKY)
 code, out = run("on", A)
@@ -168,6 +176,37 @@ os.symlink(T + "/real.toml", CODEX + "/config.toml")
 run("on", A)
 check("D8 a linked file keeps its link and mode", [os.path.islink(CODEX + "/config.toml"),
       oct(os.stat(T + "/real.toml").st_mode & 0o777), "codex-mcp.py" in get("config.toml")], [True, "0o640", True])
+
+# E: what the audit prints
+fresh(hooks=MINE)
+run("on", A)
+NOT_TRUSTED = ("FAIL Codex hooks not trusted: %s; start codex and trust them (codex exec skips untrusted hooks silently)\n")
+check("E1 no trust yet", run("check"), (1, NOT_TRUSTED % "SessionStart, UserPromptSubmit, PreToolUse"))
+trust(0)
+check("E2 trust at another hook's position does not count", run("check"), (1, NOT_TRUSTED % "PreToolUse"))
+fresh()
+run("on", A)
+trust(0)
+check("E3 all in place", run("check"), (0, "ok   Codex configuration in place for 1 project(s)\n"))
+put(A + "/AGENTS.md", "x\n")
+check("E4 AGENTS.md hides CLAUDE.md", run("check"), (0, "ok   note: %s has AGENTS.md, so Codex does not read its CLAUDE.md\n" % A))
+os.unlink(A + "/AGENTS.md")
+os.unlink(CODEX + "/config.toml")
+check("E5 the gateway deleted config.toml", run("check"), (1,
+      "FAIL %s/config.toml: kit settings missing or outdated; run setup.sh --codex %s\n" % (CODEX, A)
+      + NOT_TRUSTED % "SessionStart, UserPromptSubmit, PreToolUse"))
+fresh()
+put(HOME + "/.claude/MAIN-BRANCH-WORKFLOW.md", "MAIN-BRANCH-RULE\n")
+run("on", A)
+check("E6 the main-branch rule", "MAIN-BRANCH-RULE" in get("AGENTS.md"), True)
+put(HOME + "/.claude/.main-branch-workflow.disabled", "")
+run("refresh")
+check("E6 not when it is turned off", "MAIN-BRANCH-RULE" in get("AGENTS.md"), False)
+trust(0)
+put(CODEX + "/AGENTS.override.md", "x\n")
+check("E7 an override file is reported", run("check"), (0, "ok   note: AGENTS.override.md hides the kit's rules in AGENTS.md\n"))
+put(CODEX + "/config.toml", get("config.toml").replace('trusted_hash = "sha256:x"', 'trusted_hash = "sha256:x"\nenabled = false', 1))
+check("E8 a disabled hook counts as missing", NOT_TRUSTED % "SessionStart" in run("check")[1], True)
 print("PASS %d/%d" % (good, total))
 sys.exit(good != total)
 PY

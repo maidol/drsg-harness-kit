@@ -62,6 +62,13 @@ cannot ask the user about.
 `codex_config.py` writes and removes the kit's entries under `CODEX_HOME` (default
 `~/.codex`), and keeps everything else there unchanged.
 
+It also links the kit's skills from `CLAUDE_SKILLS_DIR` (default `~/.claude/skills`).
+This prints what is missing, including hooks not trusted yet:
+
+```bash
+python3 ~/.drsg-memory/tools/codex_config.py check
+```
+
 ## Code graph router and usage reporting
 
 The runtime bundle includes the router and usage-report binaries, but project

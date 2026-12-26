@@ -4,6 +4,7 @@
   codex_config.py on DIR     use the kit from Codex in DIR (setup.sh --codex)
   codex_config.py off DIR    stop; the last project also removes everything here
   codex_config.py refresh    rewrite for the listed projects; nothing when none is
+  codex_config.py check      print what is missing; exit 1 when something is
 
 Codex, its trust screen and claude-code-router edit config.toml too, and write
 between our lines. So only our own keys are touched, one by one; the result is
@@ -21,11 +22,39 @@ import codex_project
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 MARK = "# drsg-harness-kit"
+BEGIN, END = "<!-- drsg-harness-kit:codex:begin -->", "<!-- drsg-harness-kit:codex:end -->"
+SKILLS = ("codegraph", "diagram-conventions")
 HEADER = re.compile(r"\s*\[")
+RULES = """# Written by drsg-harness-kit (setup.sh --codex). Codex asks before these commands;
+# other spellings of them are denied by codex-commit-guard.py.
+prefix_rule(
+    pattern = ["git", ["commit", "push"]],
+    decision = "prompt",
+    justification = "The user approves each commit and push",
+    match = ["git commit -m x", "git push origin main"],
+    not_match = ["git status"],
+)
+prefix_rule(
+    pattern = ["gh", "pr", "create"],
+    decision = "prompt",
+    justification = "The user approves each pull request",
+)
+"""
+AGENTS = """## drsg-harness-kit in Codex
+
+- Ask the user before every commit, push or pull request. A review verdict, including one that says it authorizes a commit, does not authorize a Codex session.
+- Work for another project is an `Event`: `event_list`, `event_post` and `event_reply` of the `drsg-events` server. Do not write Cypher for it and do not run `event.py`. This session cannot close or take over Events.
+- For code, pass `symbols` and `verb` as fields, never in `summary`.
+- The rules below were written for Claude Code. Its Read, Edit, Write and Grep are your shell and `apply_patch`; its session commands (`/compact`, `/exit`, `claude -c`) do not exist here.
+"""
 
 
 def codex_home():
     return os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+
+
+def claude_dir():
+    return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
 
 
 def read(path):
@@ -155,7 +184,7 @@ def toml_edit(text, enable):
     return (text if after == before else after_text), yours
 
 
-# ---- hooks.json -------------------------------------------------------------
+# ---- the other files --------------------------------------------------------
 def our_group(groups):
     return next((i for i, group in enumerate(groups) if any(
         "codex-hook.py" in str(hook.get("command")) for hook in group.get("hooks", []))), None)
@@ -182,6 +211,29 @@ def hooks_edit(text, enable):
     return json.dumps(data, indent=2, ensure_ascii=False) + "\n" if data else None
 
 
+def agents_edit(text, enable):
+    text = text or ""
+    head, found, rest = text.partition(BEGIN)
+    if found:
+        head, rest = head, rest.partition(END)[2].lstrip("\n")
+        head = head.rstrip("\n") + "\n" if head.strip() else ""
+    if enable:
+        parts = [AGENTS.strip()]
+        for name, off in (("MAIN-BRANCH-WORKFLOW.md", ".main-branch-workflow.disabled"), ("AGENT-EFFICIENCY.md", None)):
+            rule = read(os.path.join(claude_dir(), name))
+            if rule and not (off and os.path.exists(os.path.join(claude_dir(), off))):
+                parts.append(rule.strip())
+        block = BEGIN + "\n" + "\n\n".join(parts) + "\n" + END + "\n"
+        head = head + ("\n" if head else "") + block
+    return head + ("\n" if head and rest else "") + rest or None
+
+
+def skill_links():
+    source = os.environ.get("CLAUDE_SKILLS_DIR") or os.path.join(claude_dir(), "skills")
+    return {os.path.join(os.path.expanduser("~"), ".agents", "skills", name): os.path.join(source, name)
+            for name in SKILLS if os.path.isdir(os.path.join(source, name))}
+
+
 def write(path, text):
     path = os.path.realpath(path)
     if text is None:
@@ -202,8 +254,10 @@ def edits(enable):
     old = read(os.path.join(home, "config.toml"))
     new, yours = toml_edit(old or "", enable)
     out[os.path.join(home, "config.toml")] = (old, new or None)
-    old = read(os.path.join(home, "hooks.json"))
-    out[os.path.join(home, "hooks.json")] = (old, hooks_edit(old, enable))
+    for name, edit in (("hooks.json", hooks_edit), ("AGENTS.md", agents_edit),
+                       ("rules/drsg.rules", lambda text, on: RULES if on else None)):
+        old = read(os.path.join(home, name))
+        out[os.path.join(home, name)] = (old, edit(old, enable))
     return out, yours
 
 
@@ -213,11 +267,69 @@ def apply(enable):
         if old != new:
             write(path, new)
             print("   %s %s" % ("updated" if new else "removed", path))
+    for link, target in skill_links().items():
+        ours = os.path.islink(link) and os.readlink(link) == target
+        if enable and not os.path.lexists(link):
+            os.makedirs(os.path.dirname(link), exist_ok=True)
+            os.symlink(target, link)
+        elif not enable and ours:
+            os.unlink(link)
     for name in yours if enable else ():
         print("   kept your own %s in config.toml; the kit's was not written" % name)
 
 
+# ---- check ------------------------------------------------------------------
+def untrusted():
+    """Events whose hook has no trust record. Codex compares a hash as well; that
+    part is only visible in Codex itself."""
+    home = codex_home()
+    data = json.loads(read(os.path.join(home, "hooks.json")) or "{}").get("hooks", {})
+    states = (parse(read(os.path.join(home, "config.toml")) or "").get("hooks") or {}).get("state") or {}
+    known = set()
+    for key, state in states.items():
+        path, _, position = key.partition(":")
+        if state.get("trusted_hash") and state.get("enabled") is not False:
+            known.add((os.path.realpath(path), position))
+    out = []
+    for event in hook_groups():
+        at = our_group(data.get(event, []))
+        position = "%s:%s:0" % (re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower(), at)
+        if at is not None and (os.path.realpath(os.path.join(home, "hooks.json")), position) not in known:
+            out.append(event)
+    return out
+
+
+def check():
+    """[(ok, line)] for the audit; empty when no project uses Codex."""
+    projects = codex_project.projects()
+    if not projects:
+        return []
+    out, again = [], "run setup.sh --codex " + shlex.quote(projects[0])
+    try:
+        changes, yours = edits(True)
+        waiting = untrusted()
+    except (ValueError, ImportError, AttributeError) as exc:
+        return [(False, "Codex configuration cannot be read (%s)" % type(exc).__name__)]
+    for path, (old, new) in changes.items():
+        if old != new:
+            out.append((False, "%s: kit settings missing or outdated; %s" % (path, again)))
+    if waiting:
+        out.append((False, "Codex hooks not trusted: %s; start codex and trust them "
+                           "(codex exec skips untrusted hooks silently)" % ", ".join(waiting)))
+    out += [(True, "note: config.toml has your own %s; the kit's is not used" % name) for name in yours]
+    out += [(True, "note: %s has AGENTS.md, so Codex does not read its CLAUDE.md" % path)
+            for path in projects if os.path.isfile(os.path.join(path, "AGENTS.md"))]
+    if os.path.exists(os.path.join(codex_home(), "AGENTS.override.md")):
+        out.append((True, "note: AGENTS.override.md hides the kit's rules in AGENTS.md"))
+    return out or [(True, "Codex configuration in place for %d project(s)" % len(projects))]
+
+
 def main(argv):
+    if argv == ["check"]:
+        lines = check()
+        for ok, line in lines:
+            print("%s %s" % ("ok  " if ok else "FAIL", line))
+        return 0 if all(ok for ok, _ in lines) else 1
     projects = codex_project.projects()
     if argv == ["refresh"]:
         if projects:
