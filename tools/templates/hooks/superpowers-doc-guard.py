@@ -259,6 +259,19 @@ def _check_target(path, cwd, reviewer, allowed):
     return True
 
 
+def _patch_allowed(patch, cwd, reviewer, allowed):
+    """Codex apply_patch: every file it adds, updates, deletes or moves to. The
+    paths are literal, so nothing in them is expanded."""
+    import re
+    paths = re.findall(r"^\s*\*\*\* (?:(?:Add|Update|Delete) File|Move to):[ \t]*(.*?)[ \t\r]*$",
+                       patch if isinstance(patch, str) else "", re.M)
+    if not paths or not all(paths):
+        raise ValueError("unreadable patch")
+    targets = [os.path.realpath(os.path.join(cwd, path)) for path in paths]
+    return all(not _inside(target, reviewer) or (allowed is not None and _inside(target, allowed))
+               for target in targets)
+
+
 def _may_reference_reviewer(path, cwd, reviewer):
     expanded = _expand_shell_path(path)
     if reviewer in expanded:
@@ -919,7 +932,7 @@ def decide(data):
         return None
     try:
         reviewer_real = reviewer
-        if tool not in ("Bash", "Write", "Edit", "NotebookEdit"):
+        if tool not in ("Bash", "Write", "Edit", "NotebookEdit", "apply_patch"):
             return None
         if project and _fast_allow(data, reviewer_real, project, cwd, tool, tool_input):
             return None
@@ -952,6 +965,10 @@ def decide(data):
             if not _check_target(target, cwd, reviewer_real, allowed):
                 return _hinted(only, allowed, HINT_WRITE)
             return None
+        if tool == "apply_patch":
+            if _patch_allowed(tool_input.get("command"), cwd, reviewer_real, allowed):
+                return None
+            return _hinted(only, allowed, HINT_WRITE)
         command = tool_input.get("command")
         if not isinstance(command, str) or not command:
             return "cannot verify the Bash command"

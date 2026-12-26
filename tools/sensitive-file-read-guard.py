@@ -118,6 +118,8 @@ def category(path):
     if base == ".claude.json" or base == "settings.local.json" or (
             parent == ".claude" and base == "settings.json"):
         return "claude-config"
+    if parent == ".codex" and CODEX_FILE.fullmatch(base):
+        return "codex-config"
     if base == ".env" or base.startswith(".env.") or base.endswith(".env"):
         return "env"
     if base in (".netrc", ".npmrc", ".pypirc"):
@@ -127,6 +129,9 @@ def category(path):
     return None
 
 
+# Codex: auth.json is the login, and gateways such as claude-code-router write a
+# bearer token into config.toml and its backups.
+CODEX_FILE = re.compile(r"(?:auth\.json|(?:[\w-]+\.)?config\.toml)(?:\..+)?")
 GLOB_CHARS = re.compile(r"[*?\[]")
 # What a glob is matched against: one name per kind of sensitive file. A
 # settings file only counts inside `.claude`, so `cat *.json` elsewhere stays
@@ -134,7 +139,8 @@ GLOB_CHARS = re.compile(r"[*?\[]")
 GLOB_NAMES = [(None, n) for n in (".mcp.json", ".claude.json", ".env", ".env.local",
                                   "app.env", ".netrc", ".npmrc", ".pypirc", "id_rsa",
                                   "id_ed25519", "server.pem", "server.key")]
-GLOB_NAMES += [(".claude", "settings.json"), (".claude", "settings.local.json")]
+GLOB_NAMES += [(".claude", "settings.json"), (".claude", "settings.local.json"),
+               (".codex", "auth.json"), (".codex", "config.toml")]
 
 
 def _braces(word, limit=64):

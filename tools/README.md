@@ -56,6 +56,9 @@ server and supplies the memory server's header, and `codex_project.py` reads the
 list of projects that use Codex. Both entry points set `DRSG_HARNESS=codex`; a
 session with it sees Events read-only.
 
+`codex-commit-guard.py` denies commit, push and pull request spellings that Codex
+cannot ask the user about.
+
 ## Code graph router and usage reporting
 
 The runtime bundle includes the router and usage-report binaries, but project

@@ -22,6 +22,7 @@ SCRIPTS = {
     "PreToolUse": [
         (os.path.join(HERE, "sensitive-file-read-guard.py"), False, ("Bash",)),
         (os.path.join(HOOKS, "pre_tool_use.py"), False, ("Bash",)),
+        (os.path.join(HERE, "codex-commit-guard.py"), False, ("Bash",)),
         (os.path.join(HOOKS, "superpowers-doc-guard.py"), True, ("Bash", "apply_patch")),
     ],
 }
