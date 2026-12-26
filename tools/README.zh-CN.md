@@ -21,6 +21,8 @@
 
 `codex-commit-guard.py` 拒绝 Codex 没法向用户询问的提交、推送和 PR 写法。
 
+`codex_config.py` 在 `CODEX_HOME`（默认 `~/.codex`）下写入和撤销 kit 的条目，其他内容不动。
+
 ## 代码图路由器与 usage report
 
 运行时 bundle 包含 router 和 usage-report 二进制，但项目配置默认是可选的。使用 `codegraph-router-setup.sh` 配置 router MCP 访问，使用 `codegraph-usage-setup.sh` 配置 Stop hook 报告，或者使用显式的组合封装脚本 `codegraph-hub-setup.sh`。usage report 同时统计本地原生代码图调用和经由 router 的 `codegraph` 调用；它不会由 `install.sh` 或默认的 `setup.sh` 安装。

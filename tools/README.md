@@ -59,6 +59,9 @@ session with it sees Events read-only.
 `codex-commit-guard.py` denies commit, push and pull request spellings that Codex
 cannot ask the user about.
 
+`codex_config.py` writes and removes the kit's entries under `CODEX_HOME` (default
+`~/.codex`), and keeps everything else there unchanged.
+
 ## Code graph router and usage reporting
 
 The runtime bundle includes the router and usage-report binaries, but project
