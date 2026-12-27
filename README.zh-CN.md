@@ -336,7 +336,8 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。`setu
 - 不在名单里的仓库，只有凭据文件守卫和提交检查生效；它自带的 `.drsg/env` 和 `.claude/hooks/` 会被忽略。
 - 用户级规则和 Claude Code 用的是同一套，只是换成了 Codex 的写法：工具名和文件路径。两套互不引用，每次运行 `setup.sh` 都会一起更新。
 - 项目的 `AGENTS.md` 会得到和 `CLAUDE.md` 一样的几段：Event、压缩交接、归档路径、代码图，各有标记围住；标记之外是你自己的内容，不会动。`CLAUDE.md` 被 git 忽略时，新建的 `AGENTS.md` 也会被忽略（写进 `.git/info/exclude`）；文件已被 git 跟踪时，这几段会出现在 `git diff` 里。`--no-compact-instructions` 和 `--no-superpowers-docs` 对两份都有效，前者还会去掉 `AGENTS.md` 里的 Event 一段。
-- `CLAUDE.md` 里有 `@AGENTS.md`，或者两个名字是同一个文件时，不写入项目规则，`--codex` 会说明原因：否则 Claude Code 会把两套都读进去。去掉引入、把需要的内容抄过去，再运行一次 `--codex`。
+- `CLAUDE.md` 里有 `@AGENTS.md` 时不用去掉。kit 不往 `AGENTS.md` 里写，否则 Claude Code 会把两套都读进去；Codex 在新开会话、`/clear` 和压缩之后收到同样的几段。恢复的会话沿用它开始时收到的那份。
+- `CLAUDE.md` 和 `AGENTS.md` 是同一个文件时，不写入项目规则，`--codex` 会说明原因。把 `AGENTS.md` 改成单独的文件，再运行一次 `--codex`。
 - 你自己写在 `~/.claude/CLAUDE.md` 和项目 `CLAUDE.md` 里的内容不会复制过去。要让 Codex 遵守的，写进 `~/.codex/AGENTS.md`，放在标记小节之外。
 - 要让 Codex 在审核方授权某棵 tree 时提交一次：把 `~/.claude/CLAUDE.md` 里的提交授权例外（文字见[跨项目审核与验收](#跨项目审核与验收可选)）抄到 `~/.codex/AGENTS.md`，放在标记小节之外；你对提交身份有规定的，也一起抄。kit 不会代抄。没抄时，会话只会把授权内容告诉你。审核方就是 `~/.drsg-memory/commit-auth.json` 里那个，和 Claude Code 共用。Codex 只通过 `commit_auth_apply` 工具提交，它会核对分支、父提交、文件和 tree，不弹框；没有结构化字段的授权不提交，只告诉你。
 - claude-code-router 停用 Codex 配置时，可能替换或删掉 `~/.codex/config.toml`，信任记录和 MCP 服务会一起丢失：重跑 `--codex`，再信任一次钩子。

@@ -43,7 +43,8 @@ Codex 改了记录格式时，改这一个文件。`codex_handoff.py` 在 `PostC
 支持带目录的 `on`、`off`、`uses` 和不带目录的 `refresh`。
 
 `codex_agents.py` 写项目的 `AGENTS.md`：和 `CLAUDE.md` 同样的几段，都来自 `tools/templates/` 里的模板。
-`codegraph.sh rules` 和 `install.sh` 的退出开关也会更新它。
+`codegraph.sh rules` 和 `install.sh` 的退出开关也会更新它。`CLAUDE.md` 引用了 `AGENTS.md` 时不写文件：
+`codex-hook.py` 在 `SessionStart` 运行同一个脚本，由它把这几段输出给会话。
 
 它还会从 `CLAUDE_SKILLS_DIR`（默认 `~/.claude/skills`）链接 kit 的 skills。
 下面这条命令列出缺失的配置，包括还没信任的钩子：

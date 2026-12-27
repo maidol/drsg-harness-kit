@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 TOOLS="$(cd "${TOOLS:-$HERE/../tools}" && pwd)" T="$(cd "$T" && pwd -P)" PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
-import json, os, subprocess, sys, threading
+import json, os, shutil, subprocess, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 T, TOOLS = os.environ["T"], os.environ["TOOLS"]
@@ -98,6 +98,31 @@ claude = dict(ENV, CLAUDE_PROJECT_DIR=PROJ)
 hook("UserPromptSubmit", PROJ, "templates/hooks/user_prompt.py", claude, session_id="s3", prompt="hello there")
 check("T2 a Claude Code session still writes it", acked(), True)
 
+# R: a project whose CLAUDE.md imports AGENTS.md: the kit's rules come from the hook
+def rules(text):
+    return [text.count("<!-- %s -->" % mark) for mark in ("drsg-memory:events:begin", "BEGIN DRSG COMPACT INSTRUCTIONS")]
+
+
+def begin(source, script="codex-hook.py"):
+    return hook("SessionStart", PROJ + "/sub", script, source=source).get("hookSpecificOutput", {}).get("additionalContext", "")
+
+
+check("R1 no import: no rules from the hook", rules(begin("startup")), [0, 0])
+open(PROJ + "/CLAUDE.md", "w").write("# X\n\n@AGENTS.md\n")
+for source in ("startup", "clear", "compact"):
+    check("R2 import: every rule once at " + source, rules(begin(source)), [1, 1])
+check("R2 import: with the open Event", "SUMMARY-1" in begin("startup"), True)
+check("R3 import: not again at resume", rules(begin("resume")), [0, 0])
+check("R3 the resumed session still gets its Event", "SUMMARY-1" in begin("resume"), True)
+check("R4 an unlisted repository with the import",
+      [open(FOREIGN + "/CLAUDE.md", "w").write("@AGENTS.md\n") > 0, hook("SessionStart", FOREIGN, source="startup")], [True, {}])
+shutil.copytree(TOOLS, T + "/broken")
+os.unlink(T + "/broken/templates/cross-project-events.md")
+REAL, TOOLS = TOOLS, T + "/broken"
+broken = begin("startup")
+TOOLS = REAL
+check("R5 rules that cannot be made cost nothing else", [rules(broken), "SUMMARY-1" in broken], [[0, 0], True])
+os.unlink(PROJ + "/CLAUDE.md")
 check("T3 an unlisted repository gets nothing", hook("SessionStart", FOREIGN, source="startup"), {})
 check("T3 its daemon address is not used", queries, [])
 check("T3 its own hook does not run", os.path.exists(T + "/ran"), False)

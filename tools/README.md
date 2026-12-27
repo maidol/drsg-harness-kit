@@ -94,7 +94,8 @@ To add another agent, add its line to `AGENT_TABLE` in `setup.sh` and a script t
 
 `codex_agents.py` writes a project's `AGENTS.md`: the blocks `CLAUDE.md` gets, made from
 the same templates in `tools/templates/`. `codegraph.sh rules` and the opt-out options of
-`install.sh` update it too.
+`install.sh` update it too. Where `CLAUDE.md` imports `AGENTS.md`, nothing is written: `codex-hook.py`
+runs the same file at `SessionStart`, and it prints the blocks for the session.
 
 It also links the kit's skills from `CLAUDE_SKILLS_DIR` (default `~/.claude/skills`).
 This prints what is missing, including hooks not trusted yet:

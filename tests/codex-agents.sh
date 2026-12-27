@@ -156,8 +156,6 @@ out = run("on", P)
 check("J4 no repository at all", [out[0], said(out)], [0, ["created %s; git does not ignore it" % MD]])
 
 # K: left alone, and why
-IMPORT = ("CLAUDE.md imports it with @AGENTS.md, so Claude Code would read both sets of rules; "
-          "remove that line; then run setup.sh --project %s --codex" % P)
 SAME = "it is the same file as CLAUDE.md; make it a file of its own; then run setup.sh --project %s --codex" % P
 BROKEN = "a kit marker in it is missing, repeated or out of order; repair it; then run setup.sh --project %s --codex" % P
 
@@ -170,8 +168,20 @@ def refused(name, reason):
     check(name + ": the audit says it too", "FAIL %s has no current kit rules: %s" % (MD, reason) in run("check")[1].splitlines(), True)
 
 
-fresh(agents="# Mine\n", claude="# X\n\n@AGENTS.md\n")
-refused("K1 imported", IMPORT)
+IMPORT = "# X\n\n@AGENTS.md\n"
+fresh(agents="# Mine\n", claude=IMPORT)
+out = run("on", P)
+check("K1 imported: both files stay, nothing to say", [out[0], said(out), get(MD), get(CLAUDE)], [0, [], "# Mine\n", IMPORT])
+check("K1 imported: the audit is content", [line for line in run("check")[1].splitlines() if MD in line], [])
+fresh(agents="# Mine\n")
+run("on", P)
+put(CLAUDE, IMPORT)
+check("K1 imported later: the audit sees the blocks", OUTDATED in run("check")[1].splitlines(), True)
+run("refresh")
+check("K1 imported later: the blocks are taken out", get(MD), "# Mine\n")
+fresh(claude=IMPORT)
+run("on", P)
+check("K1 imported, but there is no such file: none is made", get(MD), None)
 fresh(agents="# Mine\n", claude="See `@AGENTS.md` and @docs/AGENTS.md and me@AGENTS.md\n")
 run("on", P)
 check("K1 other mentions are no import", names(get(MD)), TWO)

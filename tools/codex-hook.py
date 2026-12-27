@@ -21,7 +21,8 @@ RELAY = (os.path.join(HERE, "event-wake-relay.py"), True, None)
 ENDING = (os.path.join(HOOKS, "session_end.py"), True, None)
 # event -> (script, needs a registered project, tools it judges)
 SCRIPTS = {
-    "SessionStart": [(os.path.join(HOOKS, "session_start.py"), True, None), POLLER],
+    "SessionStart": [(os.path.join(HERE, "codex_agents.py"), True, None),
+                     (os.path.join(HOOKS, "session_start.py"), True, None), POLLER],
     "UserPromptSubmit": [RELAY, (os.path.join(HOOKS, "user_prompt.py"), True, None), POLLER],
     "PostToolUse": [RELAY],
     # The poller first: of several objections Codex gets one, and an Event is told only once.

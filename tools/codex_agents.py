@@ -3,12 +3,15 @@
 The same blocks CLAUDE.md gets, worded for Codex, between the same markers.
 They are made from the kit's templates; CLAUDE.md is never a source. The only
 thing looked up in it is whether it pulls AGENTS.md in, because Claude Code
-would then read both sets.
+would then read both sets. Such a project's AGENTS.md is left without them, and
+Codex gets them when a session starts: codex-hook.py runs this file for that.
 """
 import importlib.util
+import json
 import os
 import re
 import subprocess
+import sys
 
 import codex_rules
 import superpowers_docs
@@ -45,6 +48,11 @@ def blocks(project, tools):
     if in_graph(project, tools):
         out["graph"] = codex_rules.graph(template("codegraph-rules.md"), project, os.path.join(tools, "codegraph.sh"))
     return out
+
+
+def imported(project):
+    """Whether CLAUDE.md pulls AGENTS.md in."""
+    return bool(re.search(r"(?<![\w`/.])@(?:\./)?AGENTS\.md\b", load(os.path.join(project, "CLAUDE.md")) or ""))
 
 
 def edit(text, wanted):
@@ -92,10 +100,7 @@ def plan(project, tools, enable):
         return old, old, "it links to a file outside the project" if enable else None
     if os.path.exists(path) and os.path.exists(other) and os.path.samefile(path, other):
         return old, old, "it is the same file as CLAUDE.md; make it a file of its own" + again if enable else None
-    if enable and re.search(r"(?<![\w`/.])@(?:\./)?AGENTS\.md\b", load(other) or ""):
-        return old, old, ("CLAUDE.md imports it with @AGENTS.md, so Claude Code would read both sets of rules; "
-                          "remove that line" + again)
-    new = edit(old or "", blocks(project, tools) if enable else {})
+    new = edit(old or "", blocks(project, tools) if enable and not imported(project) else {})
     if new is None:
         return old, old, "a kit marker in it is missing, repeated or out of order; repair it" + again
     return old, old if new == (old or "") else new if new.strip() else None, None
@@ -148,3 +153,23 @@ def check(project, tools):
     if blocked:
         return "%s has no current kit rules: %s" % (path, blocked)
     return "%s: kit rules missing or outdated; run setup.sh --project %s --codex" % (path, project) if old != new else None
+
+
+def main():
+    """The SessionStart hook: the rules, where AGENTS.md must not hold them."""
+    project = os.environ["CLAUDE_PROJECT_DIR"]
+    # A resumed session still has the ones it started with.
+    if json.load(sys.stdin).get("source") == "resume" or not imported(project):
+        return
+    rules = "\n\n".join(blocks(project, os.path.dirname(os.path.abspath(__file__))).values())
+    if rules:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext":
+                          "Rules of this project, in addition to its AGENTS.md:\n\n" + rules}}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        # Like every hook of the kit: a failure never blocks the session.
+        print("[drsg-codex-rules] %s" % type(exc).__name__, file=sys.stderr)
