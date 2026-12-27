@@ -302,6 +302,18 @@ check "for list builds a path" deny actual_first_bash 'for p in robotgo kit; do 
 check "for list prints env values (12-18 03:17)" deny actual_first_bash "for f in ~/.claude/settings.json x/.claude/settings.local.json; do jq -r '(.env // {}) | to_entries[] | \"\\(.key)=\\(.value)\"' \"\$f\"; done"
 check "variable inside bash -c" deny actual_first_bash 'f=.mcp.json; bash -c "cat $f"'
 check "glob .mcp*" deny actual_first_bash 'cat .mcp*'
+# The memory layer's env files hold DRSG_TOKEN and are named plain `env`.
+check "project memory env" deny actual_first_bash 'cat .drsg/env'
+check "user memory env" deny actual_first_bash 'cat ~/.drsg-memory/env'
+check "copy of a memory env" deny actual_first_bash 'tail -n 3 ~/.drsg-memory/env.bak-1227'
+check "grep in a memory env" deny actual_first_bash 'grep DRSG_TOKEN .drsg/env'
+check "Read a memory env" deny actual_first_decision Read '{"file_path": "/x/.drsg/env"}'
+check "glob on a project memory env" deny actual_first_bash 'cat .drsg/e*'
+check "glob on a user memory env" deny actual_first_bash 'cat ~/.drsg-memory/en?'
+check "env outside a memory directory" allow actual_bash 'cat build/env'
+check "grep -c in a memory env" allow actual_bash 'grep -c DRSG_TOKEN .drsg/env'
+check "sourcing a memory env" allow actual_bash '. .drsg/env'
+check "other files of the memory layer" allow actual_bash 'cat .drsg/recall.jsonl .drsg/*.jsonl ~/.drsg-memory/serve.log'
 check "glob settings*.json in .claude" deny actual_first_bash 'cat .claude/settings*.json'
 check "glob *.json in ~/.claude" deny actual_first_bash 'cat ~/.claude/*.json'
 check "bracket glob" deny actual_first_bash 'cat .mcp.jso[n]'

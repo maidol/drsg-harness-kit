@@ -103,6 +103,11 @@ REASON = (
 )
 
 
+# The memory layer's directories, in a project and in the home directory. Their
+# `env` file holds DRSG_TOKEN; a file named plain `env` elsewhere is not judged.
+MEMORY_DIRS = (".drsg", ".drsg-memory")
+
+
 def category(path):
     """The credential category of `path`, or None when it is not sensitive."""
     if not isinstance(path, str) or not path:
@@ -121,6 +126,8 @@ def category(path):
     if parent == ".codex" and CODEX_FILE.fullmatch(base):
         return "codex-config"
     if base == ".env" or base.startswith(".env.") or base.endswith(".env"):
+        return "env"
+    if base == "env" and parent in MEMORY_DIRS:
         return "env"
     if base in (".netrc", ".npmrc", ".pypirc"):
         return "credentials"
@@ -141,6 +148,7 @@ GLOB_NAMES = [(None, n) for n in (".mcp.json", ".claude.json", ".env", ".env.loc
                                   "id_ed25519", "server.pem", "server.key")]
 GLOB_NAMES += [(".claude", "settings.json"), (".claude", "settings.local.json"),
                (".codex", "auth.json"), (".codex", "config.toml")]
+GLOB_NAMES += [(name, "env") for name in MEMORY_DIRS]
 
 
 def _braces(word, limit=64):

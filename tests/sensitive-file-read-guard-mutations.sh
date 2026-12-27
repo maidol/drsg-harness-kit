@@ -12,7 +12,7 @@ trap 'rm -rf "$T"' EXIT
 KILLED=0
 SURVIVED=0
 NOT_RUN=0
-EXPECTED=78
+EXPECTED=82
 
 run_mutation() {
   local name="$1" only="$2" variant="$3" copy="$T/$1.py"
@@ -106,6 +106,10 @@ pairs = {
     "shell-c-ignored": ("    if cmd in SHELLS:\n        return _shell_c_category(argv, depth)\n", ""),
     "shell-c-exact-flag": ('re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", a)', 'a == "-c"'),
     "part-line-raw-argv0": ("            program = os.path.basename(_strip_prefix(shlex.split(seg, posix=True))[0])\n", "            program = os.path.basename(shlex.split(seg, posix=True)[0])\n"),
+    "memory-env-project-missing": ('MEMORY_DIRS = (".drsg", ".drsg-memory")', 'MEMORY_DIRS = (".drsg-memory",)'),
+    "memory-env-user-missing": ('MEMORY_DIRS = (".drsg", ".drsg-memory")', 'MEMORY_DIRS = (".drsg",)'),
+    "memory-env-any-dir": ('    if base == "env" and parent in MEMORY_DIRS:\n', '    if base == "env":\n'),
+    "memory-env-glob-missing": ('GLOB_NAMES += [(name, "env") for name in MEMORY_DIRS]\n', ""),
     "no-op": ("def category(path):\n", "def category(path):  # no-op\n"),
 }
 old, new = pairs[variant]
@@ -206,6 +210,10 @@ run_mutation shell-c-ignored "bash -c reads a file" shell-c-ignored
 run_mutation shell-c-exact-flag "bash -lc with a for loop" shell-c-exact-flag
 run_mutation part-line-raw-argv0 "P10 part line names the reader after a keyword" part-line-raw-argv0
 run_mutation part-line-raw-argv0-wrapper "P11 part line names the reader after a wrapper" part-line-raw-argv0
+run_mutation memory-env-project-missing "project memory env" memory-env-project-missing
+run_mutation memory-env-user-missing "user memory env" memory-env-user-missing
+run_mutation memory-env-any-dir "env outside a memory directory" memory-env-any-dir
+run_mutation memory-env-glob-missing "glob on a project memory env" memory-env-glob-missing
 if [ "${MUTATION_SELF_TEST:-0}" = 1 ]; then
   EXPECTED=$((EXPECTED + 1))
   run_mutation self-test-noop "incident 10-19: cat .mcp.json || true" no-op

@@ -1024,7 +1024,7 @@ The reminder requires an explicit pending action such as `I need reviewer help` 
 
 ## Sensitive file read guard (`sensitive-file-read-guard.py`)
 
-`setup.sh` registers this script as a global `PreToolUse` hook with matcher `Bash|Read|Grep` (skip with `--no-sensitive-read-guard`). It denies whole-file reads of files that may hold credentials (`.mcp.json`, `~/.claude.json`, `.claude/settings*.json`, env files, `.netrc`, private keys) and allows structure-only reads such as `jq '.mcpServers | keys' .mcp.json`, `jq -r '.hooks[][] | .hooks[].command' ~/.claude/settings.json` and `grep -c KEY config.env`, plus the top-level `permissions`, `autoMode` and `statusLine` blocks of a settings file (`jq -r '.permissions.allow[]?' ~/.claude/settings.json`). Any parse error lets the call through. Full rules are in the top-level README.
+`setup.sh` registers this script as a global `PreToolUse` hook with matcher `Bash|Read|Grep` (skip with `--no-sensitive-read-guard`). It denies whole-file reads of files that may hold credentials (`.mcp.json`, `~/.claude.json`, `.claude/settings*.json`, env files including `.drsg/env` and `~/.drsg-memory/env`, `.netrc`, private keys) and allows structure-only reads such as `jq '.mcpServers | keys' .mcp.json`, `jq -r '.hooks[][] | .hooks[].command' ~/.claude/settings.json` and `grep -c KEY config.env`, plus the top-level `permissions`, `autoMode` and `statusLine` blocks of a settings file (`jq -r '.permissions.allow[]?' ~/.claude/settings.json`). Any parse error lets the call through. Full rules are in the top-level README.
 
 ```bash
 DRSG_SENSITIVE_READ_GUARD_DISABLED=1 claude
