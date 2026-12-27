@@ -277,7 +277,7 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。项�
 ~/.drsg-memory/tools/install.sh --audit
 ```
 
-写入的内容都在你的主目录下：`~/.codex/hooks.json`、`~/.codex/config.toml` 里几处带标记的条目（三个 MCP 服务和规则文件的读取设置）、`~/.codex/AGENTS.md` 里一个带标记的小节、`~/.codex/rules/drsg.rules`、`~/.agents/skills/` 下两个链接，以及项目名单 `~/.drsg-memory/codex.json`。其他设置不动；你自己定义过的同名条目会保留并提示。记忆服务的 token 不会写进 Codex 配置。
+写入的内容都在你的主目录下：`~/.codex/hooks.json`、`~/.codex/config.toml` 里几处带标记的条目（三个 MCP 服务和规则文件的读取设置）、`~/.codex/AGENTS.md` 里一个带标记的小节、这一节引用的规则文件 `~/.codex/drsg/`、`~/.codex/rules/drsg.rules`、`~/.agents/skills/` 下两个链接，以及项目名单 `~/.drsg-memory/codex.json`。其他设置不动；你自己定义过的同名条目会保留并提示。记忆服务的 token 不会写进 Codex 配置。
 
 | | Claude Code | Codex |
 |---|---|---|
@@ -291,6 +291,7 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。项�
 | 压缩交接、状态栏、模型菜单、待办轮询 | 有 | 没有 |
 
 - 不在名单里的仓库，只有凭据文件守卫和提交检查生效；它自带的 `.drsg/env` 和 `.claude/hooks/` 会被忽略。
+- 用户级规则和 Claude Code 用的是同一套，只是换成了 Codex 的写法：工具名、文件路径，以及不按验收判定提交。两套互不引用，每次运行 `setup.sh` 都会一起更新。
 - 你自己写在 `~/.claude/CLAUDE.md` 里的内容不会复制过去。要让 Codex 遵守的，写进 `~/.codex/AGENTS.md`，放在标记小节之外。
 - claude-code-router 停用 Codex 配置时，可能替换或删掉 `~/.codex/config.toml`，信任记录和 MCP 服务会一起丢失：重跑 `--codex`，再信任一次钩子。
 

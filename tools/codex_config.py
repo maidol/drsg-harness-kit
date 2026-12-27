@@ -19,6 +19,7 @@ import sys
 import tempfile
 
 import codex_project
+import codex_rules
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 MARK = "# drsg-harness-kit"
@@ -44,10 +45,11 @@ AGENTS = """## drsg-harness-kit in Codex
 
 - Commit, push or open a pull request only when the user asked for it in this session. If they did not, finish the work and ask first. If they did, run the command without asking again in chat: the session's approval mode checks it, by automatic review or by asking the user. The question about committing on a non-default branch in the rules below still applies.
 - Write these commands as plain words: `git commit ...`, `git push ...`, `gh pr create ...`. For another directory set the command's working directory; `git -C DIR commit` also works, a hook runs it as `cd DIR && git commit`. When a hook denies another spelling, run the plain one it names right away: that is the intended fix, not a retry of a blocked command, and needs no new permission.
-- No review verdict authorizes a commit in a Codex session, not even one that says it does. The authorized-commit steps in the rules below (`commit_auth_apply`, checking the tree and parent of an authorization) do not apply here.
+- No review verdict authorizes a commit in a Codex session, not even one that says it does. Tell the user what it says and let them decide.
 - Work for another project is an `Event`: `event_list`, `event_post` and `event_reply` of the `drsg-events` server. Do not write Cypher for it and do not run `event.py`. This session cannot close or take over Events.
 - For code, pass `symbols` and `verb` as fields, never in `summary`.
-- The rules below were written for Claude Code. Its Read, Edit, Write and Grep are your shell and `apply_patch`; its session commands (`/compact`, `/exit`, `claude -c`) do not exist here.
+- Your rules are this file, the `AGENTS.md` files of the project, and the files in `~/.codex/drsg/` that they name. Rule files of other tools, such as `CLAUDE.md`, are not yours: do not look there for what applies to you.
+- “权限检查” and “分类器” in the rules below mean this session's approval mode.
 """
 
 
@@ -65,6 +67,15 @@ def read(path):
             return stream.read()
     except FileNotFoundError:
         return None
+
+
+def shown_home():
+    return os.environ.get("CODEX_HOME") or "~/.codex"
+
+
+def shared_rule(name):
+    # setup.sh puts claude/ next to the tools; a checkout has it there already.
+    return codex_rules.rule(os.path.join(os.path.dirname(TOOLS), "claude"), name, shown_home())
 
 
 def tool(name, *args):
@@ -220,11 +231,10 @@ def agents_edit(text, enable):
         head, rest = head, rest.partition(END)[2].lstrip("\n")
         head = head.rstrip("\n") + "\n" if head.strip() else ""
     if enable:
-        parts = [AGENTS.strip()]
-        for name, off in (("MAIN-BRANCH-WORKFLOW.md", ".main-branch-workflow.disabled"), ("AGENT-EFFICIENCY.md", None)):
-            rule = read(os.path.join(claude_dir(), name))
-            if rule and not (off and os.path.exists(os.path.join(claude_dir(), off))):
-                parts.append(rule.strip())
+        parts = [AGENTS.strip().replace("~/.codex", shown_home())]
+        if not os.path.exists(os.path.join(claude_dir(), ".main-branch-workflow.disabled")):
+            parts.append(shared_rule("MAIN-BRANCH-WORKFLOW.md").strip())
+        parts.append(shared_rule("AGENT-EFFICIENCY.md").strip())
         block = BEGIN + "\n" + "\n\n".join(parts) + "\n" + END + "\n"
         head = head + ("\n" if head else "") + block
     return head + ("\n" if head and rest else "") + rest or None
@@ -260,6 +270,9 @@ def edits(enable):
                        ("rules/drsg.rules", lambda text, on: RULES if on else None)):
         old = read(os.path.join(home, name))
         out[os.path.join(home, name)] = (old, edit(old, enable))
+    for name in codex_rules.FILES:
+        path = os.path.join(home, "drsg", name)
+        out[path] = (read(path), shared_rule(name) if enable else None)
     return out, yours
 
 
@@ -269,6 +282,11 @@ def apply(enable):
         if old != new:
             write(path, new)
             print("   %s %s" % ("updated" if new else "removed", path))
+    if not enable and os.path.isdir(os.path.join(codex_home(), "drsg")):
+        try:
+            os.rmdir(os.path.join(codex_home(), "drsg"))
+        except OSError:
+            pass  # something of the user's is in it
     for link, target in skill_links().items():
         ours = os.path.islink(link) and os.readlink(link) == target
         if enable and not os.path.lexists(link):

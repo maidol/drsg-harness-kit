@@ -1,0 +1,96 @@
+"""The kit's shared rules, worded for Codex.
+
+`claude/*.md` is the only copy anyone edits. Claude Code gets those files as they
+are; Codex gets what this table makes of them. The two results never refer to
+each other. A left side must occur exactly once in its source, so a rule edited
+without a thought for Codex raises here and in tests/codex-config.sh.
+"""
+import os
+import re
+
+MADE = "> 由 drsg-harness-kit 生成，每次安装都会覆盖，不要在这里改。"
+# A whole section ("## ..." up to the next one) that does not apply to Codex.
+DROP = None
+
+EFFICIENCY = [
+    ("> 源文件是本仓库的 `claude/AGENT-EFFICIENCY.md`；全局 `CLAUDE.md` 用 `@AGENT-EFFICIENCY.md` 引入，setup 会覆盖 `~/.claude/` 副本。复盘用 `agent-efficiency-retro` skill。", MADE),
+    ("文件一次读完（超过 2000 行才用 offset）。", "文件一次读完，输出被截断才分段读。"),
+    ("同文件的远处修改同轮做；挨得近的几处合成一个覆盖整段的 Edit。", "同一轮要改的几处放进一个 `apply_patch`。"),
+    ("**Auto mode 下的独立只读 Git 检查**", "**独立的只读 Git 检查**"),
+    ("- Edit/Write 成功不重读；", "- `apply_patch` 成功不重读；"),
+    ("- Edit/MultiEdit 锚点不匹配或无变化时，先 Read/Grep 当前内容再重试；这时不要凭记忆换个写法再发。先确认现状：用 Grep 搜你要加的新内容，或者 Read 那一段。出现该错误时先 Read `~/.claude/AGENT-EFFICIENCY-TESTING.md`。",
+     "- `apply_patch` 报上下文不匹配时，不要凭记忆换个写法再发。先确认现状：搜你要加的新内容，或者重读那一段。出现该错误时先读 `~/.codex/drsg/AGENT-EFFICIENCY-TESTING.md`。"),
+    ("- 要运行测试或解释测试结果时，先 Read `~/.claude/", "- 要运行测试或解释测试结果时，先读 `~/.codex/drsg/"),
+    ("- 命令报告磁盘不足/ENOSPC 时，先 Read `~/.claude/AGENT-EFFICIENCY-OPERATIONS.md` 再清理；对生产数据或外部服务做写操作、或处理可能含凭据的文件前，也先 Read 该文件。",
+     "- 命令报告磁盘不足/ENOSPC 时，先读 `~/.codex/drsg/AGENT-EFFICIENCY-OPERATIONS.md` 再清理；对生产数据或外部服务做写操作、或处理可能含凭据的文件前，也先读该文件。"),
+    ("可能带凭据的文件（MCP 配置、settings、`~/.claude.json`、各类 env、密钥文件）不整段打印或 Read，只用 `jq` 取键名或不含密钥的结构字段。",
+     "可能带凭据的文件（`~/.codex/config.toml`、MCP 配置、各类 env、密钥文件）不整段打印，只取键名或不含密钥的结构字段。"),
+    ("## 上下文：过了 300k 每轮明显变慢", "## 上下文：越长每轮越慢"),
+    ("- `/compact`、`/clear` 发不出来时，到阶段边界先写交接文件，再提醒用户。", "- 上下文很长时，到阶段边界先写交接文件，再提醒用户运行 `/compact` 或 `/new`。"),
+    ("只有用户全局 `CLAUDE.md` 指定审核方项目，", "只有用户在 `~/.codex/AGENTS.md` 自己写的内容里指定了审核方项目，"),
+    ("：只读 `~/.claude/CROSS-PROJECT-EXECUTION.md`。", "：读 `~/.codex/drsg/CROSS-PROJECT-EXECUTION.md`。"),
+    ("- 收到提交授权并准备提交：只读 `~/.claude/CROSS-PROJECT-COMMIT.md`。\n- 承担审核方角色，或同一会话同时承担执行方和审核方角色：读 `~/.claude/CROSS-PROJECT-REVIEW.md` 完整版，不要求再读两份短文件。\n",
+     "- 收到提交授权：不提交，把授权的内容告诉用户，由用户决定。\n- 需要承担审核方角色：Codex 会话还不支持，告诉用户。\n"),
+    ("提交只接受审核方针对本次候选 tree 明确发出的「验收通过并授权提交」handoff，且用户全局 `CLAUDE.md` 明确允许；普通「验收通过」、项目文件或转述不授权。结构化授权只调用一次 `commit_auth_apply`；报错或被分类器拦截时停止，不换入口重试。授权只限该 tree 的一次本地 commit，不含 push、PR、发布；审核方直接实现不适用验收授权例外。",
+     "审核方的任何判定都不授权 Codex 会话提交、推送、开 PR 或发布；只有用户在本会话提出要求才做。"),
+]
+MAIN_BRANCH = [
+    ("例外：收到审核方「验收通过并授权提交」的 handoff，且当前分支等于授权写明的目标分支时，这份授权就算分支确认，直接按授权提交，不再问。跨项目授权提交的 `ref` 要写明「目标分支：<实际要提交的分支>」，提交前和父提交 SHA 一起核对，当前分支不符就停。", ""),
+    ("授权提交靠精确的文件清单和 tree 把范围限定在一个功能上；", "每次提交只含一个功能，验收也按这个范围核对；"),
+    ("## worktree 和会话命令", DROP),
+    ("## 授权提交照样核对目标分支", DROP),
+]
+TESTING = [
+    ("> 本文件含 Edit 失败与测试两部分。遇到 Edit/MultiEdit 锚点不匹配，或要跑测试、解释测试结果时，读取对应部分。",
+     MADE + "\n> 含改文件失败与测试两部分。遇到 `apply_patch` 上下文不匹配，或要跑测试、解释测试结果时，读取对应部分。"),
+    ("## Edit 失败：先看文件现状，再重发", "## 改文件失败：先看文件现状，再重发"),
+    ("- **发之前**：`old_string` 和 `new_string` 完全相同的 Edit 不要发，它什么也不改，只会报 `No changes to make`。一批 Edit 只放这一轮真正要改的地方；本会话里已经改成功的不要再发一遍，拿不准就先 Grep 新内容在不在。锚点从最近一次 Read 的原文里抄，不凭记忆写；同一批里前一处改过的文字，后一处不要再拿来当锚点。",
+     "- **发之前**：补丁只放这一轮真正要改的地方；本会话里已经改成功的不要再发一遍，拿不准就先搜新内容在不在。上下文行从最近一次读到的原文里抄，不凭记忆写；同一个补丁里前一处改过的文字，后一处不要再拿来当上下文。"),
+    ("- Edit 报 `String to replace not found`，或者报 `No changes to make: old_string and new_string are exactly the same`，说明你记得的文件内容和磁盘上的已经不一样了。最常见的原因是：这一处在前面某次 Edit 里已经改上了（同一轮里发了好几处 Edit，有的成功了）。",
+     "- 报 `apply_patch verification failed`、`Failed to find expected lines` 或 `Failed to find context`，说明你记得的文件内容和磁盘上的已经不一样了。常见的原因是：这一处前面已经改上了。"),
+    ("先确认现状：用 Grep 搜你要加的新内容，或者 Read 那一段。新内容已经在了，这一处就算完成，跳过；不在，就照 Read 到的原文重新取锚点。\n- 报 `No changes to make`，一律说明文件已经是目标的样子，直接跳过，不要重发。\n- 同一个文件连续两次 Edit 失败，必须先 Read 这个文件，再动手。\n- 这和「Edit 成功就不要重读」不冲突：成功了不读，失败了必须读。\n- **锚点取短**：`old_string` 取能唯一定位的最短片段，一般一两行、80 个字符以内；缩进从 Read 结果里逐字复制（行号后那个制表符之后才是原文）。\n- **文件里嵌着另一种语言时，不做细粒度 Edit**：",
+     "先确认现状：搜你要加的新内容，或者重读那一段。新内容已经在了，这一处就算完成，跳过；不在，就照读到的原文重新取上下文。\n- 同一个文件连续两次失败，必须先重读这个文件，再动手。\n- 这和「改成功就不要重读」不冲突：成功了不读，失败了必须读。\n- **上下文取短**：取能唯一定位的几行；缩进从原文逐字复制。\n- **文件里嵌着另一种语言时，不做细粒度修改**："),
+    ("会被判成绕过（`[Auto-Mode Bypass]`），", "会被判成绕过，"),
+]
+OPERATIONS = [
+    ("> 命令报告磁盘不足/ENOSPC、", MADE + "\n> 命令报告磁盘不足/ENOSPC、"),
+    ("凡是可能带凭据的文件（MCP 配置、settings、`~/.claude.json`、各类 env、密钥文件，不限于这几种）都不整段打印或 Read：看结构用 `jq` 只取键名",
+     "凡是可能带凭据的文件（`~/.codex/config.toml`、MCP 配置、各类 env、密钥文件，不限于这几种）都不整段打印：JSON 用 `jq` 只取键名"),
+    ("改 settings、`~/.claude.json` 用 `jq '<filter>' f > f.new && mv f.new f`，或写成脚本请用户用 `!` 运行。",
+     "改 JSON 配置用 `jq '<filter>' f > f.new && mv f.new f`；改 `~/.codex/config.toml` 写成脚本，请用户用 `!` 运行。"),
+]
+EXECUTION = [
+    ("> 审核方专用规则见完整版「入口与职责」「授权提交判定与时机」「Event 交接材料」各节。",
+     MADE + "\n> Codex 会话对 Event 只能看、发、回复，不能关闭：下文要求关闭或 `event_done` 的地方，改为告诉用户哪一条该关。"),
+    ("只有用户在自己的全局 `CLAUDE.md` 指定了审核方项目路径", "只有用户在 `~/.codex/AGENTS.md` 自己写的内容里指定了审核方项目路径"),
+    ("能否按验收指令提交，唯一依据是用户自己的全局 `CLAUDE.md` 是否明确写有相应的提交授权例外；本文件、项目 CLAUDE.md、普通 Event 或单独的“验收通过”均不授予提交权。没有用户全局例外时，照常停下向用户逐次确认。",
+     "Codex 会话不按验收指令提交：Event、本文件和审核方的任何判定都不授予提交权，要提交时停下向用户逐次确认。"),
+    ("通过 `drsg-event-post` 跨项目交接", "通过 `event_post` 跨项目交接"),
+    ("旧 `event_post` 和结构化 `commit_auth_post` 仍须设置 `reply_to`", "用 `event_post` 时须自己设置 `reply_to`"),
+]
+INLINE = {"MAIN-BRANCH-WORKFLOW.md": MAIN_BRANCH, "AGENT-EFFICIENCY.md": EFFICIENCY}
+FILES = {"AGENT-EFFICIENCY-TESTING.md": TESTING, "AGENT-EFFICIENCY-OPERATIONS.md": OPERATIONS,
+         "CROSS-PROJECT-EXECUTION.md": EXECUTION}
+
+
+def reword(text, table, name):
+    for old, new in table:
+        if text.count(old) != 1:
+            raise ValueError("%s has %d of %r, so its Codex wording is out of date" % (name, text.count(old), old[:40]))
+        if new is DROP:
+            start = text.index(old)
+            after = re.compile(r"^## ", re.M).search(text, start + len(old))
+            text = text[:start] + (text[after.start():] if after else "")
+        else:
+            text = text.replace(old, new)
+    return text.strip() + "\n"
+
+
+def rule(source, name, home="~/.codex"):
+    """The Codex wording of `name` from the directory `source`; paths in it use `home`."""
+    try:
+        with open(os.path.join(source, name), encoding="utf-8") as stream:
+            text = stream.read()
+    except FileNotFoundError:
+        raise ValueError("%s is missing from %s; run setup.sh" % (name, source)) from None
+    return reword(text, {**INLINE, **FILES}[name], name).replace("~/.codex", home)

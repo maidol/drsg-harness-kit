@@ -25,6 +25,9 @@
 
 `codex_config.py` 在 `CODEX_HOME`（默认 `~/.codex`）下写入和撤销 kit 的条目，其他内容不动。
 
+`codex_rules.py` 把 `claude/*.md` 里的公共规则改写成 Codex 的写法，`setup.sh` 会把这些源文件复制到工具目录旁边。
+只改 `claude/*.md`：替换表里的某句原文变了，`tests/codex-config.sh` 会变红，这时把表一起改掉。
+
 它还会从 `CLAUDE_SKILLS_DIR`（默认 `~/.claude/skills`）链接 kit 的 skills。
 下面这条命令列出缺失的配置，包括还没信任的钩子：
 

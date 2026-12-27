@@ -186,6 +186,14 @@ chmod +x "$TOOLS"/*.sh "$TOOLS"/*.py "$TOOLS/drsg-usage-report" 2>/dev/null || t
 if [ -f "$HERE/claude/MAIN-BRANCH-WORKFLOW.md" ]; then
   cp "$HERE/claude/MAIN-BRANCH-WORKFLOW.md" "$TOOLS/main-branch-workflow-rule.md"
 fi
+# codex_rules.py makes the Codex wording of the shared rules from these.
+RULE_SOURCES="$(dirname "$TOOLS")/claude"
+if [ -d "$HERE/claude" ]; then
+  mkdir -p "$RULE_SOURCES"
+  if [ "$(cd "$HERE/claude" && pwd -P)" != "$(cd "$RULE_SOURCES" && pwd -P)" ]; then
+    cp "$HERE/claude/"*.md "$RULE_SOURCES/"
+  fi
+fi
 echo "   $(find "$TOOLS" -maxdepth 1 -type f | wc -l | tr -d ' ') files in place"
 
 # Temporary-workspace permissions are default-on, including --no-skills.

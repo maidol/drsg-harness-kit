@@ -484,7 +484,7 @@ Then start `codex` in the project once and choose to trust the 3 hooks it lists.
 ~/.drsg-memory/tools/install.sh --audit
 ```
 
-What is written, all of it under your home directory: `~/.codex/hooks.json`, a few marked entries in `~/.codex/config.toml` (three MCP servers and the instruction file limits), a marked block in `~/.codex/AGENTS.md`, `~/.codex/rules/drsg.rules`, two links in `~/.agents/skills/`, and the project list `~/.drsg-memory/codex.json`. Your other settings stay as they are, and an entry you defined yourself is kept and reported. The memory token is not copied into the Codex configuration.
+What is written, all of it under your home directory: `~/.codex/hooks.json`, a few marked entries in `~/.codex/config.toml` (three MCP servers and the instruction file limits), a marked block in `~/.codex/AGENTS.md`, the rule files that block names in `~/.codex/drsg/`, `~/.codex/rules/drsg.rules`, two links in `~/.agents/skills/`, and the project list `~/.drsg-memory/codex.json`. Your other settings stay as they are, and an entry you defined yourself is kept and reported. The memory token is not copied into the Codex configuration.
 
 | | Claude Code | Codex |
 |---|---|---|
@@ -498,6 +498,7 @@ What is written, all of it under your home directory: `~/.codex/hooks.json`, a f
 | Compact handoff, status line, model menu, to-do poller | yes | no |
 
 - In a repository that is not on the list, only the credential file guard and the commit check run. Its own `.drsg/env` and `.claude/hooks/` are ignored.
+- The user-level rules are the ones Claude Code gets, worded for Codex: its tool names, its paths, and no commits on a review verdict. The two sets do not refer to each other, and each `setup.sh` run updates both.
 - Your own text in `~/.claude/CLAUDE.md` is not copied. Put what Codex should follow in `~/.codex/AGENTS.md`, outside the marked block.
 - claude-code-router can replace or delete `~/.codex/config.toml` when its Codex profile is turned off. Trust records and MCP servers go with it: run `--codex` again and trust the hooks again.
 

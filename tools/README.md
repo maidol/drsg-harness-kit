@@ -65,6 +65,10 @@ and pull request spellings they cannot.
 `codex_config.py` writes and removes the kit's entries under `CODEX_HOME` (default
 `~/.codex`), and keeps everything else there unchanged.
 
+`codex_rules.py` makes the Codex wording of the shared rules in `claude/*.md`, which
+`setup.sh` copies next to the tools. Edit only `claude/*.md`. When a sentence its table
+replaces has changed, `tests/codex-config.sh` fails; update the table with it.
+
 It also links the kit's skills from `CLAUDE_SKILLS_DIR` (default `~/.claude/skills`).
 This prints what is missing, including hooks not trusted yet:
 
