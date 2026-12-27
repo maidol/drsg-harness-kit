@@ -551,6 +551,26 @@ In the project only `AGENTS.md` is written; the rest is under your home director
 - To let Codex commit once when the configured reviewer authorizes a tree, copy the commit exception from your `~/.claude/CLAUDE.md` (its text is under [Cross-project review](#cross-project-review-and-acceptance-optional)) into `~/.codex/AGENTS.md`, outside the marked block, together with any rule of yours about the commit identity. The kit never copies it. Without it a session only tells you about the authorization. The reviewer is the one in `~/.drsg-memory/commit-auth.json`, shared with Claude Code. Codex commits only through the `commit_auth_apply` tool, which checks branch, parent, files and tree and shows no dialog; an authorization without the structured fields is reported to you instead.
 - claude-code-router can replace or delete `~/.codex/config.toml` when its Codex profile is turned off. Trust records and MCP servers go with it: run `--codex` again and trust the hooks again.
 
+## dsh (opt-in, per project)
+
+[dsh](https://github.com/deepseek-ai/deepseek-harness) (deepseek-harness) is DeepSeek's own agent, a developer preview. The kit supports its web page, `dsh web`, and `dsh headless`. So far a session gets the memory and the code graph. **The kit's guards, rule files and Event handling are not there yet**: in dsh nothing stops a read of a credential file or asks before a commit.
+
+It needs Node 24.22.3 or later in 24, or 26.13.1 or later, and dsh itself. The kit was tested with 0.3.0-rc.5; another version is reported by the audit, not refused:
+
+```bash
+npm install -g @deepseek-ai/dsh@0.3.0-rc.5
+./setup.sh --project /path/to/project --dsh      # together with --codex if you like
+cd /path/to/project && dsh web
+```
+
+Turn it off with `./setup.sh --project /path/to/project --no-dsh`; the last project removes everything. `~/.drsg-memory/tools/install.sh --audit` shows whether it is current.
+
+- At the start of a session it gets the memory briefing and the list of open Events, and a prompt recalls related memories, as in Claude Code. The Events are for reading only: handle them in Claude Code or Codex.
+- The tools `drsg` (memory) and `codegraph` are there in every directory; what the kit adds to a session is limited to the projects you turned on.
+- The kit writes one marked block at the top of `~/.dsh/cordis.patch.yml`, links its skills into `~/.agents/skills/`, and lists the projects in `~/.drsg-memory/dsh.json`. Your own entries in that file stay as they are and win over the kit's. The memory token is not copied into any dsh file.
+- When something of the kit fails, dsh goes on without it and `~/.drsg-memory/logs/dsh.log` gets one line.
+- With DeepSeek's own API, dsh by default also uploads complete session logs, which include the memories and Events shown in them. Switch it off under Settings → General → Data management.
+
 ## Recover the to-do poller after reconnect
 
 When reconnecting to the same Claude session with `-c` / `--resume`, prefer returning to the original process with `tmux attach` when it was started in tmux. Starting a second process for the same session can make both terminals visible. The newer process takes the Event-owner lease only while the older process's poller is still alive and idle; the older process will not automatically take the lease back. The poller waits at least three seconds before waking the model for an Event, giving the host time to attach the hook's stderr.

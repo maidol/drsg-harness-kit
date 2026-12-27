@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# setup.sh --project DIR with --codex / --no-codex, the agent table, and the
-# audit's Codex layer, in a private HOME. install.sh is a stub here (it needs a
+# setup.sh --project DIR with --codex / --no-codex and --dsh / --no-dsh, the agent
+# table, and the audit's Codex and dsh layers, in a private HOME. install.sh is a stub here (it needs a
 # daemon); tests/setup-reuse-token.sh runs the real one with --codex.
 # The last line is "PASS n/n".
 set -u
@@ -16,7 +16,7 @@ P="$T/proj"; CX="$HOME/.codex"; TOOLS="$HOME/.drsg-memory/tools"
 mkdir -p "$HOME" "$P/.drsg"; touch "$P/.drsg/env"
 RAN=0; OK=0
 check() { RAN=$((RAN+1)); if [ "$2" = "$3" ]; then OK=$((OK+1)); echo "ok   $1"; else echo "FAIL $1: got '$2' want '$3'"; fi; }
-setup() { PATH="/usr/bin:/bin" bash "$KIT/setup.sh" --bin /bin/true "$@" >"$T/out" 2>&1; echo $?; }
+setup() { PATH="$T/bin:/usr/bin:/bin" bash "$KIT/setup.sh" --bin /bin/true "$@" >"$T/out" 2>&1; echo $?; }
 agents() { grep '^agents set up for ' "$T/out"; }
 codex_layer() {   # [tools directory to run the audit from]
   python3 "${1:-$TOOLS}/audit_deployment.py" --project "$P" --repo "$REPO" --json |
@@ -33,11 +33,12 @@ refused "R2 without a project" "ERROR: --codex needs a project; run ./setup.sh -
 refused "R3 on and off" "ERROR: --codex and --no-codex cannot be combined" --project "$P" --codex --no-codex
 refused "R3 off and on" "ERROR: --codex and --no-codex cannot be combined" --project "$P" --no-codex --codex
 refused "R4 with --all-projects" "ERROR: --all-projects cannot be combined with --codex" --all-projects --codex
-refused "R5 an agent not supported yet" "ERROR: --dsh: deepseek-harness is not supported yet; nothing was installed" --project "$P" --codex --dsh
+sed -i "s/^dsh|dsh|/nil|Nil||\n&/" "$KIT/setup.sh"   # an agent without a script
+refused "R5 an agent not supported yet" "ERROR: --nil: Nil is not supported yet; nothing was installed" --project "$P" --codex --nil
 refused "R6 an unknown one" "unknown argument '--nope'" --project "$P" --nope
 check "R7 the options are in --help and both READMEs" \
   "$(for text in "$(bash "$KIT/setup.sh" --help)" "$(cat "$REPO/README.md")" "$(cat "$REPO/README.zh-CN.md")"; do
-       grep -c -- '--codex' <<<"$text" | sed 's/^[1-9].*/yes/'; grep -c -- '--no-codex' <<<"$text" | sed 's/^[1-9].*/yes/'; done | sort -u)" yes
+       for option in --codex --no-codex --dsh --no-dsh; do grep -c -- "$option" <<<"$text" | sed 's/^[1-9].*/yes/'; done; done | sort -u)" yes
 
 check "S1 a plain setup" "$(setup)" 0
 check "S1 names no agents without a project" "$(agents)" ""
@@ -77,7 +78,7 @@ echo old >"$CX/rules/drsg.rules"
 check "S4 --project alone keeps and updates it" "$(setup --project "$P"; agents; grep -c old "$CX/rules/drsg.rules")" \
   "$(printf '0\nagents set up for %s: Claude Code, Codex\n0' "$P")"
 # A second agent, added the way the table says: one line and one script.
-sed -i "s/^dsh|deepseek-harness||'$/zed|Zed|zed_config.py|look at it\n&/" "$KIT/setup.sh"
+sed -i "s/^dsh|dsh|/zed|Zed|zed_config.py|look at it\n&/" "$KIT/setup.sh"
 printf '%s\n' 'import os, sys' 'log = os.path.expanduser("~/zed")' 'on = os.path.exists(log + ".on")' \
   'if sys.argv[1] == "uses": sys.exit(not on)' 'open(log, "a").write(" ".join(sys.argv[1:]) + "\n")' \
   'if sys.argv[1] == "on": open(log + ".on", "w").close()' 'if sys.argv[1] == "off": os.unlink(log + ".on")' >"$KIT/tools/zed_config.py"
@@ -100,5 +101,28 @@ check "S5 the project is as before" "$(find "$P" -type f)" "$P/.drsg/env"
 check "S5 leaves only Codex's own trust records" \
   "$(find "$CX" "$HOME/.agents" "$HOME/.drsg-memory/codex.json" ! -type d 2>/dev/null; grep -vE '^(\[hooks\.state\.|trusted_hash|$)' "$CX/config.toml")" \
   "$CX/config.toml"
+
+# D: dsh, with stand-ins for dsh and node
+DSH="$HOME/.dsh/cordis.patch.yml"
+dsh_layer() {
+  PATH="$T/bin:/usr/bin:/bin" python3 "$TOOLS/audit_deployment.py" --project "$P" --repo "$REPO" --json |
+    python3 -c 'import json,sys; [print(l["ok"], *l["details"], sep="\n") for l in json.load(sys.stdin)["layers"] if l["name"] == "L2c: dsh"]'
+}
+check "D1 dsh is not installed" "$(setup --project "$P" --dsh; tail -n 1 "$T/out"; ls "$HOME/.dsh" 2>/dev/null)" \
+  "$(printf '1\nERROR: nothing was set up for dsh: dsh is not installed; install it with: npm install -g @deepseek-ai/dsh@0.3.0-rc.5')"
+mkdir "$T/bin"
+printf '#!/bin/sh\necho 0.3.0-rc.5\n' >"$T/bin/dsh"; printf '#!/bin/sh\necho v24.22.3\n' >"$T/bin/node"; chmod +x "$T/bin/"*
+check "D2 a plain setup writes nothing for dsh" "$(setup --project "$P"; ls "$HOME/.dsh" 2>/dev/null; dsh_layer)" 0
+check "D2 --dsh with --codex" "$(setup --project "$P" --dsh --codex; agents)" "$(printf '0\nagents set up for %s: Claude Code, Codex, dsh' "$P")"
+check "D2 the installed copy is used" "$(grep -c "\"$TOOLS/dsh-plugin.mjs\"" "$DSH")" 1
+check "D2 what is left to do" "$(grep -c '^   next: start dsh web in that project; the kit has no guards there yet$' "$T/out")" 1
+check "D2 the audit line" "$(dsh_layer)" "$(printf 'True\ndsh configuration in place for 1 project(s)')"
+sed -i 's/codegraph-router/old/' "$DSH"
+check "D3 the audit sees an old block" "$(dsh_layer)" "$(printf 'False\n%s: kit settings missing or outdated; run setup.sh --project %s --dsh' "$DSH" "$P")"
+check "D3 a plain setup repairs it" "$(setup; dsh_layer)" "$(printf '0\nTrue\ndsh configuration in place for 1 project(s)')"
+check "D4 --no-codex leaves dsh and the skills" "$(setup --project "$P" --no-codex; agents; ls "$HOME/.agents/skills" | wc -l | tr -d ' ')" \
+  "$(printf '0\nagents set up for %s: Claude Code, dsh\n3' "$P")"
+check "D4 --no-dsh leaves nothing" "$(setup --project "$P" --no-dsh; agents; find "$HOME/.dsh" "$HOME/.agents" "$HOME/.drsg-memory/dsh.json" ! -type d 2>/dev/null)" \
+  "$(printf '0\nagents set up for %s: Claude Code' "$P")"
 echo "PASS $OK/$RAN"
 [ "$OK" -eq "$RAN" ]

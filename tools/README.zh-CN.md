@@ -39,6 +39,14 @@ Codex 改了记录格式时，改这一个文件。`codex_handoff.py` 在 `PostC
 `codex_rules.py` 把 `claude/*.md` 里的公共规则改写成 Codex 的写法，`setup.sh` 会把这些源文件复制到工具目录旁边。
 只改 `claude/*.md`：替换表里的某句原文变了，`tests/codex-config.sh` 或 `tests/codex-agents.sh` 会变红，这时把表一起改掉。
 
+`dsh_config.py` 对 dsh（deepseek-harness）做的事和 `codex_config.py` 对 Codex 一样，写在 `~/.dsh/cordis.patch.yml` 的一个标记小节里。
+dsh 没有钩子命令，只有运行在它自己进程里的插件：`dsh-plugin.mjs` 把每个事件交给 `dsh-hook.py`，后者运行同一套钩子脚本，
+输出要加入会话的文字。`hook_run.py` 是 `codex-hook.py` 和 `dsh-hook.py` 共用的部分。插件自己不做判断，出错记在 `~/.drsg-memory/logs/dsh.log`：
+
+```bash
+python3 ~/.drsg-memory/tools/dsh_config.py check
+```
+
 要再支持一种 agent：在 `setup.sh` 的 `AGENT_TABLE` 里加一行，再写一个像 `codex_config.py` 那样的脚本，
 支持带目录的 `on`、`off`、`uses` 和不带目录的 `refresh`。
 

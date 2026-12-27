@@ -89,6 +89,16 @@ switches the footer; `refresh` leaves that choice alone.
 `setup.sh` copies next to the tools. Edit only `claude/*.md`. When a sentence its table
 replaces has changed, `tests/codex-config.sh` or `tests/codex-agents.sh` fails; update the table with it.
 
+`dsh_config.py` does for dsh (deepseek-harness) what `codex_config.py` does for Codex, in one marked
+block of `~/.dsh/cordis.patch.yml`. dsh has no hook commands, only plugins in its own process:
+`dsh-plugin.mjs` passes each event to `dsh-hook.py`, which runs the same hook scripts and prints the
+text to add. `hook_run.py` is the part `codex-hook.py` and `dsh-hook.py` share. The plugin decides
+nothing itself, and logs its failures to `~/.drsg-memory/logs/dsh.log`:
+
+```bash
+python3 ~/.drsg-memory/tools/dsh_config.py check
+```
+
 To add another agent, add its line to `AGENT_TABLE` in `setup.sh` and a script that takes
 `on`, `off` and `uses` with a directory, and `refresh`, like `codex_config.py`.
 

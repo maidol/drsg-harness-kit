@@ -914,7 +914,8 @@ def main(now=None):
         owner = event_owner(proj_dir, sid)
         if owner:
             terminal_lines.insert(0, owner)
-        heading = ("⏳ Open for this project (read-only in a Codex session):\n"
+        heading = ("⏳ Open for this project (read-only in a %s session):\n"
+                   % _common.READ_ONLY[os.environ["DRSG_HARNESS"]][0]
                    if _common.codex_read_only() else
                    "⏳ Open for you (set the Event node's `status` to \"done\" "
                    "once handled):\n")

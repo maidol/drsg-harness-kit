@@ -56,6 +56,13 @@ for rule in CROSS-PROJECT-REVIEW.md CROSS-PROJECT-EXECUTION.md CROSS-PROJECT-COM
     cp "$REPO/claude/$rule" "$BASE/claude/$rule"
   fi
 done
+# Tools not committed yet: the documentation copied below may name them.
+git -C "$REPO" ls-files -co --exclude-standard -- tools | while IFS= read -r file; do
+  if [ -f "$REPO/$file" ] && [ ! -e "$BASE/$file" ]; then
+    mkdir -p "$(dirname "$BASE/$file")"
+    cp "$REPO/$file" "$BASE/$file"
+  fi
+done
 cp "$REPO/README.md" "$BASE/README.md"
 cp "$REPO/README.zh-CN.md" "$BASE/README.zh-CN.md"
 cp "$REPO/tools/README.md" "$BASE/tools/README.md"

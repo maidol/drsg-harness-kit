@@ -342,6 +342,26 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。`setu
 - 要让 Codex 在审核方授权某棵 tree 时提交一次：把 `~/.claude/CLAUDE.md` 里的提交授权例外（文字见[跨项目审核与验收](#跨项目审核与验收可选)）抄到 `~/.codex/AGENTS.md`，放在标记小节之外；你对提交身份有规定的，也一起抄。kit 不会代抄。没抄时，会话只会把授权内容告诉你。审核方就是 `~/.drsg-memory/commit-auth.json` 里那个，和 Claude Code 共用。Codex 只通过 `commit_auth_apply` 工具提交，它会核对分支、父提交、文件和 tree，不弹框；没有结构化字段的授权不提交，只告诉你。
 - claude-code-router 停用 Codex 配置时，可能替换或删掉 `~/.codex/config.toml`，信任记录和 MCP 服务会一起丢失：重跑 `--codex`，再信任一次钩子。
 
+## dsh（可选，按项目开启）
+
+[dsh](https://github.com/deepseek-ai/deepseek-harness)（deepseek-harness）是 DeepSeek 官方的 agent，目前是开发者预览版。kit 支持它的网页版 `dsh web` 和 `dsh headless`。目前会话能用上记忆和代码图。**kit 的守卫、规则文件和 Event 处理还没有接上**：在 dsh 里，读凭据文件不会被拦，提交前也不会询问。
+
+需要 Node 24.22.3 以上的 24 版，或 26.13.1 以上，还要装 dsh 本身。kit 用 0.3.0-rc.5 测过；其他版本只在检查时提示，不拒绝：
+
+```bash
+npm install -g @deepseek-ai/dsh@0.3.0-rc.5
+./setup.sh --project /path/to/project --dsh      # 可以和 --codex 一起写
+cd /path/to/project && dsh web
+```
+
+关闭用 `./setup.sh --project /path/to/project --no-dsh`，最后一个项目关闭时全部移除。`~/.drsg-memory/tools/install.sh --audit` 能看出配置是不是最新的。
+
+- 会话开始时收到记忆摘要和没关的 Event，提问时召回相关记忆，和 Claude Code 一样。Event 只能看，要处理请到 Claude Code 或 Codex 里。
+- `drsg`（记忆）和 `codegraph`（代码图）两组工具在所有目录里都有；kit 往会话里加的内容只限开启了的项目。
+- kit 在 `~/.dsh/cordis.patch.yml` 开头写一个标记小节，把 skills 链接到 `~/.agents/skills/`，项目名单记在 `~/.drsg-memory/dsh.json`。你自己在那个文件里的内容不动，和 kit 冲突时以你的为准。记忆的令牌不会写进 dsh 的任何文件。
+- kit 的部分出错时，dsh 照常工作，`~/.drsg-memory/logs/dsh.log` 里记一行。
+- 用 DeepSeek 官方接口时，dsh 默认还会上传完整的会话日志，里面包括会话中出现的记忆和 Event。可以在 设置 → 通用 → 数据管理 里关掉。
+
 ## 重新连接后恢复待办轮询
 
 用 `-c` / `--resume` 重新连接同一个 Claude 会话时，如果原会话是在 tmux 中启动的，优先用 `tmux attach` 回到原进程。另开一个相同会话的新进程可能让两个终端同时可见。只有旧进程的轮询器仍存活、处于空闲等待时，较新的进程才会接管 Event owner 租约；旧进程不会自动抢回租约。轮询器至少运行三秒后才会因待办唤醒模型，让宿主有时间接收 hook 的 stderr。

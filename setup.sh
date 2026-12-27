@@ -59,6 +59,9 @@
 #                     --no-codex
 #   --no-codex        with --project DIR: stop using it there; the last project
 #                     removes all of it
+#   --dsh             the same for dsh (deepseek-harness); it can be combined with
+#                     --codex. So far memory and the code graph, no guards
+#   --no-dsh          the same for dsh
 #   --lane-statusline show the declared Event lane in the status line; with
 #                     claude-hud this allows its --extra-cmd (opt-in). Without
 #                     it, a status line an earlier version wrote is upgraded.
@@ -78,7 +81,7 @@ SUPERPOWERS_ACTION=""; SUPERPOWERS_PROJECT=""
 # name|label|script in tools/ that takes on, off, uses DIR and refresh|next step
 # Without a script the agent is not supported yet.
 AGENT_TABLE='codex|Codex|codex_config.py|start codex in that project and trust the hooks it lists; until then no guard runs
-dsh|deepseek-harness||'
+dsh|dsh|dsh_config.py|start dsh web in that project; the kit has no guards there yet'
 AGENTS_ON=" "; AGENTS_OFF=" "; AGENT_OPTION=""
 
 # Notes --NAME or --no-NAME; 1 when the table has no such agent.

@@ -1,0 +1,247 @@
+#!/usr/bin/env bash
+# The kit in dsh: its configuration, dsh-hook.py, and dsh-plugin.mjs under node with a
+# stand-in for dsh. A fake daemon answers the hooks. The last line is "PASS n/n".
+set -u
+unset CLAUDE_CONFIG_DIR CLAUDE_SKILLS_DIR CLAUDE_PROJECT_DIR CODEX_HOME DSH_HOME DRSG_MEM_DIR
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+command -v node >/dev/null || { echo "SKIPPED: node is not installed, nothing was tested"; exit 1; }
+cat >"$T/drive.mjs" <<'JS'
+// drive.mjs <plugin> <steps as JSON>: a stand-in for dsh; prints what the plugin did.
+const [plugin, steps] = process.argv.slice(2)
+const { apply } = await import(plugin)
+const on = {}, out = []
+apply({ on: (event, listener) => { on[event] = listener } })
+for (const [what, header, value] of JSON.parse(steps)) {
+  const agent = { session: { header }, inject: m => out.push(['inject', m.source.kind, m.role, m.content[0].text]) }
+  if (what === 'created') out.push(['created', await on['agent/created']({ agent, source: value }) ?? null])
+  if (what === 'throw') { agent.inject = () => { throw new Error('closed') }; await on['agent/created']({ agent, source: value }) }
+  if (what === 'step') {
+    const messages = value.map(([kind, text]) => ({ role: 'user', source: { kind }, content: [{ type: 'text', text }] }))
+    const got = await on['agent/pre-step']({ agent, messages }, async () => ({ kind: 'enter', messages }))
+    out.push(['step', got.messages.slice(value.length).map(m => [m.source.kind, m.content[0].text])])
+  }
+  if (what === 'config') out.push(['config', on['internal/config']({ entry: { id: header } }, () => value)])
+}
+console.log(JSON.stringify(out))
+JS
+TOOLS="$(cd "${TOOLS:-$HERE/../tools}" && pwd)" T="$(cd "$T" && pwd -P)" PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
+import json, os, re, shutil, subprocess, sys, threading, uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+T, TOOLS = os.environ["T"], os.environ["TOOLS"]
+queries, total, good = [], 0, 0
+EVENT = {"external_key": "evt-1", "properties": {
+    "status": "open", "kind": "handoff", "from_project": "sender", "summary": "SUMMARY-1", "created_at": 1}}
+
+
+class Daemon(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        query = str((request.get("params") or {}).get("query"))
+        queries.append(query)
+        result = {"nodes": [EVENT] if "NOTIFY" in query else [], "rows": [], "id": 1, "props_set": 1}
+        if query == "MATCH (p:Project) RETURN p":
+            result["nodes"] = [{"properties": {"path": PROJ}}]
+        if "f.summary, f.created_at" in query:
+            result["rows"] = [[PROJ, "fact-1", "zebra deployment gotcha", 1, None]]
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "result": result}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def check(name, got, want):
+    global total, good
+    total += 1
+    good += got == want
+    print("ok   " + name if got == want else "FAIL %s: got %r want %r" % (name, got, want))
+
+
+def put(path, text, mode=0o644):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", newline="") as stream:
+        stream.write(text)
+    os.chmod(path, mode)
+
+
+def get(path):
+    try:
+        with open(path, newline="") as stream:
+            return stream.read()
+    except FileNotFoundError:
+        return None
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Daemon)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+HOME, MEM, PROJ, OTHER, BIN = (T + name for name in ("/home", "/mem", "/proj", "/other", "/bin"))
+VALUE = uuid.uuid4().hex   # made up; only the fake daemon sees it
+settings = "".join("%s=%s\n" % pair for pair in (
+    ("DRSG_TOKEN", VALUE), ("DRSG_API", "http://127.0.0.1:%d/rpc" % server.server_port), ("DRSG_PLANE", "memory")))
+for path in (PROJ + "/.drsg", OTHER + "/.drsg", MEM):
+    put(path + "/env", settings)
+os.makedirs(PROJ + "/sub")
+PATCH, LIST, SKILL = HOME + "/.dsh/cordis.patch.yml", MEM + "/dsh.json", HOME + "/.agents/skills/codegraph"
+os.makedirs(HOME + "/.claude/skills/codegraph")
+ENV = {"PATH": BIN + ":/usr/bin:/bin", "HOME": HOME, "DRSG_MEM_DIR": MEM, "PYTHONDONTWRITEBYTECODE": "1",
+       "DRSG_EVENT_LANES": "outer-lane", "CLAUDE_PROJECT_DIR": "/outer", "EVENT_POLL_OWNER_PID": str(os.getpid())}
+AGAIN = "run setup.sh --project %s --dsh" % PROJ
+
+
+def fake(name, version):
+    put(BIN + "/" + name, "#!/bin/sh\necho %s\n" % version, 0o755)
+
+
+def config(*args, env=ENV):
+    done = subprocess.run([sys.executable, TOOLS + "/dsh_config.py"] + list(args), text=True, capture_output=True, env=env)
+    return done.returncode, (done.stdout + done.stderr).strip()
+
+
+# C: configuration. A directory with only python3 in it: the machine's own node must not be found.
+os.makedirs(BIN)
+os.symlink(sys.executable, BIN + "/python3")
+ENV["PATH"] = BIN
+NODE = "dsh needs Node 24.22.3 or later in 24, or 26.13.1 or later; `node` is "
+ERROR = "ERROR: nothing was set up for dsh: "
+check("C1 dsh is not there", config("on", PROJ), (1, ERROR + "dsh is not installed; install it with: npm install -g @deepseek-ai/dsh@0.3.0-rc.5"))
+fake("dsh", "0.3.0-rc.5")
+check("C1 node is not there", config("on", PROJ), (1, ERROR + NODE + "not there"))
+for node in ("v24.16.0", "v24.22.2", "v25.9.0", "v26.13.0", "v22.99.0"):
+    fake("node", node)
+    check("C1 Node " + node, config("on", PROJ), (1, ERROR + NODE + node[1:]))
+check("C1 nothing was written", [get(PATCH), get(LIST), os.path.lexists(SKILL)], [None, None, False])
+fake("node", "v26.13.1")
+check("C1 no memory layer", config("on", T + "/none"), (1, ERROR + T + "/none has no memory layer yet; run setup.sh --project first"))
+fake("node", "v24.22.3")
+check("C2 on", config("on", PROJ), (0, "updated " + PATCH))
+URL = "http://127.0.0.1:%d/mcp" % server.server_port
+BLOCK = """# drsg-harness-kit:begin (written by setup.sh --dsh; changes in here are overwritten)
+- insert:
+    - id: "drsg-kit"
+      name: "%s/dsh-plugin.mjs"
+    - id: "drsg-kit-memory"
+      name: "@deepseek-ai/dsh-mcp-client"
+      config: {"serverName": "drsg", "transport": "streamable-http", "url": "%s"}
+    - id: "drsg-kit-codegraph"
+      name: "@deepseek-ai/dsh-mcp-client"
+      config: {"serverName": "codegraph", "transport": "stdio", "command": "python3", "args": ["%s/codegraph-router.py"]}
+# drsg-harness-kit:end
+""" % (TOOLS, URL, TOOLS)
+check("C2 the whole file", get(PATCH), BLOCK)
+check("C2 the skills dsh reads", os.readlink(SKILL) if os.path.islink(SKILL) else None, HOME + "/.claude/skills/codegraph")
+check("C2 on again, refresh, check", [config("on", PROJ), config("refresh"), config("uses", PROJ)[0], config("uses", OTHER)[0], config("check")],
+      [(0, ""), (0, ""), 0, 1, (0, "ok   dsh configuration in place for 1 project(s)")])
+put(PATCH, BLOCK.replace("codegraph-router", "old"))
+check("C3 the audit sees an old block", config("check"), (1, "FAIL %s: kit settings missing or outdated; %s" % (PATCH, AGAIN)))
+config("refresh")
+check("C3 refresh repairs it", get(PATCH), BLOCK)
+fake("dsh", "0.4.0")
+NOTE = "note: the kit was tested with dsh 0.3.0-rc.5, this is 0.4.0"
+check("C3 another dsh version is only a note", [config("check"), config("on", PROJ)], [(0, "ok   " + NOTE), (0, NOTE)])
+fake("node", "v24.16.0")
+check("C3 the audit sees an old Node", config("check"), (1, "FAIL " + NODE + "24.16.0"))
+fake("node", "v24.22.3")
+fake("dsh", "0.3.0-rc.5")
+config("on", OTHER)
+config("off", PROJ)
+check("C4 off, another project left", [get(PATCH), config("uses", PROJ)[0], config("uses", OTHER)[0]], [BLOCK, 1, 0])
+put(MEM + "/codex.json", json.dumps({"projects": [PROJ]}))
+config("off", OTHER)
+check("C4 off, the last one; Codex keeps its skills", [get(PATCH), get(LIST), os.path.islink(SKILL), config("check")], [None, None, True, (0, "")])
+os.unlink(MEM + "/codex.json")
+MINE = "# mine\r\n- id: x\n  config: { a: 1 }\n\n- insert:\n    - id: y\n      name: z"
+put(PATCH, MINE, 0o600)
+config("on", PROJ)
+check("C5 the user's part stays, after ours", [get(PATCH) == BLOCK + MINE, oct(os.stat(PATCH).st_mode & 0o777)], [True, "0o600"])
+config("off", PROJ)
+check("C5 off gives it back byte for byte", [get(PATCH) == MINE, os.path.lexists(SKILL)], [True, False])
+OWN = "- insert:\n    - id: m\n      name: q\n      config: { serverName: 'drsg', transport: stdio }\n"
+put(PATCH, OWN)
+check("C6 the user's own server stays", [config("on", PROJ), (get(PATCH) or "").count("serverName"), config("check")],
+      [(0, "updated %s\n   kept your own MCP server drsg; the kit's was not written" % PATCH), 2,
+       (0, "ok   note: %s has your own MCP server drsg; the kit's is not used" % PATCH)])
+config("off", PROJ)
+PLAIN = "it is not a plain list with its items at the start of a line"
+for name, text in (("a flow list", "[]\n"), ("an indented list", "# x\n  - id: a\n"), ("a document mark", "---\n- id: a\n"), ("a mapping", "a: 1\n")):
+    put(PATCH, text)
+    check("C7 %s is left alone" % name, [config("on", PROJ), get(PATCH), get(LIST)], [(1, "ERROR: %s not changed: %s" % (PATCH, PLAIN)), text, None])
+put(PATCH, BLOCK.split("# drsg-harness-kit:end")[0])
+check("C7 so is half a block", config("on", PROJ), (1, "ERROR: %s not changed: a kit marker in it is missing, repeated or out of order" % PATCH))
+os.unlink(PATCH)
+config("on", PROJ)
+if os.path.isdir(HOME + "/.dsh"):
+    shutil.copytree(HOME + "/.dsh", T + "/elsewhere")
+    put(PATCH, "")
+check("C8 DSH_HOME", config("check", env=dict(ENV, DSH_HOME=T + "/elsewhere")), (0, "ok   dsh configuration in place for 1 project(s)"))
+put(LIST, json.dumps({"projects": [PROJ]}))
+
+
+# P: the plugin
+def drive(*steps, plugin=TOOLS + "/dsh-plugin.mjs", env=ENV):
+    env = dict(env, PATH=os.environ["PATH"])
+    done = subprocess.run(["node", T + "/drive.mjs", plugin, json.dumps(steps)], text=True, capture_output=True, env=env, timeout=60)
+    return json.loads(done.stdout) if done.returncode == 0 else [["error", None, None, done.stderr[-300:]]]
+
+
+def session(cwd, **more):
+    return dict({"id": "s1", "cwd": cwd}, **more)
+
+
+def logged():
+    text = get(MEM + "/logs/dsh.log") or ""
+    if text:
+        os.unlink(MEM + "/logs/dsh.log")
+    return [re.sub(r"^\S+Z ", "", line) for line in text.splitlines()]
+
+
+ONLY = ("本会话是 dsh 会话，对 Event 只读：可以看，还不能发送、回复和关闭；"
+        "除非用户明确要求，不要执行这些 Event。要处理它们，请用户在 Claude Code 或 Codex 里打开这个项目。")
+got = drive(["created", session(PROJ + "/sub"), "startup"])
+lines = (got[0] + [None] * 4)[3]
+lines = lines.splitlines() if lines else []
+check("P1 a session in a subdirectory gets the project's memory", [got[0][:3], lines[:2]],
+      [["inject", "drsg-harness-kit", "user"], ["# dr-strange memory (proj)", ONLY]])
+check("P1 Events are listed read-only", [line for line in lines if "Open for" in line or "SUMMARY-1" in line],
+      ["⏳ Open for this project (read-only in a dsh session):", "- [handoff from sender] SUMMARY-1  <evt-1>"])
+check("P1 the daemon was asked, and seen_at is not written", [bool(queries), [query for query in queries if "seen_at" in query and "SET" in query]], [True, []])
+del queries[:]
+check("P2 an unlisted project and a sub-agent get nothing",
+      [drive(["created", session(OTHER), "startup"], ["step", session(OTHER), [["user", "zebra deployment"]]],
+             ["created", session(PROJ, origin="subagent"), "startup"], ["step", session(PROJ, origin="subagent"), [["user", "zebra deployment"]]]), queries],
+      [[["created", None], ["step", []], ["created", None], ["step", []]], []])
+found = (drive(["step", session(PROJ), [["user", "zebra deployment"]]])[0][1] or [["", ""]])[0]
+check("P3 a prompt recalls", found, ["drsg-harness-kit", "# Relevant memory\n- (fact-1) zebra deployment gotcha"])
+del queries[:]
+check("P3 what the kit or a tool added does not", [drive(["step", session(PROJ), [["drsg-harness-kit", "zebra"], ["tool", "zebra"]]]), queries], [[["step", []]], []])
+check("P4 the token goes to our server only", drive(["config", "include:drsg-kit-memory", {"url": "u", "headers": {"a": "b"}}], ["config", "include:mine", {"serverName": "drsg"}],
+            ["config", "include:drsg-kit-memory", None]),
+      [["config", {"url": "u", "headers": {"a": "b", "Authorization": "Bearer " + VALUE}}], ["config", {"serverName": "drsg"}], ["config", None]])
+check("P4 and into no file", subprocess.run(["grep", "-rlF", VALUE, HOME, MEM], text=True, capture_output=True).stdout.split(), [MEM + "/env"])
+check("P5 nothing was logged so far", logged(), [])
+check("P5 the session closed meanwhile", [drive(["throw", session(PROJ), "startup"]), logged()], [[], ["SessionStart: Error"]])
+check("P5 its directory is gone", [drive(["created", session(T + "/gone"), "startup"]), logged()], [[["created", None]], ["SessionStart: ENOENT"]])
+KIT = T + "/kit"
+shutil.copytree(TOOLS, KIT)
+PLUGIN = KIT + "/dsh-plugin.mjs"
+put(KIT + "/dsh-hook.py", "print('not json')\n")
+check("P5 an answer that is no JSON", [drive(["created", session(PROJ), "startup"], plugin=PLUGIN), logged()], [[["created", None]], ["SessionStart: unreadable answer"]])
+put(KIT + "/dsh-hook.py", "raise SystemExit(3)\n")
+check("P5 a hook that fails", [drive(["step", session(PROJ), [["user", "zebra"]]], plugin=PLUGIN), logged()], [[["step", []]], ["UserPromptSubmit: exit 3"]])
+put(KIT + "/dsh-hook.py", "import time\ntime.sleep(20)\n")
+put(PLUGIN, (get(PLUGIN) or "").replace("16000", "300"))
+check("P5 a hook that hangs", [drive(["created", session(PROJ), "startup"], plugin=PLUGIN), logged()], [[["created", None]], ["SessionStart: timeout"]])
+check("P5 no env file, no token", [drive(["config", "include:drsg-kit-memory", {"url": "u"}], env=dict(ENV, DRSG_MEM_DIR=T + "/nomem")),
+                                   "token: ENOENT" in (get(T + "/nomem/logs/dsh.log") or "")], [[["config", {"url": "u"}]], True])
+server.shutdown()
+server.server_close()
+down = drive(["created", session(PROJ), "startup"])
+check("P6 the daemon is down: the session starts, and is told", [down[0][0], (down[0] + [""] * 4)[3].startswith("DrSG memory is unavailable"), down[-1]], ["inject", True, ["created", None]])
+print("PASS %d/%d" % (good, total))
+sys.exit(good != total)
+PY

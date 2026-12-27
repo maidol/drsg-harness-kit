@@ -82,6 +82,9 @@ def telemetry(proj_dir, record):
 CODEX_EVENTS = ("本会话是 Codex 会话，对 Event 只读：可以看，可以用 event_post / event_reply 发送和回复；"
                 "除非用户明确要求，不要执行这些 Event，也不能关闭它们。"
                 "要接 Event，请用户改用 codex --no-daemon 启动（恢复会话用 codex --no-daemon resume）。")
+DSH_EVENTS = ("本会话是 dsh 会话，对 Event 只读：可以看，还不能发送、回复和关闭；"
+              "除非用户明确要求，不要执行这些 Event。要处理它们，请用户在 Claude Code 或 Codex 里打开这个项目。")
+READ_ONLY = {"codex": ("Codex", CODEX_EVENTS), "dsh": ("dsh", DSH_EVENTS)}
 
 
 @contextlib.contextmanager
@@ -99,8 +102,8 @@ def open_transcript(path):
 
 
 def codex_read_only():
-    """True in a Codex session that cannot own Events (see codex_owner)."""
-    return os.environ.get("DRSG_HARNESS") == "codex" and _claude_pid() is None
+    """True in a Codex session that cannot own Events (see codex_owner), and in every dsh session."""
+    return os.environ.get("DRSG_HARNESS") in READ_ONLY and _claude_pid() is None
 
 
 def codex_owner(argv):
@@ -123,6 +126,8 @@ def _claude_pid():
     # For a background session running as `.../claude/versions/<n>` this deliberately stops
     # at its `claude bg-pty-host` (one per session, observed 2026-12-05), as the poller's
     # owner_process() does; only the poller's session_process() looks at the session itself.
+    if os.environ.get("DRSG_HARNESS") == "dsh":
+        return None   # many sessions in one process, and the processes above are not the caller
     override = os.environ.get("EVENT_POLL_OWNER_PID")   # tests only
     if override:
         try:
@@ -273,7 +278,7 @@ def _lane_owner_line(state, sid, me, lanes, proj_dir):
 def event_owner(proj_dir, sid):
     """Describe whether this session owns the project's Event work."""
     if codex_read_only():
-        return CODEX_EVENTS
+        return READ_ONLY[os.environ["DRSG_HARNESS"]][1]
     try:
         state = os.path.join(os.environ.get("DRSG_MEM_DIR") or os.path.expanduser("~/.drsg-memory"),
                              "poller", hashlib.sha1(os.path.realpath(proj_dir).encode()).hexdigest()[:12])
@@ -432,7 +437,7 @@ def commit_resume_lane_change(proj_dir, sid, pending):
 
 def _owner_context(proj_dir, sid, source):
     if codex_read_only():
-        return CODEX_EVENTS
+        return READ_ONLY[os.environ["DRSG_HARNESS"]][1]
     try:
         pid = _claude_pid()
         lanes, note = _hook_lane_source(pid)

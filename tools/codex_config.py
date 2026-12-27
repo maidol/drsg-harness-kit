@@ -330,6 +330,17 @@ def skill_links():
             for name in SKILLS if os.path.isdir(os.path.join(source, name))}
 
 
+def link_skills(enable):
+    """~/.agents/skills, which Codex and dsh both read."""
+    for link, target in skill_links().items():
+        ours = os.path.islink(link) and os.readlink(link) == target
+        if enable and not os.path.lexists(link):
+            os.makedirs(os.path.dirname(link), exist_ok=True)
+            os.symlink(target, link)
+        elif not enable and ours:
+            os.unlink(link)
+
+
 def write(path, text):
     path = os.path.realpath(path)
     if text is None:
@@ -377,13 +388,7 @@ def apply(enable, project_plans, status=None):
             os.rmdir(os.path.join(codex_home(), "drsg"))
         except OSError:
             pass  # something of the user's is in it
-    for link, target in skill_links().items():
-        ours = os.path.islink(link) and os.readlink(link) == target
-        if enable and not os.path.lexists(link):
-            os.makedirs(os.path.dirname(link), exist_ok=True)
-            os.symlink(target, link)
-        elif not enable and ours:
-            os.unlink(link)
+    link_skills(enable or bool(codex_project.projects("dsh")))
     for name in yours if enable else ():
         print("   kept your own %s in config.toml; the kit's was not written" % name)
     for project, planned in project_plans:

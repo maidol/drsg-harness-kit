@@ -13,6 +13,7 @@ import sys
 
 import codex_launch
 import codex_project
+import hook_run
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOKS = os.path.join(HERE, "templates", "hooks")
@@ -50,27 +51,6 @@ def judged(output, decision, field):
         return False
 
 
-def joined(outputs):
-    """Codex reads one JSON object: a verdict alone, otherwise all texts in one."""
-    if len(outputs) < 2:
-        return outputs
-    found = [json.loads(output) for output in outputs]
-    for output in found:
-        if "decision" in output:
-            return [json.dumps(output, ensure_ascii=False)]
-    result = {}
-    messages = [output["systemMessage"] for output in found if output.get("systemMessage")]
-    contexts = [output["hookSpecificOutput"] for output in found
-                if output.get("hookSpecificOutput", {}).get("additionalContext")]
-    if messages:
-        result["systemMessage"] = "\n".join(messages)
-    if contexts:
-        result["hookSpecificOutput"] = {
-            "hookEventName": contexts[0]["hookEventName"],
-            "additionalContext": "\n\n".join(context["additionalContext"] for context in contexts)}
-    return [json.dumps(result, ensure_ascii=False)]
-
-
 def main():
     event = sys.argv[1] if len(sys.argv) > 1 else ""
     raw = sys.stdin.buffer.read()
@@ -87,24 +67,17 @@ def main():
         print(json.dumps({"decision": "block", "reason": codex_launch.ready(root, payload.get("session_id"))},
                          ensure_ascii=False))
         return
-    running = [subprocess.Popen([sys.executable, script], stdin=subprocess.PIPE,
-                                stdout=subprocess.PIPE, env=env)
-               for script, needs_project, tools in SCRIPTS.get(event, [])
+    scripts = [script for script, needs_project, tools in SCRIPTS.get(event, [])
                if (root or not needs_project) and (tools is None or tool in tools)
                # A sub-agent carries its parent's session id: Events are not for it, nor is the end its parent's.
                and not (payload.get("agent_id") and (script, needs_project, tools) in (POLLER, RELAY, ENDING))]
-    outputs = []
-    for child in running:
-        try:
-            outputs.append(child.communicate(raw, timeout=TIMEOUT.get(event, 8))[0].decode("utf-8", "replace"))
-        except subprocess.TimeoutExpired:
-            child.kill()
+    outputs = hook_run.run(scripts, raw, env, TIMEOUT.get(event, 8))
     if event == "PreToolUse":
         # One guard may rewrite the command; a denial by any other comes first.
         outputs = ([output for output in outputs if judged(output, "deny", "permissionDecisionReason")]
                    or [output for output in outputs if judged(output, "allow", "updatedInput")])
     else:
-        outputs = joined([output for output in outputs if output.strip()])
+        outputs = hook_run.joined([output for output in outputs if output.strip()])
     if outputs:
         sys.stdout.write(outputs[0])
 
