@@ -553,7 +553,7 @@ In the project only `AGENTS.md` is written; the rest is under your home director
 
 ## dsh (opt-in, per project)
 
-[dsh](https://github.com/deepseek-ai/deepseek-harness) (deepseek-harness) is DeepSeek's own agent, a developer preview. The kit supports its web page, `dsh web`, and `dsh headless`. So far a session gets the memory and the code graph. **The kit's guards, rule files and Event handling are not there yet**: in dsh nothing stops a read of a credential file or asks before a commit.
+[dsh](https://github.com/deepseek-ai/deepseek-harness) (deepseek-harness) is DeepSeek's own agent, a developer preview. The kit supports its web page, `dsh web`, and `dsh headless`. So far a session gets the memory, the code graph and the kit's guards. **The kit's rule files and Event handling are not there yet.**
 
 It needs Node 24.22.3 or later in 24, or 26.13.1 or later, and dsh itself. The kit was tested with 0.3.0-rc.5; another version is reported by the audit, not refused:
 
@@ -566,9 +566,21 @@ cd /path/to/project && dsh web
 Turn it off with `./setup.sh --project /path/to/project --no-dsh`; the last project removes everything. `~/.drsg-memory/tools/install.sh --audit` shows whether it is current.
 
 - At the start of a session it gets the memory briefing and the list of open Events, and a prompt recalls related memories, as in Claude Code. The Events are for reading only: handle them in Claude Code or Codex.
-- The tools `drsg` (memory) and `codegraph` are there in every directory; what the kit adds to a session is limited to the projects you turned on.
+- Before a tool runs, the same guards as in Claude Code refuse reads of credential files, secrets in a command, and writes to a reviewer's repository outside its archive.
+- Before `git commit`, `git push`, `gh pr create` and a `graph_cypher` query, what happens depends on the session's permission mode:
+
+  | Session | What happens |
+  |---|---|
+  | `dsh web`, default mode | dsh asks you |
+  | Auto review | its reviewer decides; the kit does not ask again |
+  | Full access | it runs |
+  | A sub-agent of a default session | refused; the main session is told to run it |
+  | `dsh headless`, default mode | refused, because nobody can be asked |
+
+- The guards know the tools dsh gives a session by default. Terminals, `run_code` and other tools you add yourself are not checked.
+- The tools `drsg` (memory) and `codegraph` are there in every directory; what the kit adds to a session, and its guards, are limited to the projects you turned on.
 - The kit writes one marked block at the top of `~/.dsh/cordis.patch.yml`, links its skills into `~/.agents/skills/`, and lists the projects in `~/.drsg-memory/dsh.json`. Your own entries in that file stay as they are and win over the kit's. The memory token is not copied into any dsh file.
-- When something of the kit fails, dsh goes on without it and `~/.drsg-memory/logs/dsh.log` gets one line.
+- When something of the kit fails, dsh goes on without it and `~/.drsg-memory/logs/dsh.log` gets one line. If it was a guard, a command with `git` or `gh` in it is treated like a commit.
 - With DeepSeek's own API, dsh by default also uploads complete session logs, which include the memories and Events shown in them. Switch it off under Settings → General → Data management.
 
 ## Recover the to-do poller after reconnect

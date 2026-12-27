@@ -91,9 +91,10 @@ replaces has changed, `tests/codex-config.sh` or `tests/codex-agents.sh` fails; 
 
 `dsh_config.py` does for dsh (deepseek-harness) what `codex_config.py` does for Codex, in one marked
 block of `~/.dsh/cordis.patch.yml`. dsh has no hook commands, only plugins in its own process:
-`dsh-plugin.mjs` passes each event to `dsh-hook.py`, which runs the same hook scripts and prints the
-text to add. `hook_run.py` is the part `codex-hook.py` and `dsh-hook.py` share. The plugin decides
-nothing itself, and logs its failures to `~/.drsg-memory/logs/dsh.log`:
+`dsh-plugin.mjs` passes each event to `dsh-hook.py`, which runs the same hook scripts and guards and
+prints the text to add, a refusal or a question. `hook_run.py` is the part `codex-hook.py` and
+`dsh-hook.py` share. The plugin only decides whether a question is asked, refused or dropped in the
+session's permission mode, and logs its failures to `~/.drsg-memory/logs/dsh.log`:
 
 ```bash
 python3 ~/.drsg-memory/tools/dsh_config.py check

@@ -78,7 +78,9 @@ def plain(command):
     return not re.search(r"(?<!&)&(?!&)|(?:^|[;&|])\s*\w+=", bare)
 
 
-def denied(command, depth=0):
+def denied(command, depth=0, every=False):
+    """Whether Codex's rules would miss a commit, push or PR command in this script;
+    with `every`, whether there is one at all (dsh-hook.py)."""
     try:
         segments = split(command)
     except ValueError:
@@ -94,7 +96,7 @@ def denied(command, depth=0):
         if start is None:
             continue
         exact = words[:2] in (["git", "commit"], ["git", "push"]) or words[:3] == ["gh", "pr", "create"]
-        if not exact or not plain(command):
+        if every or not exact or not plain(command):
             return True
     return False
 

@@ -115,7 +115,7 @@ printf '#!/bin/sh\necho 0.3.0-rc.5\n' >"$T/bin/dsh"; printf '#!/bin/sh\necho v24
 check "D2 a plain setup writes nothing for dsh" "$(setup --project "$P"; ls "$HOME/.dsh" 2>/dev/null; dsh_layer)" 0
 check "D2 --dsh with --codex" "$(setup --project "$P" --dsh --codex; agents)" "$(printf '0\nagents set up for %s: Claude Code, Codex, dsh' "$P")"
 check "D2 the installed copy is used" "$(grep -c "\"$TOOLS/dsh-plugin.mjs\"" "$DSH")" 1
-check "D2 what is left to do" "$(grep -c '^   next: start dsh web in that project; the kit has no guards there yet$' "$T/out")" 1
+check "D2 what is left to do" "$(grep -c '^   next: start dsh web in that project; rule files and Event handling are not there yet$' "$T/out")" 1
 check "D2 the audit line" "$(dsh_layer)" "$(printf 'True\ndsh configuration in place for 1 project(s)')"
 sed -i 's/codegraph-router/old/' "$DSH"
 check "D3 the audit sees an old block" "$(dsh_layer)" "$(printf 'False\n%s: kit settings missing or outdated; run setup.sh --project %s --dsh' "$DSH" "$P")"

@@ -11,8 +11,8 @@ cat >"$T/drive.mjs" <<'JS'
 // drive.mjs <plugin> <steps as JSON>: a stand-in for dsh; prints what the plugin did.
 const [plugin, steps] = process.argv.slice(2)
 const { apply } = await import(plugin)
-const on = {}, out = []
-apply({ on: (event, listener) => { on[event] = listener } })
+const on = {}, out = [], services = {}
+apply({ on: (event, listener) => { on[event] = listener }, get: name => services[name] })
 for (const [what, header, value] of JSON.parse(steps)) {
   const agent = { session: { header }, inject: m => out.push(['inject', m.source.kind, m.role, m.content[0].text]) }
   if (what === 'created') out.push(['created', await on['agent/created']({ agent, source: value }) ?? null])
@@ -21,6 +21,12 @@ for (const [what, header, value] of JSON.parse(steps)) {
     const messages = value.map(([kind, text]) => ({ role: 'user', source: { kind }, content: [{ type: 'text', text }] }))
     const got = await on['agent/pre-step']({ agent, messages }, async () => ({ kind: 'enter', messages }))
     out.push(['step', got.messages.slice(value.length).map(m => [m.source.kind, m.content[0].text])])
+  }
+  if (what === 'tool') {
+    const { name, args, mode, headless, rest = { kind: 'allow' } } = value
+    services.permissionPresets = mode && { current: () => mode }
+    services.headlessStartup = headless
+    out.push(await on['tools/pre-execute']({ agent, name, arguments: args }, async () => rest))
   }
   if (what === 'config') out.push(['config', on['internal/config']({ entry: { id: header } }, () => value)])
 }
@@ -226,6 +232,77 @@ check("P4 and into no file", subprocess.run(["grep", "-rlF", VALUE, HOME, MEM], 
 check("P5 nothing was logged so far", logged(), [])
 check("P5 the session closed meanwhile", [drive(["throw", session(PROJ), "startup"]), logged()], [[], ["SessionStart: Error"]])
 check("P5 its directory is gone", [drive(["created", session(T + "/gone"), "startup"]), logged()], [[["created", None]], ["SessionStart: ENOENT"]])
+
+
+# G: the guards, and the question before a commit
+ALLOW = {"kind": "allow"}
+REVIEWER = T + "/reviewer"
+ARCHIVE = REVIEWER + "/reviews/proj/docs/superpowers"
+os.makedirs(ARCHIVE)
+put(MEM + "/commit-auth.json", json.dumps({"reviewer": REVIEWER}))
+
+
+def tool(name, where=PROJ, header={}, mode="ask", **more):
+    args = more.pop("args")
+    return ["tool", session(where, **header), dict(more, name=name, args=args, mode=mode)]
+
+
+def bash(command, **more):
+    return tool("bash", args={"command": command, "description": "d"}, **more)
+
+
+def ask(en, zh):
+    return {"kind": "ask", "reason": en, "displayReason": {"en": en, "zh": zh}}
+
+
+def short(got):
+    """A refusal by its first line, up to the name of the category."""
+    if not isinstance(got, dict) or got["kind"] != "deny":
+        return got
+    kind = re.search(r"\(category: ([\w-]+)", got["reason"])
+    return kind[1] if kind else "reviewer" if "reviewer repository" in got["reason"] else got["reason"].splitlines()[0]
+
+
+check("G1 ordinary calls run", drive(
+    bash("ls; git status; git log --grep commit; echo git commit; gh pr view 1"), tool("read", args={"file_path": "a.txt"}), tool("grep", args={"pattern": "x"}),
+    tool("write", args={"file_path": PROJ + "/a.txt", "content": "x"}), tool("skill", args={"name": "x"})), [ALLOW] * 5)
+SECRET = HOME + "/.claude.json"
+check("G2 credential files", [short(got) for got in drive(
+    bash("cat " + SECRET), tool("read", args={"file_path": SECRET}), tool("read_image", args={"file_path": SECRET}),
+    tool("grep", args={"pattern": "x", "path": SECRET}), tool("grep", args={"pattern": "x", "include": ".env"}),
+    tool("read", args={"file_path": SECRET}, header={"origin": "subagent"}), tool("read", args={"file_path": SECRET}, mode="danger-full-access"))],
+      ["claude-config"] * 4 + ["env"] + ["claude-config"] * 2)
+check("G2 event.py by hand", ["event.py" in str(short(got)) for got in drive(bash("python3 ~/.drsg-memory/tools/event.py list"))], [True])
+BAD, FINE = REVIEWER + "/reviews/x/a.md", ARCHIVE + "/a.md"
+PATCHED = "*** Begin Patch\n*** Add File: %s\n+hi\n*** End Patch"
+check("G3 the reviewer's repository", [short(got) for got in drive(
+    tool("write", args={"file_path": BAD, "content": "x"}), tool("edit", args={"file_path": "../reviewer/reviews/x/a.md"}),
+    tool("apply_patch", args={"input": PATCHED % BAD}), bash("touch " + BAD),
+    tool("write", args={"file_path": FINE, "content": "x"}), tool("apply_patch", args={"input": PATCHED % FINE}))], ["reviewer"] * 4 + [ALLOW] * 2)
+check("G3 from a command directory", [short(got) for got in drive(
+    tool("bash", args={"command": "touch a.md", "workdir": REVIEWER}), tool("bash", args={"command": "touch " + BAD, "workdir": "sub"}))], ["reviewer"] * 2)
+COMMIT = ask("The command will commit. Did you ask for this?", "这条命令会提交，是你要求的吗？")
+PUSH = ask("The command will push. Did you ask for this?", "这条命令会推送，是你要求的吗？")
+check("G4 a commit in any spelling", drive(*[bash(command) for command in (
+    "git commit -m x", "git -C /a -c b=c commit -m x", "X=1 /usr/bin/git commit", "bash -c 'git commit -m x'", "git commit -F - <<EOF\nm\nEOF", "git commit -m 'x")]), [COMMIT] * 6)
+check("G4 push, pull request, both, graph_cypher", drive(bash("git push"), bash("gh pr create --fill"), bash("git commit -m x && git push"),
+                                                        tool("mcp__codegraph__graph_cypher", args={"repo": "r", "query": "q"})),
+      [PUSH, ask("The command will open a pull request. Did you ask for this?", "这条命令会开 PR，是你要求的吗？"),
+       ask("The command will commit, push. Did you ask for this?", "这条命令会提交、推送，是你要求的吗？"),
+       ask("This query can change the code graph. Run it?", "这条查询可以改动代码图，要运行吗？")])
+SUB = {"origin": "subagent"}
+NOBODY = "This call needs the user's consent, and %s. Leave things as they are and %s."
+FROM_SUB = {"kind": "deny", "reason": NOBODY % ("dsh cannot ask from a sub-agent", "report it to the main session, which can make this call")}
+FROM_HEADLESS = {"kind": "deny", "reason": NOBODY % ("nobody can be asked in dsh headless", "say so; the user can continue this session in dsh web")}
+check("G5 the permission mode decides", drive(*[bash("git commit -m x", **more) for more in (
+    dict(mode="danger-full-access"), dict(mode="auto"), dict(mode="custom"), dict(mode=None), dict(header=SUB), dict(header=SUB, mode="danger-full-access"),
+    dict(header=SUB, mode="auto"), dict(headless=True), dict(headless=True, mode="danger-full-access"))]),
+      [ALLOW, ALLOW, COMMIT, COMMIT, FROM_SUB, ALLOW, ALLOW, FROM_HEADLESS, ALLOW])
+OTHERS = [{"kind": "deny", "reason": "no"}, {"kind": "ask", "reason": "theirs"}]
+check("G5 another plugin's answer stays", drive(*[bash("git commit -m x", rest=rest) for rest in OTHERS]), OTHERS)
+check("G5 a refusal comes before the question", short(drive(bash("cat %s && git commit -m x" % SECRET))[0]), "claude-config")
+check("G6 an unlisted project, no directory", drive(bash("git commit -m x", where=OTHER), tool("read", args={"file_path": SECRET}, where=OTHER), bash("git commit -m x", where=None)), [ALLOW] * 3)
+check("G6 nothing was logged", logged(), [])
 KIT = T + "/kit"
 shutil.copytree(TOOLS, KIT)
 PLUGIN = KIT + "/dsh-plugin.mjs"
@@ -233,6 +310,10 @@ put(KIT + "/dsh-hook.py", "print('not json')\n")
 check("P5 an answer that is no JSON", [drive(["created", session(PROJ), "startup"], plugin=PLUGIN), logged()], [[["created", None]], ["SessionStart: unreadable answer"]])
 put(KIT + "/dsh-hook.py", "raise SystemExit(3)\n")
 check("P5 a hook that fails", [drive(["step", session(PROJ), [["user", "zebra"]]], plugin=PLUGIN), logged()], [[["step", []]], ["UserPromptSubmit: exit 3"]])
+UNCHECKED = ask("The kit could not check this command (see ~/.drsg-memory/logs/dsh.log). Run it?", "kit 没能检查这条命令（见 ~/.drsg-memory/logs/dsh.log），要运行吗？")
+check("G7 the guards do not run: only git and gh are asked about", [drive(
+    bash("git status"), bash("gh repo view"), bash("ls"), tool("read", args={"file_path": "a"}), bash("git push", mode="danger-full-access"), plugin=PLUGIN), logged()],
+      [[UNCHECKED, UNCHECKED, ALLOW, ALLOW, ALLOW], ["PreToolUse: exit 3"] * 5])
 put(KIT + "/dsh-hook.py", "import time\ntime.sleep(20)\n")
 put(PLUGIN, (get(PLUGIN) or "").replace("16000", "300"))
 check("P5 a hook that hangs", [drive(["created", session(PROJ), "startup"], plugin=PLUGIN), logged()], [[["created", None]], ["SessionStart: timeout"]])
