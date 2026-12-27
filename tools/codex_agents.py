@@ -87,7 +87,7 @@ def save(path, text):
 def plan(project, tools, enable):
     """(old text, new text, why it must stay as it is or None). Writes nothing."""
     path, other = os.path.join(project, "AGENTS.md"), os.path.join(project, "CLAUDE.md")
-    old, again = load(path), "; then run setup.sh --codex " + project
+    old, again = load(path), "; then run setup.sh --project %s --codex" % project
     if os.path.islink(path) and not os.path.realpath(path).startswith(os.path.realpath(project) + os.sep):
         return old, old, "it links to a file outside the project" if enable else None
     if os.path.exists(path) and os.path.exists(other) and os.path.samefile(path, other):
@@ -147,4 +147,4 @@ def check(project, tools):
     path = os.path.join(project, "AGENTS.md")
     if blocked:
         return "%s has no current kit rules: %s" % (path, blocked)
-    return "%s: kit rules missing or outdated; run setup.sh --codex %s" % (path, project) if old != new else None
+    return "%s: kit rules missing or outdated; run setup.sh --project %s --codex" % (path, project) if old != new else None

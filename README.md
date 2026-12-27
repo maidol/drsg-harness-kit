@@ -471,12 +471,15 @@ stdout as a terminal.
 
 ## Codex (opt-in, per project)
 
-Codex sessions get the same memory, Event list, code graph and guards. The project needs the memory layer first (`--project`); both can go in one command:
+Codex sessions get the same memory, Event list, code graph and guards. `setup.sh` always sets a project up for Claude Code; other agents only when you name them:
 
 ```bash
-./setup.sh --codex /path/to/project      # turn on; safe to repeat
-./setup.sh --no-codex /path/to/project   # turn off; the last project also removes the user-level parts
+./setup.sh --project /path/to/project              # Claude Code only
+./setup.sh --project /path/to/project --codex      # Codex too; safe to repeat
+./setup.sh --project /path/to/project --no-codex   # turn Codex off; the last project also removes the user-level parts
 ```
+
+An agent stays on until you turn it off: later runs of `--project` or `--all-projects` update it without the option. The run ends with a line that lists the project's agents.
 
 Then start `codex` in the project once and choose to trust the 3 hooks it lists. Later kit upgrades do not ask again, because the hook command stays the same and only the scripts behind it change. **Without that step `codex exec` runs with no guards and says nothing.** `install.sh --audit` reports untrusted hooks and missing settings:
 

@@ -16,7 +16,7 @@
 
 ## Codex 入口
 
-由 `setup.sh --codex DIR` 安装，用法见根目录 README 的「Codex」一节。
+由 `setup.sh --project DIR --codex` 安装，用法见根目录 README 的「Codex」一节。
 
 `codex-hook.py` 是 Codex 唯一运行的钩子命令；`codex-mcp.py` 启动 Event 服务，并为记忆服务提供请求头；
 `codex_project.py` 读取使用 Codex 的项目名单。两个入口都会设置 `DRSG_HARNESS=codex`，带着它的会话对 Event 只读。
@@ -27,6 +27,9 @@
 
 `codex_rules.py` 把 `claude/*.md` 里的公共规则改写成 Codex 的写法，`setup.sh` 会把这些源文件复制到工具目录旁边。
 只改 `claude/*.md`：替换表里的某句原文变了，`tests/codex-config.sh` 或 `tests/codex-agents.sh` 会变红，这时把表一起改掉。
+
+要再支持一种 agent：在 `setup.sh` 的 `AGENT_TABLE` 里加一行，再写一个像 `codex_config.py` 那样的脚本，
+支持带目录的 `on`、`off`、`uses` 和不带目录的 `refresh`。
 
 `codex_agents.py` 写项目的 `AGENTS.md`：和 `CLAUDE.md` 同样的几段，都来自 `tools/templates/` 里的模板。
 `codegraph.sh rules` 和 `install.sh` 的退出开关也会更新它。

@@ -264,12 +264,15 @@ CLAUDE_PICK_MODELS="opus fable" claude   # 手动指定选单
 
 ## Codex（可选，按项目开启）
 
-Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。项目要先装好记忆层（`--project`），两者可以写在同一条命令里：
+Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。`setup.sh` 总会为项目装好 Claude Code，其他 agent 要指定才启用：
 
 ```bash
-./setup.sh --codex /path/to/project      # 开启，可重复运行
-./setup.sh --no-codex /path/to/project   # 关闭；关掉最后一个项目时，用户级的内容一并清掉
+./setup.sh --project /path/to/project              # 只有 Claude Code
+./setup.sh --project /path/to/project --codex      # 再启用 Codex，可重复运行
+./setup.sh --project /path/to/project --no-codex   # 关闭 Codex；关掉最后一个项目时，用户级的内容一并清掉
 ```
+
+启用过的 agent 会一直保留，直到你关掉它：以后运行 `--project` 或 `--all-projects` 不带这个选项也会更新它。运行结束时有一行列出这个项目启用了哪些 agent。
 
 然后在项目里启动一次 `codex`，信任它列出的 3 条钩子。以后升级 kit 不会再问，因为钩子命令不变，变的只是它背后的脚本。**跳过这一步，`codex exec` 会在没有守卫的情况下运行，而且不提示。** `install.sh --audit` 会报出没信任的钩子和缺失的配置：
 

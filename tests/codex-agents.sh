@@ -14,7 +14,7 @@ total = good = 0
 HOME, MEM, P, REVIEWER = T + "/home", T + "/home/.drsg-memory", T + "/repo/demo", T + "/reviewer"
 MD, CLAUDE = P + "/AGENTS.md", P + "/CLAUDE.md"
 ENV = {"PATH": os.environ["PATH"], "HOME": HOME, "PYTHONDONTWRITEBYTECODE": "1", "GIT_CONFIG_NOSYSTEM": "1"}
-OUTDATED = "FAIL %s: kit rules missing or outdated; run setup.sh --codex %s" % (MD, P)
+OUTDATED = "FAIL %s: kit rules missing or outdated; run setup.sh --project %s --codex" % (MD, P)
 
 
 def check(name, got, want):
@@ -157,9 +157,9 @@ check("J4 no repository at all", [out[0], said(out)], [0, ["created %s; git does
 
 # K: left alone, and why
 IMPORT = ("CLAUDE.md imports it with @AGENTS.md, so Claude Code would read both sets of rules; "
-          "remove that line; then run setup.sh --codex " + P)
-SAME = "it is the same file as CLAUDE.md; make it a file of its own; then run setup.sh --codex " + P
-BROKEN = "a kit marker in it is missing, repeated or out of order; repair it; then run setup.sh --codex " + P
+          "remove that line; then run setup.sh --project %s --codex" % P)
+SAME = "it is the same file as CLAUDE.md; make it a file of its own; then run setup.sh --project %s --codex" % P
+BROKEN = "a kit marker in it is missing, repeated or out of order; repair it; then run setup.sh --project %s --codex" % P
 
 
 def refused(name, reason):

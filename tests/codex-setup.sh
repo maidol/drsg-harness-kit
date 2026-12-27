@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# setup.sh --codex / --no-codex and the audit's Codex layer, in a private HOME.
+# setup.sh --project DIR with --codex / --no-codex, the agent table, and the
+# audit's Codex layer, in a private HOME. install.sh is a stub here (it needs a
+# daemon); tests/setup-reuse-token.sh runs the real one with --codex.
 # The last line is "PASS n/n".
 set -u
 unset CLAUDE_CONFIG_DIR CLAUDE_SKILLS_DIR CLAUDE_PROJECT_DIR CODEX_HOME DRSG_MEM_DIR DRSG_MEM_ADDR
@@ -7,20 +9,45 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$T"' EXIT
 export HOME="$T/home" PYTHONDONTWRITEBYTECODE=1
+KIT="$T/kit"; mkdir -p "$KIT"
+cp -R "$REPO/setup.sh" "$REPO/tools" "$REPO/claude" "$REPO/skills" "$KIT/"
+printf '#!/bin/sh\necho "memory layer: $1"\nmkdir -p "$1/.drsg" && touch "$1/.drsg/env"\n' >"$KIT/tools/install.sh"
 P="$T/proj"; CX="$HOME/.codex"; TOOLS="$HOME/.drsg-memory/tools"
 mkdir -p "$HOME" "$P/.drsg"; touch "$P/.drsg/env"
 RAN=0; OK=0
 check() { RAN=$((RAN+1)); if [ "$2" = "$3" ]; then OK=$((OK+1)); echo "ok   $1"; else echo "FAIL $1: got '$2' want '$3'"; fi; }
-setup() { PATH="/usr/bin:/bin" bash "$REPO/setup.sh" "$@" >"$T/out" 2>&1; echo $?; }
+setup() { PATH="/usr/bin:/bin" bash "$KIT/setup.sh" --bin /bin/true "$@" >"$T/out" 2>&1; echo $?; }
+agents() { grep '^agents set up for ' "$T/out"; }
 codex_layer() {   # [tools directory to run the audit from]
   python3 "${1:-$TOOLS}/audit_deployment.py" --project "$P" --repo "$REPO" --json |
     python3 -c 'import json,sys; [print(l["ok"], *l["details"], sep="\n") for l in json.load(sys.stdin)["layers"] if l["name"] == "L2b: Codex"]'
 }
 
+refused() {   # name, expected line, arguments...
+  local name="$1" want="$2"; shift 2
+  check "$name" "$(setup "$@"; cat "$T/out"; ls -A "$HOME")" "$(printf '1\n%s' "$want")"
+}
+refused "R1 the old spelling" "ERROR: --codex takes no directory; run ./setup.sh --project $P --codex" --codex "$P"
+refused "R1 also for off" "ERROR: --no-codex takes no directory; run ./setup.sh --project $P --no-codex" --no-codex "$P"
+refused "R2 without a project" "ERROR: --codex needs a project; run ./setup.sh --project DIR --codex" --codex
+refused "R3 on and off" "ERROR: --codex and --no-codex cannot be combined" --project "$P" --codex --no-codex
+refused "R3 off and on" "ERROR: --codex and --no-codex cannot be combined" --project "$P" --no-codex --codex
+refused "R4 with --all-projects" "ERROR: --all-projects cannot be combined with --codex" --all-projects --codex
+refused "R5 an agent not supported yet" "ERROR: --dsh: deepseek-harness is not supported yet; nothing was installed" --project "$P" --codex --dsh
+refused "R6 an unknown one" "unknown argument '--nope'" --project "$P" --nope
+check "R7 the options are in --help and both READMEs" \
+  "$(for text in "$(bash "$KIT/setup.sh" --help)" "$(cat "$REPO/README.md")" "$(cat "$REPO/README.zh-CN.md")"; do
+       grep -c -- '--codex' <<<"$text" | sed 's/^[1-9].*/yes/'; grep -c -- '--no-codex' <<<"$text" | sed 's/^[1-9].*/yes/'; done | sort -u)" yes
+
 check "S1 a plain setup" "$(setup)" 0
+check "S1 names no agents without a project" "$(agents)" ""
+check "S1 with a project: Claude Code only" "$(setup --project "$P"; agents)" "$(printf '0\nagents set up for %s: Claude Code' "$P")"
+check "S1 writes nothing for others there" "$(find "$P" -type f)" "$P/.drsg/env"
 check "S1 leaves Codex alone" "$(ls -d "$CX" "$HOME/.agents" "$HOME/.drsg-memory/codex.json" 2>/dev/null)" ""
 check "S1 no audit layer without a Codex project" "$(codex_layer)" ""
-check "S2 --codex" "$(setup --codex "$P")" 0
+check "S2 --codex" "$(setup --codex --project "$P"; agents)" "$(printf '0\nagents set up for %s: Claude Code, Codex' "$P")"
+check "S2 after the memory layer" "$(grep -E '^(memory layer|== optional)' "$T/out")" \
+  "$(printf 'memory layer: %s\n== optional: Codex on -> %s' "$P" "$P")"
 check "S2 says what is left to do" \
   "$(grep -c '^   next: start codex in that project and trust the hooks it lists; until then no guard runs$' "$T/out")" 1
 check "S2 hooks run the deployed copy" "$(grep -c "python3 $TOOLS/codex-hook.py" "$CX/hooks.json")" 3
@@ -39,17 +66,28 @@ for from in "$TOOLS" "$REPO/tools"; do
 done
 rm "$CX/rules/drsg.rules"
 check "S3 the audit names the missing file" "$(codex_layer)" \
-  "$(printf 'False\n%s/rules/drsg.rules: kit settings missing or outdated; run setup.sh --codex %s' "$CX" "$P")"
+  "$(printf 'False\n%s/rules/drsg.rules: kit settings missing or outdated; run setup.sh --project %s --codex' "$CX" "$P")"
 check "S3 a plain setup repairs it" "$(setup; ls "$CX/rules")" "$(printf '0\ndrsg.rules')"
 rm "$HOME/.claude/AGENT-EFFICIENCY.md"
 printf 'old\n' >"$HOME/.drsg-memory/claude/AGENT-EFFICIENCY.md"
 check "S3 --no-skills refreshes the Codex rules too" \
   "$(setup --no-skills; ls "$HOME/.claude/AGENT-EFFICIENCY.md" 2>/dev/null; diff -r "$REPO/claude" "$HOME/.drsg-memory/claude"; grep -c '^# Agent 执行效率' "$CX/AGENTS.md")" "$(printf '0\n1')"
-check "S4 not with --all-projects" "$(setup --all-projects --codex "$P"; cat "$T/out")" \
-  "$(printf '1\nERROR: --all-projects cannot be combined with --codex or --no-codex')"
-check "S4 a project without the memory layer" "$(setup --codex "$T"; grep ERROR "$T/out")" \
-  "$(printf '1\nERROR: %s has no memory layer yet; run setup.sh --project first' "$T")"
-check "S5 --no-codex" "$(setup --no-codex "$P")" 0
+echo old >"$CX/rules/drsg.rules"
+check "S4 --project alone keeps and updates it" "$(setup --project "$P"; agents; grep -c old "$CX/rules/drsg.rules")" \
+  "$(printf '0\nagents set up for %s: Claude Code, Codex\n0' "$P")"
+# A second agent, added the way the table says: one line and one script.
+sed -i "s/^dsh|deepseek-harness||'$/zed|Zed|zed_config.py|look at it\n&/" "$KIT/setup.sh"
+printf '%s\n' 'import os, sys' 'log = os.path.expanduser("~/zed")' 'on = os.path.exists(log + ".on")' \
+  'if sys.argv[1] == "uses": sys.exit(not on)' 'open(log, "a").write(" ".join(sys.argv[1:]) + "\n")' \
+  'if sys.argv[1] == "on": open(log + ".on", "w").close()' 'if sys.argv[1] == "off": os.unlink(log + ".on")' >"$KIT/tools/zed_config.py"
+check "S6 two agents in one command" "$(setup --project "$P" --zed --codex; agents; cat "$HOME/zed"; grep -c '^   next: look at it$' "$T/out")" \
+  "$(printf '0\nagents set up for %s: Claude Code, Codex, Zed\non %s\n1' "$P" "$P")"
+rm "$HOME/zed"
+check "S6 turning one off leaves the other" "$(setup --project "$P" --no-codex; agents; cat "$HOME/zed")" \
+  "$(printf '0\nagents set up for %s: Claude Code, Zed\nrefresh' "$P")"
+check "S6 and one on, one off" "$(setup --project "$P" --codex --no-zed; agents)" "$(printf '0\nagents set up for %s: Claude Code, Codex' "$P")"
+rm "$HOME/zed"
+check "S5 --no-codex" "$(setup --project "$P" --no-codex; agents)" "$(printf '0\nagents set up for %s: Claude Code' "$P")"
 check "S5 the project is as before" "$(find "$P" -type f)" "$P/.drsg/env"
 check "S5 leaves only Codex's own trust records" \
   "$(find "$CX" "$HOME/.agents" "$HOME/.drsg-memory/codex.json" ! -type d 2>/dev/null; grep -vE '^(\[hooks\.state\.|trusted_hash|$)' "$CX/config.toml")" \

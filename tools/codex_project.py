@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Projects that use the kit from Codex: `setup.sh --codex DIR` lists them.
+"""Projects that use the kit from Codex: `setup.sh --project DIR --codex` lists them.
 
 Codex runs user-level hooks and MCP servers in every directory, and starts them
 in the session's directory, not the project root. Everything here asks this

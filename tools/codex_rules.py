@@ -74,7 +74,7 @@ ARCHIVE = [
 ]
 GRAPH = [
     ("<!-- rules=@RULES_VERSION@ — regenerate with `@CTL@ rules --dir @REPO@` -->",
-     "<!-- regenerate with `setup.sh --codex @REPO@` -->"),
+     "<!-- regenerate with `setup.sh --project @REPO@ --codex` -->"),
     ("""This repository is folded into the **`@PLANE@`** plane, re-folded on every
 commit, and served by the `drsg-watch` MCP tools on `http://@ADDR@/mcp`. It
 models: @LABELS@. For its current size and the commit it is synced up to, ask

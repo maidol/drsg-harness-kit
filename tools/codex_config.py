@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Write, remove and check the kit's part of the user's Codex configuration.
 
-  codex_config.py on DIR     use the kit from Codex in DIR (setup.sh --codex)
+  codex_config.py on DIR     use the kit from Codex in DIR (setup.sh --project DIR --codex)
   codex_config.py off DIR    stop; the last project also removes everything here
+  codex_config.py uses DIR   exit 0 when DIR uses it, 1 when not
   codex_config.py refresh    rewrite for the listed projects; nothing when none is
   codex_config.py check      print what is missing; exit 1 when something is
 
@@ -338,7 +339,7 @@ def check():
     projects = codex_project.projects()
     if not projects:
         return []
-    out, again = [], "run setup.sh --codex " + shlex.quote(projects[0])
+    out, again = [], "run setup.sh --project %s --codex" % shlex.quote(projects[0])
     try:
         changes, yours = edits(True)
         waiting = untrusted()
@@ -378,6 +379,8 @@ def main(argv):
         if projects:
             apply(True, plans(projects))
         return 0
+    if len(argv) == 2 and argv[0] == "uses":
+        return 0 if os.path.realpath(argv[1]) in projects else 1
     if len(argv) != 2 or argv[0] not in ("on", "off"):
         print(__doc__, file=sys.stderr)
         return 2

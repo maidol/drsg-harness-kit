@@ -123,6 +123,7 @@ link = HOME + "/.agents/skills/codegraph"
 check("A6 skill link", os.path.islink(link) and os.readlink(link), HOME + "/.claude/skills/codegraph")
 once = tree()
 run("on", A)
+check("A7 which projects use it", [run("uses", path) for path in (A, A + "/", B)], [(0, ""), (0, ""), (1, "")])
 check("A7 a second run changes nothing", tree() == once, True)
 check("A8 new config files are private", oct(os.stat(CODEX + "/rules/drsg.rules").st_mode & 0o777), "0o600")
 
@@ -202,11 +203,11 @@ trust(0)
 check("E3 all in place", run("check"), (0, "ok   Codex configuration in place for 1 project(s)\n"))
 put(A + "/AGENTS.md", "x\n")
 check("E4 an AGENTS.md without the kit's rules", run("check"),
-      (1, "FAIL %s/AGENTS.md: kit rules missing or outdated; run setup.sh --codex %s\n" % (A, A)))
+      (1, "FAIL %s/AGENTS.md: kit rules missing or outdated; run setup.sh --project %s --codex\n" % (A, A)))
 run("refresh")
 os.unlink(CODEX + "/config.toml")
 check("E5 the gateway deleted config.toml", run("check"), (1,
-      "FAIL %s/config.toml: kit settings missing or outdated; run setup.sh --codex %s\n" % (CODEX, A)
+      "FAIL %s/config.toml: kit settings missing or outdated; run setup.sh --project %s --codex\n" % (CODEX, A)
       + NOT_TRUSTED % "SessionStart, UserPromptSubmit, PreToolUse"))
 fresh()
 run("on", A)
@@ -269,7 +270,7 @@ check("F6 paths follow CODEX_HOME", [T + "/cx/drsg/CROSS-PROJECT-EXECUTION.md" i
       "~/.codex" in open(T + "/cx/AGENTS.md", encoding="utf-8").read()], [True, False])
 os.unlink(CODEX + "/AGENTS.md")
 put(CODEX + "/drsg/CROSS-PROJECT-EXECUTION.md", "edited\n") if os.path.isdir(CODEX + "/drsg") else None
-check("F7 the audit names a changed file", "FAIL %s/drsg/CROSS-PROJECT-EXECUTION.md: kit settings missing or outdated; run setup.sh --codex %s" % (CODEX, A)
+check("F7 the audit names a changed file", "FAIL %s/drsg/CROSS-PROJECT-EXECUTION.md: kit settings missing or outdated; run setup.sh --project %s --codex" % (CODEX, A)
       in run("check")[1].splitlines(), True)
 put(CODEX + "/drsg/mine.md", "x\n") if os.path.isdir(CODEX + "/drsg") else None
 run("off", A)

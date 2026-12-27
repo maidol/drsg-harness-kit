@@ -51,7 +51,7 @@ sandbox; it never switches branches.
 
 ## Codex entry points
 
-Installed by `setup.sh --codex DIR`; usage is in the root README's “Codex” section.
+Installed by `setup.sh --project DIR --codex`; usage is in the root README's “Codex” section.
 
 `codex-hook.py` is the one hook command Codex runs, `codex-mcp.py` starts the Event
 server and supplies the memory server's header, and `codex_project.py` reads the
@@ -68,6 +68,9 @@ and pull request spellings they cannot.
 `codex_rules.py` makes the Codex wording of the shared rules in `claude/*.md`, which
 `setup.sh` copies next to the tools. Edit only `claude/*.md`. When a sentence its table
 replaces has changed, `tests/codex-config.sh` or `tests/codex-agents.sh` fails; update the table with it.
+
+To add another agent, add its line to `AGENT_TABLE` in `setup.sh` and a script that takes
+`on`, `off` and `uses` with a directory, and `refresh`, like `codex_config.py`.
 
 `codex_agents.py` writes a project's `AGENTS.md`: the blocks `CLAUDE.md` gets, made from
 the same templates in `tools/templates/`. `codegraph.sh rules` and the opt-out options of

@@ -173,6 +173,8 @@ check "registered drsg is untouched while drsg-events is added" \
   "$(grep -c '^mcp add --scope local drsg-events ' "$CLAUDE_CALLS")/$(grep -Ec '^mcp (add|remove) .* drsg([[:space:]]|$)' "$CLAUDE_CALLS")" 1/0
 check "drsg-events registration arguments contain no token" \
   "$(grep -Fq "$SENTINEL" "$CLAUDE_CALLS" && echo leaked || echo hidden)" hidden
+check "Claude Code only, unless another agent is named" \
+  "$(grep '^agents set up for ' "$T/setup.out"; ls -d "$HOME_DIR/.codex" "$PROJECT/AGENTS.md" 2>/dev/null)" "agents set up for $PROJECT: Claude Code"
 check "token is absent from setup output" \
   "$(grep -Fq "$SENTINEL" "$T/setup.out" && echo leaked || echo hidden)" hidden
 check "refreshed project env retains its credential" \
@@ -299,5 +301,14 @@ if run_setup "$T/setup-noenv.out" "$NEW2" --addr "127.0.0.1:$PORT"; then NOENV_R
 check "no daemon env and no --token still stops the join" \
   "$NOENV_RC/$(grep -c 'joining a running daemon requires --token' "$T/setup-noenv.out")" 1/1
 
+# The same command with an agent named, through the real install.sh.
+NEW3="$T/newproject3"
+mkdir -p "$NEW3"
+printf 'DRSG_TOKEN=%s\n' "$SENTINEL" > "$MEM_DIR/env"
+if (unset CODEX_HOME; run_setup "$T/setup-codex.out" "$NEW3" --addr "127.0.0.1:$PORT" --codex); then CODEX_RC=0; else CODEX_RC=$?; fi
+check "a new project with --codex in one command" \
+  "$CODEX_RC/$(grep '^agents set up for ' "$T/setup-codex.out")/$(grep -c '^## Cross-project Events$' "$NEW3/AGENTS.md" "$NEW3/CLAUDE.md" | sed 's/.*://' | tr -d '\n')" \
+  "0/agents set up for $NEW3: Claude Code, Codex/11"
+
 echo "PASS $OK/$RAN"
-[ "$RAN" -eq 26 ] && [ "$OK" -eq "$RAN" ]
+[ "$RAN" -eq 28 ] && [ "$OK" -eq "$RAN" ]

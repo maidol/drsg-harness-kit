@@ -52,10 +52,13 @@
 #                     (push and PR still ask) and an autoMode rule allowing local commits
 #   --model-picker    source claude-model-picker.sh from ~/.bashrc, so an
 #                     interactive `claude` asks which model to use first (opt-in)
-#   --codex DIR       also use the kit from Codex in DIR: hooks, MCP servers and
-#                     rules under ~/.codex, project rules in DIR/AGENTS.md
-#                     (opt-in; DIR needs the memory layer)
-#   --no-codex DIR    stop using it there; the last project removes all of it
+#   --codex           with --project DIR: also use the kit from Codex there
+#                     (hooks, MCP servers and rules under ~/.codex, project
+#                     rules in DIR/AGENTS.md). Claude Code is always set up;
+#                     other agents only when named, and they stay on until
+#                     --no-codex
+#   --no-codex        with --project DIR: stop using it there; the last project
+#                     removes all of it
 #   --lane-statusline show the declared Event lane in the status line; with
 #                     claude-hud this allows its --extra-cmd (opt-in). Without
 #                     it, a status line an earlier version wrote is upgraded
@@ -69,7 +72,36 @@ REVIEWER_ASSIST_GUARD=1
 PG_DIR=""; REVIEWS_DIR=""; PRUNE=0; SELF_COMMIT=0; MODEL_PICKER=0; LANE_STATUSLINE=0
 COMPACT_ACTION=""; COMPACT_PROJECT=""
 SUPERPOWERS_ACTION=""; SUPERPOWERS_PROJECT=""
-CODEX_ACTION=""; CODEX_PROJECT=""
+
+# Agents besides Claude Code, one line each; --NAME and --no-NAME come from here:
+# name|label|script in tools/ that takes on, off, uses DIR and refresh|next step
+# Without a script the agent is not supported yet.
+AGENT_TABLE='codex|Codex|codex_config.py|start codex in that project and trust the hooks it lists; until then no guard runs
+dsh|deepseek-harness||'
+AGENTS_ON=" "; AGENTS_OFF=" "; AGENT_OPTION=""
+
+# Notes --NAME or --no-NAME; 1 when the table has no such agent.
+agent_option() {
+  local wanted="${1#--}" action=on name label script next
+  if [ "$wanted" = "$1" ]; then return 1; fi
+  if [ "${wanted#no-}" != "$wanted" ]; then wanted="${wanted#no-}"; action=off; fi
+  while IFS='|' read -r name label script next; do
+    [ "$name" = "$wanted" ] || continue
+    if [ -z "$script" ]; then
+      echo "ERROR: $1: $label is not supported yet; nothing was installed" >&2
+      exit 1
+    fi
+    if [ "$action" = on ]; then AGENTS_ON="$AGENTS_ON$name "; else AGENTS_OFF="$AGENTS_OFF$name "; fi
+    case "$AGENTS_OFF" in
+      *" $name "*) case "$AGENTS_ON" in
+        *" $name "*) echo "ERROR: --$name and --no-$name cannot be combined" >&2; exit 1 ;;
+      esac ;;
+    esac
+    AGENT_OPTION="$1"
+    return 0
+  done <<<"$AGENT_TABLE"
+  return 1
+}
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -101,18 +133,25 @@ while [ $# -gt 0 ]; do
     --self-commit) SELF_COMMIT=1; shift ;;
     --model-picker) MODEL_PICKER=1; shift ;;
     --lane-statusline) LANE_STATUSLINE=1; shift ;;
-    --codex)      CODEX_ACTION=on; CODEX_PROJECT="${2:?--codex needs a project path}"; shift 2 ;;
-    --no-codex)   CODEX_ACTION=off; CODEX_PROJECT="${2:?--no-codex needs a project path}"; shift 2 ;;
     -h|--help)    sed -n '2,/^set -euo/{/^#/p}' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "unknown argument '$1'" >&2; exit 1 ;;
+    *) agent_option "$1" || { echo "unknown argument '$1'" >&2; exit 1; }
+       case "${2:-}" in
+         ""|-*) ;;
+         *) echo "ERROR: $1 takes no directory; run ./setup.sh --project $2 $1" >&2; exit 1 ;;
+       esac
+       shift ;;
   esac
 done
 
 # Argument validation happens here, before step 1: rejecting a bad combination
 # after the memory layer and the code graph are already installed is a late
 # error for a mistake that is knowable at parse time.
-if [ "$ALL_PROJECTS" -eq 1 ] && [ -n "$CODEX_PROJECT" ]; then
-  echo "ERROR: --all-projects cannot be combined with --codex or --no-codex" >&2
+if [ "$ALL_PROJECTS" -eq 1 ] && [ -n "$AGENT_OPTION" ]; then
+  echo "ERROR: --all-projects cannot be combined with $AGENT_OPTION" >&2
+  exit 1
+fi
+if [ -z "$PROJECT" ] && [ -n "$AGENT_OPTION" ]; then
+  echo "ERROR: $AGENT_OPTION needs a project; run ./setup.sh --project DIR $AGENT_OPTION" >&2
   exit 1
 fi
 if [ "$ALL_PROJECTS" -eq 1 ]; then
@@ -356,11 +395,22 @@ if [ -n "$PG_DIR" ] || [ -n "$REVIEWS_DIR" ]; then
   fi
 fi
 
-# Projects already using Codex get the current settings; no-op without any.
-if [ -z "$CODEX_ACTION" ] && [ -f "$TOOLS/codex_config.py" ]; then
-  python3 "$TOOLS/codex_config.py" refresh ||
-    echo "   WARNING: Codex settings not refreshed (see above)" >&2
-fi
+# Agents switched off here; the others get the current settings in every project
+# that uses them, which is none unless one was named before.
+while IFS='|' read -r name label script next; do
+  if [ -z "$script" ]; then continue; fi
+  case "$AGENTS_OFF" in
+    *" $name "*)
+      echo "== optional: $label off -> $PROJECT"
+      python3 "$TOOLS/$script" off "$PROJECT"
+      continue ;;
+  esac
+  case "$AGENTS_ON" in
+    *" $name "*) ;;
+    *) python3 "$TOOLS/$script" refresh ||
+         echo "   WARNING: $label settings not refreshed (see above)" >&2 ;;
+  esac
+done <<<"$AGENT_TABLE"
 
 echo "== 3/6: locating drsg"
 if [ -z "$BIN" ]; then
@@ -481,13 +531,17 @@ else
   echo "== 4/6: memory layer skipped (no --project/--all-projects)"
 fi
 
-if [ -n "$CODEX_ACTION" ]; then
-  echo "== optional: Codex $CODEX_ACTION -> $CODEX_PROJECT"
-  python3 "$TOOLS/codex_config.py" "$CODEX_ACTION" "$CODEX_PROJECT"
-  if [ "$CODEX_ACTION" = on ]; then
-    echo "   next: start codex in that project and trust the hooks it lists; until then no guard runs"
-  fi
-fi
+AGENTS_USED="Claude Code"
+while IFS='|' read -r name label script next; do
+  if [ -z "$PROJECT" ] || [ -z "$script" ]; then continue; fi
+  case "$AGENTS_ON" in
+    *" $name "*)
+      echo "== optional: $label on -> $PROJECT"
+      python3 "$TOOLS/$script" on "$PROJECT"
+      echo "   next: $next" ;;
+  esac
+  if python3 "$TOOLS/$script" uses "$PROJECT"; then AGENTS_USED="$AGENTS_USED, $label"; fi
+done <<<"$AGENT_TABLE"
 
 if [ -n "$REPO" ]; then
   echo "== 5/6: code graph -> $REPO"
@@ -509,6 +563,11 @@ fi
 if [ -n "$USAGE_REPORT" ]; then
   echo "== optional: usage report -> $USAGE_REPORT"
   DRSG_MEM_DIR="$(dirname "$TOOLS")" "$TOOLS/codegraph-usage-setup.sh" "$USAGE_REPORT"
+fi
+
+if [ -n "$PROJECT" ]; then
+  echo
+  echo "agents set up for $PROJECT: $AGENTS_USED"
 fi
 
 cat <<EOF
