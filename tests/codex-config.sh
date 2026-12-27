@@ -297,6 +297,36 @@ for name, text, message in (
     before = tree()
     put(MAIN, text) if text else os.unlink(MAIN)
     check("G1 a %s source: nothing written" % name, [run("on", A, tools=KIT + "/tools"), tree() == before], [(1, message), True])
+# F: the line in ~/.bashrc
+RC = HOME + "/.bashrc"
+LINE = b'[ -f "%s/codex-shell.sh" ] && . "%s/codex-shell.sh"\n' % (TOOLS.encode(), TOOLS.encode())
+
+
+def bashrc(before):
+    """The file after on, after on again, and after off."""
+    fresh()
+    if before is not None:
+        open(RC, "wb").write(before)
+    out = []
+    for command in ("on", "refresh", "off"):
+        run(command, *([] if command == "refresh" else [A]))
+        out.append(open(RC, "rb").read() if os.path.exists(RC) else None)
+    return out
+
+
+check("F1 added at the end, once, and removed", bashrc(b"# mine \xff\n"), [b"# mine \xff\n" + LINE] * 2 + [b"# mine \xff\n"])
+check("F1 after a last line without an end", bashrc(b"x=1"), [b"x=1\n" + LINE] * 2 + [b"x=1\n"])
+check("F1 a file of its own", bashrc(None), [LINE, LINE, None])
+check("F2 commented out by the user: stays off", bashrc(b"# " + LINE), [b"# " + LINE] * 3)
+fresh()
+open(T + "/real-rc", "wb").write(b"x=1\n")
+os.chmod(T + "/real-rc", 0o600)
+os.symlink(T + "/real-rc", RC)
+check("F3 says when it takes effect", "   updated %s (takes effect in a new shell)" % RC in run("on", A)[1].splitlines(), True)
+check("F3 a link stays a link", [os.path.islink(RC), open(RC, "rb").read(), os.stat(RC).st_mode & 0o777], [True, b"x=1\n" + LINE, 0o600])
+open(RC, "wb").write(b"x=1\n")
+check("F4 the audit misses a deleted line",
+      "FAIL %s: kit settings missing or outdated; run setup.sh --project %s --codex" % (RC, A) in run("check")[1].splitlines(), True)
 print("PASS %d/%d" % (good, total))
 sys.exit(good != total)
 PY

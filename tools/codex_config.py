@@ -67,7 +67,7 @@ def claude_dir():
 
 def read(path):
     try:
-        with open(path, encoding="utf-8") as stream:
+        with open(path, encoding="utf-8", errors="surrogateescape") as stream:
             return stream.read()
     except FileNotFoundError:
         return None
@@ -256,6 +256,23 @@ def agents_edit(text, enable):
     return head + ("\n" if head and rest else "") + rest or None
 
 
+def bashrc():
+    return os.path.join(os.path.expanduser("~"), ".bashrc")
+
+
+def bashrc_edit(text, enable):
+    """The line that makes a plain `codex` start as an Event owner. Commented out
+    by the user, it stays that way."""
+    path, text = os.path.join(TOOLS, "codex-shell.sh"), text or ""
+    line = '[ -f "%s" ] && . "%s"' % (path, path)
+    lines = text.splitlines(keepends=True)
+    if enable:
+        if any(row.strip() == line or row.lstrip().startswith("#") and "codex-shell.sh" in row for row in lines):
+            return text
+        return text + ("\n" if text and not text.endswith("\n") else "") + line + "\n"
+    return "".join(row for row in lines if row.strip() != line)
+
+
 def skill_links():
     source = os.environ.get("CLAUDE_SKILLS_DIR") or os.path.join(claude_dir(), "skills")
     return {os.path.join(os.path.expanduser("~"), ".agents", "skills", name): os.path.join(source, name)
@@ -270,7 +287,7 @@ def write(path, text):
         return
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".drsg-")
-    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+    with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as stream:
         stream.write(text)
     os.chmod(temporary, os.stat(path).st_mode & 0o777 if os.path.exists(path) else 0o600)
     os.replace(temporary, path)
@@ -286,6 +303,9 @@ def edits(enable):
                        ("rules/drsg.rules", lambda text, on: RULES if on else None)):
         old = read(os.path.join(home, name))
         out[os.path.join(home, name)] = (old, edit(old, enable))
+    old = read(bashrc())
+    new = bashrc_edit(old, enable)
+    out[bashrc()] = (old, new if new or old == "" else None)
     for name in codex_rules.FILES:
         path = os.path.join(home, "drsg", name)
         out[path] = (read(path), shared_rule(name) if enable else None)
@@ -297,7 +317,8 @@ def apply(enable, project_plans):
     for path, (old, new) in changes.items():
         if old != new:
             write(path, new)
-            print("   %s %s" % ("updated" if new else "removed", path))
+            print("   %s %s%s" % ("updated" if new else "removed", path,
+                                  " (takes effect in a new shell)" if path == bashrc() else ""))
     if not enable and os.path.isdir(os.path.join(codex_home(), "drsg")):
         try:
             os.rmdir(os.path.join(codex_home(), "drsg"))

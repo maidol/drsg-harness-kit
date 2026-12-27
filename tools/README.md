@@ -64,6 +64,11 @@ Code sessions use. `event-poller.py` detaches from the Codex hook, wakes the ses
 `codex queue` and keeps running; `event-wake-relay.py` adds the text of the Events when
 that message arrives, or blocks it.
 
+`codex-shell.sh` defines the shell function `codex`; `codex_config.py` adds its line to
+`~/.bashrc`. It runs `codex_launch.py`, which works out the arguments and the lane and then
+becomes Codex (`exec`). When it fails, Codex runs as typed. It lists the Codex options that
+take a value and the subcommands: update both lists when Codex gets new ones.
+
 `codex-commit-guard.py` rewrites `git -C DIR commit` and `git -C DIR push` to
 `cd DIR && git ...`, which Codex's approval rules can see, and denies the commit, push
 and pull request spellings they cannot.

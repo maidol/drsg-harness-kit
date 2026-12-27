@@ -481,18 +481,18 @@ Codex sessions get the same memory, Event list, code graph and guards. `setup.sh
 
 An agent stays on until you turn it off: later runs of `--project` or `--all-projects` update it without the option. The run ends with a line that lists the project's agents.
 
-Then start `codex` in the project once and choose to trust the 8 hooks it lists. Later kit upgrades do not ask again, because the hook command stays the same and only the scripts behind it change. If you turned Codex on when there were 3, trust the new ones once: until then the session is not woken for Events. **Without that step `codex exec` runs with no guards and says nothing.** `install.sh --audit` reports untrusted hooks and missing settings:
+Then open a new terminal, start `codex` in the project once, choose to trust the 8 hooks it lists, and send a first message (`hi` is enough). Later kit upgrades do not ask again, because the hook command stays the same and only the scripts behind it change. If you turned Codex on when there were 3, trust the new ones once: until then the session is not woken for Events. **Without that step `codex exec` runs with no guards and says nothing.** `install.sh --audit` reports untrusted hooks and missing settings:
 
 ```bash
 ~/.drsg-memory/tools/install.sh --audit
 ```
 
-In the project only `AGENTS.md` is written; the rest is under your home directory: `~/.codex/hooks.json`, a few marked entries in `~/.codex/config.toml` (three MCP servers and the instruction file size), a marked block in `~/.codex/AGENTS.md`, the rule files that block names in `~/.codex/drsg/`, `~/.codex/rules/drsg.rules`, two links in `~/.agents/skills/`, and the project list `~/.drsg-memory/codex.json`. Your other settings stay as they are, and an entry you defined yourself is kept and reported. The memory token is not copied into the Codex configuration.
+In the project only `AGENTS.md` is written; the rest is under your home directory: `~/.codex/hooks.json`, a few marked entries in `~/.codex/config.toml` (three MCP servers and the instruction file size), a marked block in `~/.codex/AGENTS.md`, the rule files that block names in `~/.codex/drsg/`, `~/.codex/rules/drsg.rules`, two links in `~/.agents/skills/`, one line at the end of `~/.bashrc`, and the project list `~/.drsg-memory/codex.json`. Your other settings stay as they are, and an entry you defined yourself is kept and reported. The memory token is not copied into the Codex configuration.
 
 | | Claude Code | Codex |
 |---|---|---|
 | Memory briefing and recall | yes | yes |
-| Events, event lanes | receives, is woken, closes, takes over | the same when started with `codex --no-daemon`; otherwise sees, posts and replies only |
+| Events, event lanes | receives, is woken, closes, takes over | the same in a session started by typing `codex` in a bash terminal; otherwise sees, posts and replies only |
 | Commit, push or `gh pr create` that you asked for | the permission mode decides: auto mode checks it without a dialog, otherwise you are asked | the same: “Approve for me” checks it without a dialog, “Ask for approval” asks you; switch with `/permissions` |
 | Commit on a review verdict | with your global exception | not yet |
 | `git -C dir commit` | runs | runs, as `cd dir && git commit` |
@@ -500,17 +500,21 @@ In the project only `AGENTS.md` is written; the rest is under your home director
 | Project instructions | `CLAUDE.md` | `AGENTS.md`; the kit writes the same rules to both |
 | Compact handoff, status line, model menu | yes | no |
 
-- To have a session receive Events, start it without Codex's shared background process, and send it a first message (`hi` is enough):
+- Type `codex` in the project as usual; the session can receive Events right away:
 
   ```bash
-  codex --no-daemon                                  # default lane
-  DRSG_EVENT_LANES=alpha,beta codex --no-daemon      # these lanes
-  codex --no-daemon resume                           # an earlier session
+  codex                              # with .drsg/lanes in the project: the lane menu first, as with claude
+  codex resume --last                # also `codex resume <id>` and `codex fork …`
+  DRSG_EVENT_LANES=alpha,beta codex  # these lanes, no menu
+  CODEX_PICK_LANES=0 codex           # no menu once
+  command codex                      # Codex as it is: Events read-only
   ```
 
-  An idle session starts on a new Event within about 70 seconds, a busy one after its current turn. Claude Code and Codex sessions share the lanes: each lane has one owner, and when it exits another session takes over. In the shared process the lanes of several sessions mix and work goes on after the terminal is closed, so those sessions stay read-only.
+  `~/.bashrc` defines `codex` as a shell function that adds `--no-daemon` and, when you gave no prompt, the opening line `接待办（由 kit 自动发送）`. A hook stops that line and shows which lane the session has; no model is called. Events that were already waiting are then handled. After choosing from the list of `codex resume`, or with `--image`, send a first message yourself. Subcommands such as `codex exec`, starts without a terminal, `--worktree`, `--cloud`, `--remote` and other directories run as typed. bash only. To do without the function, put a `#` in front of its line in `~/.bashrc`; `setup.sh` leaves it that way.
+
+  An idle session starts on a new Event within about 70 seconds, a busy one after its current turn. Claude Code and Codex sessions share the lanes: each lane has one owner, and when it exits another session takes over. Such a session ends with its terminal. Sessions in Codex's shared background process (editor extensions, `codex agents`, `command codex`) stay read-only, because there the lanes of several sessions mix and work goes on after the terminal is closed.
 - The message that wakes a session, `【待办轮询】…`, shows up as if you had sent it. It is a fixed text from the kit that says it is no permission from you; the Events come next to it. When nothing is left to do, a hook stops it and no model is called.
-- After `/new`, an Event that arrives before your first message is still handled by the previous conversation, in the background.
+- With several conversations in one Codex window (`/new`, `/fork`, `/resume`), the one you last wrote to handles the Events. Until your first message there, the previous one still does, in the background.
 - In a repository that is not on the list, only the credential file guard and the commit check run. Its own `.drsg/env` and `.claude/hooks/` are ignored.
 - The user-level rules are the ones Claude Code gets, worded for Codex: its tool names, its paths, and no commits on a review verdict. The two sets do not refer to each other, and each `setup.sh` run updates both.
 - The project's `AGENTS.md` gets the blocks `CLAUDE.md` has: Events, compact handoff, archive paths and code graph, each between markers. Text outside them is yours and stays. A new file is kept out of git (`.git/info/exclude`) when `CLAUDE.md` is ignored; in a tracked file the blocks show up in `git diff`. `--no-compact-instructions` and `--no-superpowers-docs` apply to both files; in `AGENTS.md` the first one takes out the Event block too.

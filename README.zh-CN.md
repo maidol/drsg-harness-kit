@@ -274,18 +274,18 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。`setu
 
 启用过的 agent 会一直保留，直到你关掉它：以后运行 `--project` 或 `--all-projects` 不带这个选项也会更新它。运行结束时有一行列出这个项目启用了哪些 agent。
 
-然后在项目里启动一次 `codex`，信任它列出的 8 条钩子。以后升级 kit 不会再问，因为钩子命令不变，变的只是它背后的脚本。如果开启 Codex 时还只有 3 条，要再信任一次新增的几条；在那之前，会话不会被 Event 唤醒。**跳过这一步，`codex exec` 会在没有守卫的情况下运行，而且不提示。** `install.sh --audit` 会报出没信任的钩子和缺失的配置：
+然后开一个新终端，在项目里启动一次 `codex`，信任它列出的 8 条钩子，再发一句话（`hi` 就行）。以后升级 kit 不会再问，因为钩子命令不变，变的只是它背后的脚本。如果开启 Codex 时还只有 3 条，要再信任一次新增的几条；在那之前，会话不会被 Event 唤醒。**跳过这一步，`codex exec` 会在没有守卫的情况下运行，而且不提示。** `install.sh --audit` 会报出没信任的钩子和缺失的配置：
 
 ```bash
 ~/.drsg-memory/tools/install.sh --audit
 ```
 
-项目里只写 `AGENTS.md`，其余都在你的主目录下：`~/.codex/hooks.json`、`~/.codex/config.toml` 里几处带标记的条目（三个 MCP 服务和规则文件的大小上限）、`~/.codex/AGENTS.md` 里一个带标记的小节、这一节引用的规则文件 `~/.codex/drsg/`、`~/.codex/rules/drsg.rules`、`~/.agents/skills/` 下两个链接，以及项目名单 `~/.drsg-memory/codex.json`。其他设置不动；你自己定义过的同名条目会保留并提示。记忆服务的 token 不会写进 Codex 配置。
+项目里只写 `AGENTS.md`，其余都在你的主目录下：`~/.codex/hooks.json`、`~/.codex/config.toml` 里几处带标记的条目（三个 MCP 服务和规则文件的大小上限）、`~/.codex/AGENTS.md` 里一个带标记的小节、这一节引用的规则文件 `~/.codex/drsg/`、`~/.codex/rules/drsg.rules`、`~/.agents/skills/` 下两个链接、`~/.bashrc` 末尾一行，以及项目名单 `~/.drsg-memory/codex.json`。其他设置不动；你自己定义过的同名条目会保留并提示。记忆服务的 token 不会写进 Codex 配置。
 
 | | Claude Code | Codex |
 |---|---|---|
 | 记忆摘要和召回 | 有 | 有 |
-| Event 和车道 | 接收、被唤醒、关闭、接管 | 用 `codex --no-daemon` 启动时一样；否则只能看、发、回复 |
+| Event 和车道 | 接收、被唤醒、关闭、接管 | 在 bash 终端里敲 `codex` 启动的会话一样；否则只能看、发、回复 |
 | 你要求的提交、推送、`gh pr create` | 由权限模式决定：auto 模式检查后直接执行，不弹框；其他模式会问你 | 一样：「Approve for me」检查后直接执行，不弹框；「Ask for approval」会问你。用 `/permissions` 切换 |
 | 按验收判定提交 | 有全局例外时可以 | 还不可以 |
 | `git -C 目录 commit` | 正常执行 | 正常执行，实际运行的是 `cd 目录 && git commit` |
@@ -293,17 +293,21 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。`setu
 | 项目规则 | `CLAUDE.md` | `AGENTS.md`；kit 在两份里写同样的规则 |
 | 压缩交接、状态栏、模型菜单 | 有 | 没有 |
 
-- 要让会话接 Event，启动时不要用 Codex 的后台共用进程，进去后先发一句话（`hi` 就行）：
+- 照常在项目里敲 `codex`，进去就能接 Event：
 
   ```bash
-  codex --no-daemon                                  # 默认车道
-  DRSG_EVENT_LANES=alpha,beta codex --no-daemon      # 指定车道
-  codex --no-daemon resume                           # 恢复以前的会话
+  codex                              # 项目里有 .drsg/lanes 时先出车道菜单，和 claude 一样
+  codex resume --last                # codex resume <ID>、codex fork … 也可以
+  DRSG_EVENT_LANES=alpha,beta codex  # 指定车道，不出菜单
+  CODEX_PICK_LANES=0 codex           # 这一次不出菜单
+  command codex                      # 原样的 Codex：对 Event 只读
   ```
 
-  空闲的会话约 70 秒内开始处理新 Event，正忙时等这一轮结束。Claude Code 和 Codex 会话共用车道：每条车道只有一个 owner，它退出后由别的会话接管。后台共用进程里，几个会话的车道会混在一起，关掉终端后还会继续执行，所以那些会话只读。
+  `~/.bashrc` 把 `codex` 定义成 shell 函数：加上 `--no-daemon`；你没写提示词时，再带一句开场语 `接待办（由 kit 自动发送）`。钩子会拦下这句话，显示本会话负责哪条车道，不调用模型；已经在等的 Event 随后开始处理。从 `codex resume` 的列表里选会话，或者带 `--image` 时，要自己先发一句话。`codex exec` 等子命令、不在终端里启动、`--worktree`、`--cloud`、`--remote`，以及别的目录，都原样运行。只支持 bash。不想用这个函数，在 `~/.bashrc` 那一行前面加 `#`，`setup.sh` 不会再改回来。
+
+  空闲的会话约 70 秒内开始处理新 Event，正忙时等这一轮结束。Claude Code 和 Codex 会话共用车道：每条车道只有一个 owner，它退出后由别的会话接管。这样启动的会话，关掉终端就结束。Codex 后台共用进程里的会话（编辑器插件、`codex agents`、`command codex`）仍然只读，因为那里几个会话的车道会混在一起，关掉终端后还会继续执行。
 - 唤醒会话的那句话（`【待办轮询】…`）看起来像是你发的，其实是 kit 的固定文字，里面写明了不构成你的授权；Event 正文随附在旁边。已经没有要处理的 Event 时，钩子会拦下它，不调用模型。
-- `/new` 之后、你发第一句话之前到达的 Event，仍由上一个对话在后台处理。
+- 一个 Codex 窗口里有几个对话时（`/new`、`/fork`、`/resume`），Event 由你最后说话的那个处理；切过去之后、发第一句话之前到达的，仍由上一个对话在后台处理。
 - 不在名单里的仓库，只有凭据文件守卫和提交检查生效；它自带的 `.drsg/env` 和 `.claude/hooks/` 会被忽略。
 - 用户级规则和 Claude Code 用的是同一套，只是换成了 Codex 的写法：工具名、文件路径，以及不按验收判定提交。两套互不引用，每次运行 `setup.sh` 都会一起更新。
 - 项目的 `AGENTS.md` 会得到和 `CLAUDE.md` 一样的几段：Event、压缩交接、归档路径、代码图，各有标记围住；标记之外是你自己的内容，不会动。`CLAUDE.md` 被 git 忽略时，新建的 `AGENTS.md` 也会被忽略（写进 `.git/info/exclude`）；文件已被 git 跟踪时，这几段会出现在 `git diff` 里。`--no-compact-instructions` 和 `--no-superpowers-docs` 对两份都有效，前者还会去掉 `AGENTS.md` 里的 Event 一段。

@@ -8,7 +8,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 TOOLS="$(cd "${TOOLS:-$HERE/../tools}" && pwd)" T="$(cd "$T" && pwd -P)" PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
-import hashlib, json, os, signal, subprocess, sys, threading, time
+import fcntl, hashlib, json, os, signal, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 T, TOOLS = os.environ["T"], os.environ["TOOLS"]
@@ -247,6 +247,44 @@ try:
     said = context(e.hook("SessionStart", "l2", source="startup"))
     check("O11 not one inherited from a Claude Code session",
           ["当前声明车道 默认车道；" in said, until(lambda: owner() == ("l2", e.pid)), owner("outer")], [True, True, None])
+    e.kill()
+
+    # A fork in the same process: SessionStart comes with a source we do not register
+    m = Session("codex", "--no-daemon")
+    m.hook("SessionStart", "m1", source="startup")
+    until(lambda: owner() == ("m1", m.pid))
+    m.hook("UserPromptSubmit", "m2", prompt="hello")
+    check("O13 the session the user speaks to takes over",
+          [until(lambda: owner() == ("m2", m.pid)), sum(name.endswith(".%d.pid" % m.pid) for name in os.listdir(STATE))], [True, 1])
+    m.hook("UserPromptSubmit", "m1", prompt=WAKE)
+    m.hook("UserPromptSubmit", "m1", prompt="hello", agent_id="sub")
+    time.sleep(1.5)
+    check("O13 not for our own message or a sub-agent", owner(), ("m2", m.pid))
+    m.hook("UserPromptSubmit", "m1", prompt="back again")
+    check("O13 and back", until(lambda: owner() == ("m1", m.pid)), True)
+    m.kill()
+
+    # The opening line of the shell function `codex`: stopped, answered with the state
+    OPENING = "接待办（由 kit 自动发送）"
+    f = Session("codex", "--no-daemon")
+    lock = open(STATE + "/lease.lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    threading.Timer(1, lock.close).start()   # the poller needs a moment for the lease
+    check("O12 the owner, also without a start hook", f.hook("UserPromptSubmit", "f1", prompt=OPENING),
+          {"decision": "block", "reason": "已就绪：本会话负责默认车道，有新 Event 会自动开始处理。"})
+    g = Session("codex", "--no-daemon", DRSG_EVENT_LANES="other,sender")
+    g.hook("SessionStart", "g1", source="startup")
+    check("O12 of two lanes", g.hook("UserPromptSubmit", "g1", prompt=OPENING).get("reason"),
+          "已就绪：本会话负责车道 other、车道 sender，有新 Event 会自动开始处理。")
+    h = Session("codex", "--no-daemon")
+    h.hook("SessionStart", "h1", source="startup")
+    check("O12 behind another session", h.hook("UserPromptSubmit", "h1", prompt=OPENING).get("reason"),
+          "默认车道（会话 f1，pid %d）由别的会话负责，它退出后本会话接手。" % f.pid)
+    check("O12 outside a project", json.loads(h.run("cd %s; python3 %s/codex-hook.py UserPromptSubmit" % (T, TOOLS), json.dumps(
+        {"session_id": "h1", "hook_event_name": "UserPromptSubmit", "prompt": OPENING})) or "{}").get("reason"),
+          "这个会话的目录没有为 Codex 启用 kit，收不到 Event。")
+    check("O12 the same words typed by the user go through",
+          f.hook("UserPromptSubmit", "f1", prompt="接待办").get("decision"), None)
 finally:
     for session in sessions:
         session.shell.kill()

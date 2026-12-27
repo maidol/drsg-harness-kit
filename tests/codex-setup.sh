@@ -51,6 +51,7 @@ check "S2 after the memory layer" "$(grep -E '^(memory layer|== optional)' "$T/o
 check "S2 says what is left to do" \
   "$(grep -c '^   next: start codex in that project and trust the hooks it lists; until then no guard runs$' "$T/out")" 1
 check "S2 hooks run the deployed copy" "$(grep -c "python3 $TOOLS/codex-hook.py" "$CX/hooks.json")" 8
+check "S2 a new shell gets the function" "$(bash -c '. "$HOME/.bashrc"; type -t codex')" function
 check "S2 both rule files reach Codex" "$(grep -cE '^# (Agent 执行效率|主分支工作流)' "$CX/AGENTS.md")" 2
 check "S2 the rule files, from the installed sources" "$(cd "$CX/drsg" 2>/dev/null && ls)" \
   "$(printf 'AGENT-EFFICIENCY-OPERATIONS.md\nAGENT-EFFICIENCY-TESTING.md\nCROSS-PROJECT-EXECUTION.md')"
@@ -88,6 +89,7 @@ check "S6 turning one off leaves the other" "$(setup --project "$P" --no-codex; 
 check "S6 and one on, one off" "$(setup --project "$P" --codex --no-zed; agents)" "$(printf '0\nagents set up for %s: Claude Code, Codex' "$P")"
 rm "$HOME/zed"
 check "S5 --no-codex" "$(setup --project "$P" --no-codex; agents)" "$(printf '0\nagents set up for %s: Claude Code' "$P")"
+check "S5 no shell line is left" "$(ls "$HOME/.bashrc" 2>/dev/null)" ""
 check "S5 the project is as before" "$(find "$P" -type f)" "$P/.drsg/env"
 check "S5 leaves only Codex's own trust records" \
   "$(find "$CX" "$HOME/.agents" "$HOME/.drsg-memory/codex.json" ! -type d 2>/dev/null; grep -vE '^(\[hooks\.state\.|trusted_hash|$)' "$CX/config.toml")" \

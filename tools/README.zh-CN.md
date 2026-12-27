@@ -25,6 +25,9 @@
 租约文件、车道和 owner 检查与 Claude Code 会话是同一套。`event-poller.py` 会脱离 Codex 的钩子，用 `codex queue` 唤醒会话并继续运行；
 那条消息到达时，由 `event-wake-relay.py` 附上 Event 正文，或者把它拦下。
 
+`codex-shell.sh` 定义 shell 函数 `codex`，由 `codex_config.py` 在 `~/.bashrc` 里加一行引入。它运行 `codex_launch.py`：
+算出参数和车道，然后自己变成 Codex（`exec`）；出错时按你输入的原样运行。里面列着 Codex 带值的选项和子命令，Codex 新增时要一起更新。
+
 `codex-commit-guard.py` 把 `git -C 目录 commit`、`git -C 目录 push` 改写成 Codex 审批规则看得到的 `cd 目录 && git …`，其余看不到的提交、推送和 PR 写法一律拒绝。
 
 `codex_config.py` 在 `CODEX_HOME`（默认 `~/.codex`）下写入和撤销 kit 的条目，其他内容不动。

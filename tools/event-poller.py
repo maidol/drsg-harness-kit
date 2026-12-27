@@ -563,8 +563,9 @@ def detach():
 
 
 def newest_session(state, sid, pid, start, starting):
-    """One Codex process can hold several sessions (/new sends no SessionEnd). The
-    one that started last polls: it stops the others, and they do not return."""
+    """One Codex process can hold several sessions (/new sends no SessionEnd). The one
+    that started last, or that the user last spoke to (a fork starts without our hook),
+    polls: it stops the others, and they do not return by themselves."""
     for other in session_ids(state, pid) - {sid}:
         if starting:
             stop_poller(state, other, pid, start)
@@ -852,13 +853,16 @@ def main():
             raise
         diagnostic(state, "session_end", sid, pid)
         return 0
+    event = hook.get("hook_event_name")
+    if event == "UserPromptSubmit" and hook.get("prompt") == CODEX_WAKE:
+        return 0   # our own message, not the user
     session_pid = session_process()
     if one_shot(session_pid):
         diagnostic(state, "skip_non_interactive", sid, session_pid)
         return 0
     pid, start = owner_process()
     codex = pid and is_codex(cmdline(pid))
-    if codex and (not newest_session(state, sid, pid, start, hook.get("hook_event_name") == "SessionStart")
+    if codex and (not newest_session(state, sid, pid, start, event in ("SessionStart", "UserPromptSubmit"))
                   or live_poller(state, sid, pid) or not detach()):
         return 0
     try:

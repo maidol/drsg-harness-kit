@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 
+import codex_launch
 import codex_project
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -20,7 +21,7 @@ RELAY = (os.path.join(HERE, "event-wake-relay.py"), True, None)
 # event -> (script, needs a registered project, tools it judges)
 SCRIPTS = {
     "SessionStart": [(os.path.join(HOOKS, "session_start.py"), True, None), POLLER],
-    "UserPromptSubmit": [RELAY, (os.path.join(HOOKS, "user_prompt.py"), True, None)],
+    "UserPromptSubmit": [RELAY, (os.path.join(HOOKS, "user_prompt.py"), True, None), POLLER],
     "PostToolUse": [RELAY],
     "Stop": [POLLER],
     "SessionEnd": [POLLER],
@@ -75,6 +76,13 @@ def main():
     # one command's own working directory, so it does not name the project.
     root = codex_project.find(os.getcwd())
     env = codex_project.session_env(root)
+    if event == "UserPromptSubmit" and payload.get("prompt") == codex_launch.OPENING:
+        os.environ.update(env)
+        if root:
+            subprocess.run([sys.executable, POLLER[0]], input=raw, stdout=subprocess.DEVNULL, timeout=5)
+        print(json.dumps({"decision": "block", "reason": codex_launch.ready(root, payload.get("session_id"))},
+                         ensure_ascii=False))
+        return
     running = [subprocess.Popen([sys.executable, script], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, env=env)
                for script, needs_project, tools in SCRIPTS.get(event, [])
