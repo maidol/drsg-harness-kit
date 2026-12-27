@@ -13,7 +13,7 @@ DrSG 的智能体侧工具集，集中在一个仓库中：为 Claude Code 提�
 | `tools/` | 所有实际运行的内容。该目录会被安装到 `~/.drsg-memory/tools/`。 |
 | `tools/templates/hooks/` | 四个 Claude Code hook，由 `tools/install.sh` 复制到各个项目。 |
 | `skills/codegraph/` | 代码图运维 skill，安装到 `~/.claude/skills/`。 |
-| `skills/agent-efficiency-retro/` | 会话效率复盘 skill：统计工具调用、一轮多调用比例、单轮耗时随上下文的变化，安装到 `~/.claude/skills/`。 |
+| `skills/agent-efficiency-retro/` | 会话效率复盘 skill：统计工具调用、一轮多调用比例、单轮耗时随上下文的变化，Claude Code 和 Codex 的会话都能看，安装到 `~/.claude/skills/`。 |
 | `skills/diagram-conventions/` | 出图约定 skill：按句子里的连接词选架构图/流程图/时序图，安装到 `~/.claude/skills/`。第三方的 `archify` 不归本仓库分发，它指向本 skill 的那段是手工追加在其 SKILL.md 末尾的 `<!-- local: diagram-conventions -->`，重装 archify 后要补回。 |
 | `claude/AGENT-EFFICIENCY.md` | Agent 执行效率规则，复制到 `~/.claude/` 并由全局 CLAUDE.md 用 `@` 引入（setup 第 2 步）。 |
 | `claude/CROSS-PROJECT-REVIEW.md` | 跨项目审核完整规则，供审核方和双重角色会话读取；复制到 `~/.claude/`，但**不用** `@` 引入（setup 第 2 步）。 |
@@ -296,6 +296,9 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。`setu
 | 项目规则 | `CLAUDE.md` | `AGENTS.md`；kit 在两份里写同样的规则 |
 | 状态栏显示 Event 车道 | 用 `--lane-statusline` 开启 | 一样 |
 | 压缩交接 | 模型写，给下一个会话 | kit 从会话记录整理，给本会话和下一个会话 |
+| 把会话改过的文件、跑过的命令和失败次数记进记忆 | 有 | 有 |
+| 停下前的提醒：把工具调用写成了文字、要等审核方却没发请求 | 有 | 有 |
+| `agent-efficiency-retro` 复盘 | 有 | 有，加 `--agent codex` |
 | 模型菜单 | 有 | 没有 |
 
 - 照常在项目里敲 `codex`，进去就能接 Event：
@@ -323,6 +326,12 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。`setu
 
   从下一个会话起生效，对所有目录有效。开启后整行由 kit 来画：模型、目录、会话名、上下文用量，在使用 kit 的项目里还有车道。只能看 Event 的会话显示 `lane:只读`。你在 `/statusline` 里选过别的，就保留你的；想彻底改回去，用 `statusline off`。
 - 压缩之后（`/compact` 或自动压缩），会话在下一步就会收到一份交接：分支和 HEAD、未提交的文件、没关的 Event、计划列表（Codex 没有给 OpenAI 的模型提供这个工具，用它们时没有这一项）、失败后没有再成功过的命令、用过的文档、你最近说的话（逐字）和最后两条回复。如果压缩后直接退出，由这个项目的下一个会话收到，Codex 或 Claude Code 都可以，规则和[压缩交接](#压缩交接)一节相同。Codex 自己的压缩摘要是加密的，也不接受附加要求，所以这份交接由 kit 整理事实，不调用模型：“为什么这样决定”可能缺。只能看 Event 的会话，交接只给同类会话。用 `DRSG_COMPACT_HANDOFF=0 codex` 启动可以关掉。
+- `agent-efficiency-retro` 也能复盘 Codex 会话。可以直接问 Codex“这个项目的会话为什么慢”，也可以自己运行；路径填项目路径，在子目录里开的会话也算：
+
+  ```bash
+  python3 ~/.claude/skills/agent-efficiency-retro/retro.py --agent codex --project /path/to/project --since 2026-12-27T00:00:00Z
+  ```
+
 - 一个 Codex 窗口里有几个对话时（`/new`、`/fork`、`/resume`），Event 由你最后说话的那个处理；切过去之后、发第一句话之前到达的，仍由上一个对话在后台处理。
 - 不在名单里的仓库，只有凭据文件守卫和提交检查生效；它自带的 `.drsg/env` 和 `.claude/hooks/` 会被忽略。
 - 用户级规则和 Claude Code 用的是同一套，只是换成了 Codex 的写法：工具名和文件路径。两套互不引用，每次运行 `setup.sh` 都会一起更新。

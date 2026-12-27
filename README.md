@@ -20,7 +20,7 @@ read it before running it.
 | `tools/` | everything that RUNS. This directory is what lands in `~/.drsg-memory/tools/`. |
 | `tools/templates/hooks/` | the four Claude Code hooks, copied into each project by `tools/install.sh` |
 | `skills/codegraph/` | operating the code graph — installed under `~/.claude/skills/` |
-| `skills/agent-efficiency-retro/` | retrospective on why a session was slow: tool-call counts, calls per turn, latency vs context size — installed under `~/.claude/skills/` |
+| `skills/agent-efficiency-retro/` | retrospective on why a session was slow: tool-call counts, calls per turn, latency vs context size, for Claude Code and Codex — installed under `~/.claude/skills/` |
 | `skills/diagram-conventions/` | choosing architecture / workflow / sequence diagrams by the connective in the sentence — installed under `~/.claude/skills/`. The third-party `archify` skill is not ours to ship, so its pointer to this one is a hand-added `<!-- local: diagram-conventions -->` block at the end of its SKILL.md; re-add it after reinstalling archify |
 | `claude/AGENT-EFFICIENCY.md` | agent efficiency rules, copied to `~/.claude/` and `@`-imported by the global CLAUDE.md (setup step 2) |
 | `claude/CROSS-PROJECT-REVIEW.md` | full cross-project workflow for reviewer and dual-role sessions, copied to `~/.claude/` but **not** `@`-imported (setup step 2) |
@@ -505,6 +505,9 @@ In the project only `AGENTS.md` is written; the rest is under your home director
 | Project instructions | `CLAUDE.md` | `AGENTS.md`; the kit writes the same rules to both |
 | Event lane in the status line | with `--lane-statusline` | the same |
 | Compact handoff | written by the model, for the next session | collected by the kit from the session record, for the same session and the next one |
+| Files, commands and failures of a session kept in memory | yes | yes |
+| Reminders before stopping: a tool call written as text, waiting for the reviewer without asking | yes | yes |
+| `agent-efficiency-retro` | yes | yes, with `--agent codex` |
 | Model menu | yes | no |
 
 - Type `codex` in the project as usual; the session can receive Events right away:
@@ -532,6 +535,12 @@ In the project only `AGENTS.md` is written; the rest is under your home director
 
   It takes effect in the next session, in every directory. The kit then draws the whole line: model, directory, session name, context used, and the lane in projects that use the kit. A session that only sees Events shows `lane:只读`. If you chose another provider in `/statusline`, that one stays; to go back for good, use `statusline off`.
 - After a compaction, `/compact` or automatic, the session gets a handoff at its next step: branch and HEAD, uncommitted files, open Events, the plan list if the model keeps one (Codex gives OpenAI models no tool for it), commands that failed and did not work later, documents it used, your latest messages word for word, and the last two replies. If you leave instead, the next session in the project gets it, whether Codex or Claude Code, under the same rules as in [Compact handoff](#compact-handoff). Codex encrypts its own summary and takes no extra instructions for it, so the kit collects facts without calling a model: why something was decided may be missing. Handoffs of sessions that only see Events go to sessions of that kind. `DRSG_COMPACT_HANDOFF=0 codex` turns it off.
+- `agent-efficiency-retro` also reads Codex sessions. Ask Codex why a session was slow, or run it yourself; the path is the project's, and sessions started in its subdirectories count too:
+
+  ```bash
+  python3 ~/.claude/skills/agent-efficiency-retro/retro.py --agent codex --project /path/to/project --since 2026-12-27T00:00:00Z
+  ```
+
 - With several conversations in one Codex window (`/new`, `/fork`, `/resume`), the one you last wrote to handles the Events. Until your first message there, the previous one still does, in the background.
 - In a repository that is not on the list, only the credential file guard and the commit check run. Its own `.drsg/env` and `.claude/hooks/` are ignored.
 - The user-level rules are the ones Claude Code gets, worded for Codex: its tool names and its paths. The two sets do not refer to each other, and each `setup.sh` run updates both.

@@ -1,6 +1,6 @@
 ---
 name: agent-efficiency-retro
-description: 复盘 Claude Code 会话「为什么这么慢 / 为什么调用了这么多次工具」。当用户问某个项目的 agent 执行效率、耗时、工具调用次数是否合理，或要求统计浪费在哪时使用。从 ~/.claude/projects 的 transcript 统计工具调用、一轮多调用比例、单轮耗时随上下文的变化、重复读取、等人时间和报错浪费；也统计审核方发出的验收判定：首次验收通过率、平均返工轮数、返工原因分布。
+description: 复盘 Claude Code 或 Codex 会话「为什么这么慢 / 为什么调用了这么多次工具」。当用户问某个项目的 agent 执行效率、耗时、工具调用次数是否合理，或要求统计浪费在哪时使用。从会话记录统计工具调用、一轮多调用比例、单轮耗时随上下文的变化、重复读取、等人时间和报错浪费；也统计审核方发出的验收判定：首次验收通过率、平均返工轮数、返工原因分布。
 ---
 
 # Agent 效率复盘
@@ -18,6 +18,13 @@ python3 ~/.claude/skills/agent-efficiency-retro/retro.py \
 
 - `--project` 要用 `=` 的写法。目录名以 `-` 开头，空格分隔会被当成另一个选项。
 - 目录名是项目路径把 `/` 和 `.` 换成 `-`；worktree 会多出 `--claude-worktrees-<名>`。先 `ls ~/.claude/projects | grep <项目>` 确认。
+- Codex 会话用 `--agent codex`，`--project` 填项目的绝对路径，不用换成目录名：
+
+  ```bash
+  python3 ~/.claude/skills/agent-efficiency-retro/retro.py --agent codex --project /path/to/project --since=2026-12-27T00:00:00Z
+  ```
+
+  子目录里开的会话也算；Codex 自己的审批会话（guardian）不算。你自己是 Codex 会话、用户又没说是哪种时，用这一条。
 - `--since` 用派活的时间：Event 的 `created_at` 是 Unix 秒，可以直接传。
 
 ## 单任务段成本统计（独立 CLI）
@@ -51,6 +58,8 @@ python3 tools/ticket-cost.py \
 ## 统计陷阱
 
 - **调用数按 `tool_use` 的 id 去重，回复数按 `message.id` 去重**：同一条消息在 transcript 里会写成好几行。不要 grep 字符串计数。
+- Codex 的一次脚本调用里可以跑几个命令，这里按命令数算；脚本什么都没跑时算一次 `exec`。被读的文件取自命令（`cat`、`sed` 等），计入第 4 节。
+- 单轮耗时量到这次回复的第一段内容写完为止。Codex 和 Claude Code 分段不同，**两者的耗时不要直接比**，只和自己比。
 - 第 3 节是相关性，不是对照实验：上下文大的轮次集中在会话后段，可能正好赶上更难的步骤。回报时要写上这一条。
 - 第 5 节的空档阈值是人为设的（2 分钟），只能当量级看。
 - 第 7 节按收件项目分单：同一项目同时只做一单（串行规则），一次「通过」结束一单，之前的「不通过」都算这一单的轮次。并行派了几单、或判定没按格式写前缀，这一节就不准。工具调用返回报错的不计；没写方括号的不通过记为「未标类别」。判定从 `event_post`、`event_reply`、`commit_auth_post` 三种调用里取：`event_reply` 的输入里没有收件项目，从工具结果「posted … to <路径>」读出，结果里没有这一句的不计。「验收逃逸：」仍只认 `event_post`。

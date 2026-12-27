@@ -25,7 +25,7 @@
 租约文件、车道和 owner 检查与 Claude Code 会话是同一套。`event-poller.py` 会脱离 Codex 的钩子，用 `codex queue` 唤醒会话，通过 `codex app-server` 给以那条消息开头的会话起名，并继续运行；
 那条消息到达时，由 `event-wake-relay.py` 附上 Event 正文，或者把它拦下。
 
-`codex_transcript.py` 把 Codex 的会话记录换算成 Claude Code 会话记录的行，统计和引用工具调用的代码都读换算后的行；
+`codex_transcript.py` 把 Codex 的会话记录换算成 Claude Code 会话记录的行，统计和引用工具调用的代码都读换算后的行（会话结束钩子、L3、请求协助提醒、`agent-efficiency-retro`）；
 Codex 改了记录格式时，改这一个文件。`codex_handoff.py` 在 `PostCompact` 时运行，用这些行整理交接，交给 `compact_handoff.py` 保存。
 
 `codex-shell.sh` 定义 shell 函数 `codex`，由 `codex_config.py` 在 `~/.bashrc` 里加一行引入。它运行 `codex_launch.py`：

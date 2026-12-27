@@ -49,6 +49,10 @@ def _user_input_boundary(row):
 
 
 def _read_rows(path):
+    if os.environ.get("DRSG_HARNESS") == "codex":
+        import codex_transcript
+        return list(codex_transcript.rows(path, MAX_BYTES))[-MAX_LINES:]
+
     with open(path, "rb") as stream:
         stream.seek(0, os.SEEK_END)
         size = stream.tell()

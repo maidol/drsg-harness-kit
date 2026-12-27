@@ -152,7 +152,7 @@ def mine(transcript_path):
     n = 0
     started = time.time()
     truncated = False
-    with open(transcript_path, encoding="utf-8", errors="replace") as f:
+    with _common.open_transcript(transcript_path) as f:
         for line in f:
             n += 1
             session_scope = n <= MAX_LINES
@@ -191,7 +191,10 @@ def mine(transcript_path):
                         fp = t.get("input", {}).get("file_path") or t.get("input", {}).get("path")
                         if fp:
                             files[os.path.basename(fp)] += 1
-                    elif name == "Bash" and redact is not None:
+                    # Codex reads files with commands; codex_transcript.py names them.
+                    for fp in t.get("input", {}).get("reads") or ():
+                        files[os.path.basename(fp)] += 1
+                    if name == "Bash" and redact is not None:
                         # Mask the whole command first: cut to 40 characters
                         # before masking, a key is too short to be recognised.
                         cmd = redact(t.get("input", {}).get("command") or "")[0][:40]

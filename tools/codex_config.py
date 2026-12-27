@@ -29,7 +29,7 @@ import codex_rules
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 MARK = "# drsg-harness-kit"
 BEGIN, END = "<!-- drsg-harness-kit:codex:begin -->", "<!-- drsg-harness-kit:codex:end -->"
-SKILLS = ("codegraph", "diagram-conventions")
+SKILLS = ("codegraph", "diagram-conventions", "agent-efficiency-retro")
 HEADER = re.compile(r"\s*\[")
 RULES = """# Written by drsg-harness-kit (setup.sh --codex). The approval mode checks these commands;
 # other spellings of them are denied by codex-commit-guard.py.

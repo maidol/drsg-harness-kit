@@ -18,13 +18,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HOOKS = os.path.join(HERE, "templates", "hooks")
 POLLER = (os.path.join(HERE, "event-poller.py"), True, None)
 RELAY = (os.path.join(HERE, "event-wake-relay.py"), True, None)
+ENDING = (os.path.join(HOOKS, "session_end.py"), True, None)
 # event -> (script, needs a registered project, tools it judges)
 SCRIPTS = {
     "SessionStart": [(os.path.join(HOOKS, "session_start.py"), True, None), POLLER],
     "UserPromptSubmit": [RELAY, (os.path.join(HOOKS, "user_prompt.py"), True, None), POLLER],
     "PostToolUse": [RELAY],
-    "Stop": [POLLER],
-    "SessionEnd": [POLLER],
+    # The poller first: of several objections Codex gets one, and an Event is told only once.
+    "Stop": [POLLER, (os.path.join(HERE, "textual-tool-call-guard.py"), False, None),
+             (os.path.join(HERE, "reviewer-assist-stop-guard.py"), False, None)],
+    "SessionEnd": [POLLER, ENDING],
     "PostCompact": [(os.path.join(HERE, "codex_handoff.py"), True, None)],
     # Registered now, used later: every new event needs the user's trust again.
     "PreCompact": [],
@@ -87,8 +90,8 @@ def main():
                                 stdout=subprocess.PIPE, env=env)
                for script, needs_project, tools in SCRIPTS.get(event, [])
                if (root or not needs_project) and (tools is None or tool in tools)
-               # A sub-agent carries its parent's session id: Events are not for it.
-               and not (payload.get("agent_id") and (script, needs_project, tools) in (POLLER, RELAY))]
+               # A sub-agent carries its parent's session id: Events are not for it, nor is the end its parent's.
+               and not (payload.get("agent_id") and (script, needs_project, tools) in (POLLER, RELAY, ENDING))]
     outputs = []
     for child in running:
         try:

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Helpers shared by the installed SessionStart and UserPromptSubmit hooks."""
+import contextlib
 import hashlib
 import json
 import os
 import re
 import socket
+import sys
 import time
 
 API = "http://127.0.0.1:7700/rpc"
@@ -80,6 +82,20 @@ def telemetry(proj_dir, record):
 CODEX_EVENTS = ("本会话是 Codex 会话，对 Event 只读：可以看，可以用 event_post / event_reply 发送和回复；"
                 "除非用户明确要求，不要执行这些 Event，也不能关闭它们。"
                 "要接 Event，请用户改用 codex --no-daemon 启动（恢复会话用 codex --no-daemon resume）。")
+
+
+@contextlib.contextmanager
+def open_transcript(path):
+    """The lines of a session record, as Claude Code writes them."""
+    if os.environ.get("DRSG_HARNESS") == "codex":
+        # From Codex this file always runs in the kit's own tools/templates/hooks.
+        tools = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+        sys.path.insert(0, os.path.normpath(tools))
+        import codex_transcript
+        yield (json.dumps(row) for row in codex_transcript.rows(path))
+        return
+    with open(path, encoding="utf-8", errors="replace") as stream:
+        yield stream
 
 
 def codex_read_only():

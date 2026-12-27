@@ -62,6 +62,8 @@ RPC_TIMEOUT = 180  # digest.run is an LLM call; detached, so budget is loose
 
 # Project root = <proj>/.claude/hooks → up three levels.
 DRSG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), ".drsg")
+if os.environ.get("DRSG_HARNESS") == "codex":   # there this file runs from the kit, not from the project
+    DRSG_DIR = os.path.join(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), ".drsg")
 
 
 def log(msg):
@@ -184,7 +186,7 @@ def extract_tail(transcript_path):
         return ""
     if not transcript_path or not os.path.exists(transcript_path):
         return ""
-    with open(transcript_path, encoding="utf-8", errors="replace") as f:
+    with _common.open_transcript(transcript_path) as f:
         for line in f:
             line = line.strip()
             if not line:

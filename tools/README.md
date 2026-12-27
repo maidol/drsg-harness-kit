@@ -67,7 +67,8 @@ keeps running; `event-wake-relay.py` adds the text of the Events when
 that message arrives, or blocks it.
 
 `codex_transcript.py` turns a Codex session record into rows of a Claude Code transcript;
-whatever counts or quotes tool use reads those. When Codex changes its record format, this is
+whatever counts or quotes tool use reads those: the session-end hook, L3, the reviewer
+reminder and `agent-efficiency-retro`. When Codex changes its record format, this is
 the file to update. `codex_handoff.py` runs on `PostCompact`, builds the handoff from these rows
 and stores it with `compact_handoff.py`.
 

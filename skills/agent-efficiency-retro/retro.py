@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Claude Code 会话效率复盘：从 ~/.claude/projects 的 transcript 里统计「为什么慢」。
+"""会话效率复盘：从 Claude Code 或 Codex 的会话记录里统计「为什么慢」。
 
 用法:
   retro.py --project <目录名的 glob> [--since ISO|epoch] [--until ISO|epoch]
+  retro.py --agent codex --project <项目绝对路径> [--since …] [--until …]
 
   --project 匹配 ~/.claude/projects/ 下的目录名，例如 '-data-projects-sub2api*'
             （项目路径里的 / 和 . 都换成 -；worktree 会带 --claude-worktrees-<名>）。
   主会话 = 目录下的 *.jsonl；子代理 = */subagents/*.jsonl。
+  Codex 的记录按日期存放，按记录开头的工作目录挑选，子目录里开的会话也算；
+  先由 codex_transcript.py 换算成同样的行。
 
 只读 transcript，不写任何东西。口径见同目录 SKILL.md。
 """
@@ -17,6 +20,7 @@ import json
 import os
 import re
 import statistics
+import sys
 from datetime import datetime, timezone
 
 # 验收判定的写法见 claude/CROSS-PROJECT-REVIEW.md「原因类别」。
@@ -44,13 +48,45 @@ def parse_time(s):
     return float(s) if re.fullmatch(r'\d+(\.\d+)?', s) else ts(s)
 
 
-def load(path, since, until):
-    rows = []
+def codex_reader():
+    """codex_transcript.py：在仓库里就在旁边的 tools/，安装后在 ~/.drsg-memory/tools。"""
+    memory = os.environ.get('DRSG_MEM_DIR') or os.path.expanduser('~/.drsg-memory')
+    for tools in (os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..', 'tools'), os.path.join(memory, 'tools')):
+        if os.path.exists(os.path.join(tools, 'codex_transcript.py')):
+            sys.path.insert(0, tools)
+            import codex_transcript
+            return codex_transcript
+    raise SystemExit('找不到 codex_transcript.py：先运行 kit 的 setup.sh')
+
+
+def codex_files(reader, project):
+    """（主会话文件，子代理文件）。Codex 自己的审批会话（guardian）不算。"""
+    home = os.environ.get('CODEX_HOME') or os.path.expanduser('~/.codex')
+    project = os.path.realpath(os.path.expanduser(project))
+    mains, subs = [], []
+    for path in sorted(glob.glob(home + '/sessions/*/*/*/*.jsonl') + glob.glob(home + '/archived_sessions/*.jsonl')):
+        about = reader.about(path)
+        if not (os.path.realpath(about.get('cwd') or '/') + '/').startswith(project + '/'):
+            continue
+        source = about.get('source')
+        if not isinstance(source, dict):
+            mains.append(path)
+        elif source.get('subagent') != {'other': 'guardian'}:
+            subs.append(path)
+    return mains, subs
+
+
+def claude_rows(path):
     for line in open(path, errors='ignore'):
         try:
-            o = json.loads(line)
+            yield json.loads(line)
         except ValueError:
             continue
+
+
+def load(path, since, until, read=claude_rows):
+    rows = []
+    for o in read(path):
         t = o.get('timestamp')
         if not t:
             continue
@@ -127,14 +163,21 @@ def analyse(rows):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument('--agent', choices=('claude', 'codex'), default='claude')
     ap.add_argument('--project', required=True)
     ap.add_argument('--since')
     ap.add_argument('--until')
     a = ap.parse_args()
     since, until = parse_time(a.since), parse_time(a.until)
     base = os.path.expanduser('~/.claude/projects/')
-    mains = glob.glob(base + a.project + '/*.jsonl')
-    subs = glob.glob(base + a.project + '/*/subagents/*.jsonl')
+    read = claude_rows
+    if a.agent == 'codex':
+        reader = codex_reader()
+        base, read = 'Codex 会话，项目 ', lambda path: reader.rows(path, sys.maxsize)
+        mains, subs = codex_files(reader, a.project)
+    else:
+        mains = glob.glob(base + a.project + '/*.jsonl')
+        subs = glob.glob(base + a.project + '/*/subagents/*.jsonl')
     if not mains and not subs:
         raise SystemExit(f'没有匹配的 transcript：{base}{a.project}')
 
@@ -144,7 +187,7 @@ def main():
     span = []
     for kind, files in (('main', mains), ('sub', subs)):
         for f in files:
-            rows = load(f, since, until)
+            rows = load(f, since, until, read)
             if not rows:
                 continue
             span += [rows[0]['_t'], rows[-1]['_t']]
@@ -191,6 +234,8 @@ def main():
         if n == 'Read':
             reads[os.path.basename(i.get('file_path', ''))] += 1
         if n == 'Bash':
+            for path in i.get('reads') or ():      # Codex 用命令读文件
+                reads[os.path.basename(path)] += 1
             cmd = i.get('command', '')
             m = re.search(r'git (?:-C \S+ )?(status|diff|log|show)', cmd)
             if m:
