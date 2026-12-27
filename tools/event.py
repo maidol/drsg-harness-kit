@@ -301,6 +301,12 @@ class DeliveryIncomplete(RuntimeError):
         self.new_key, self.old_key = new, old
 
 
+class AlreadyPosted(RuntimeError):
+    def __init__(self, key, message):
+        super().__init__(message)
+        self.key = key
+
+
 def failure_report(error):
     if isinstance(error, FieldRejected):
         result = {"version": 1, "posted": False, "retryable": False, "errors": error.errors}
@@ -309,6 +315,9 @@ def failure_report(error):
               "retryable": False, "error_type": type(error).__name__}
     if isinstance(error, DeliveryIncomplete):
         result.update(key=error.new_key, unclosed=error.old_key)
+    if isinstance(error, AlreadyPosted):
+        result.update(posted=True, key=error.key,
+                      action="This same Event is already posted under this key; do not send it again.")
     return "EVENT_POST_STATUS " + json.dumps(result, sort_keys=True)
 
 
@@ -695,8 +704,6 @@ def post(target, pid, summary, kind, ref, from_project, token,
         target, sender_path, token, summary, ref, symbols, verb, plane,
         from_project, reply_to, supersedes)
     ts = int(time.time())
-    h = hashlib.sha1(summary.encode("utf-8")).hexdigest()[:6]
-    key = f"evt-{os.path.basename(target)}-{ts}-{h}"
     props = {"kind": kind, "status": "open", "summary": summary,
              "from_project": from_project, "from_path": sender_path,
              "from_session": os.environ.get("CLAUDE_SESSION_ID", ""),
@@ -726,14 +733,17 @@ def post(target, pid, summary, kind, ref, from_project, token,
         # gap in the graph.
         props["symbols_verified"] = not unverified
         props["graph_hint"] = graph_hint(symbols, verb, plane, not unverified)
+    # From everything the Event says: two short receipts in one second differ only in reply_to.
+    h = hashlib.sha1(json.dumps(props, sort_keys=True).encode()).hexdigest()[:6]
+    key = f"evt-{os.path.basename(target)}-{ts}-{h}"
     try:
         node = rpc("node.create", {"plane": PLANE, "key": key,
                                    "labels": ["Event"], "properties": props}, token)
     except Exception as e:
         if "conflict: external key" in str(e):
-            raise RuntimeError(
-                f"{key} 已经存在：同一秒内发了 summary 相同的 Event。如果是重试，"
-                f"先用 event_list 确认上一条有没有发出去；确实要再发，等一秒或者改一下 summary。") from e
+            raise AlreadyPosted(key, (
+                f"{key} 已经存在：同一秒内发了内容完全相同的 Event。如果是重试，"
+                f"先用 event_list 确认上一条有没有发出去；确实要再发，等一秒或者改一下 summary。")) from e
         raise
     if not (node or {}).get("id"):
         raise RuntimeError(f"node.create returned no record for {key} — "

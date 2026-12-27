@@ -108,6 +108,33 @@ class TestProtocol(unittest.TestCase):
         self.assertNotIn('symbols', props)
         self.assertEqual(self.graph.events['incoming']['properties']['status'], 'done')
 
+    def test_events_posted_in_the_same_second(self):
+        self.graph.events['second'] = self.graph.events['incoming']
+        self.graph.notify['second'] = SENDER
+        create, keys = self.graph.rpc, []
+
+        def rpc(method, params, token):
+            if method == 'node.create':
+                if params['key'] in keys:
+                    raise RuntimeError('conflict: external key ' + params['key'])
+                keys.append(params['key'])
+            return create(method, params, token)
+
+        with patch.object(ev, 'rpc', rpc), patch.object(ev.time, 'time', lambda: 1770000000):
+            for key in ('incoming', 'second'):
+                result = self.frame('event_reply', {'event_key': key, 'summary': 'received'})
+                self.assertFalse(result['isError'], result)
+            for ref in ('a.md', 'b.md'):
+                result = self.frame('event_post', self.post_args(summary='received', ref=ref))
+                self.assertFalse(result['isError'], result)
+            again = self.frame('event_reply', {'event_key': 'second', 'summary': 'received'})
+        self.assertTrue(again['isError'])
+        self.assertEqual(again['content'][0]['text'], 'EVENT_POST_STATUS ' + json.dumps({
+            'action': 'This same Event is already posted under this key; do not send it again.',
+            'error_type': 'AlreadyPosted', 'key': keys[1], 'posted': True, 'retryable': False, 'version': 1}))
+        self.assertEqual([len(keys), len(set(keys))], [4, 4])
+        self.assertRegex(keys[0], r'^evt-reviewer-1770000000-[0-9a-f]{6}$')
+
     def test_reply_rejects_own_missing_and_inconsistent_sources(self):
         for key in ('mine', 'absent'):
             with self.subTest(key=key):

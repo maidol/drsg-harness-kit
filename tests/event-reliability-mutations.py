@@ -21,6 +21,8 @@ MUTATIONS = [
     ('ignore-node-record', 'tools/event.py', '    if not (node or {}).get("id"):', '    if False:', ['python3', '-I', 'tests/event-reliability.py', 'TestProtocol.test_missing_node_or_notify_never_claims_success'], {}),
     ('ignore-notify-record', 'tools/event.py', '    if not edge:', '    if False:', ['python3', '-I', 'tests/event-reliability.py', 'TestProtocol.test_missing_node_or_notify_never_claims_success'], {}),
     ('duplicate-delivery', 'tools/event.py', '    return report(result, target)', '    post(target, pid, summary, kind, ref, os.path.basename(sender), token, from_path=sender, reply_to=event_key)\n    return report(result, target)', ['python3', '-I', 'tests/event-reliability.py', 'TestProtocol.test_reply_uses_incoming_sender_and_never_closes_it'], {}),
+    ('key-from-summary', 'tools/event.py', 'json.dumps(props, sort_keys=True)', 'summary', ['python3', '-I', 'tests/event-reliability.py', 'TestProtocol.test_events_posted_in_the_same_second'], {}),
+    ('duplicate-is-unknown', 'tools/event.py', '            raise AlreadyPosted(key, (', '            raise RuntimeError((', ['python3', '-I', 'tests/event-reliability.py', 'TestProtocol.test_events_posted_in_the_same_second'], {}),
     ('no-native-deny', 'tools/templates/hooks/event_retry_guard.py', '"permissionDecision": "deny"', '"permissionDecision": "allow"', ['python3', '-I', 'tests/fixtures/event-reliability-native.py', 'stop'], {}),
     ('no-native-stop', 'tools/templates/hooks/event_retry_guard.py', '"continue": False', '"continue": True', ['python3', '-I', 'tests/fixtures/event-reliability-native.py', 'stop'], {}),
 ]

@@ -1495,7 +1495,8 @@ diff/tree document; do not invent code-graph symbols or commit early for indexin
 Parameter refusals carry an `EVENT_POST_ERROR` JSON envelope with `posted=false`,
 field errors and safe correction guidance. `EVENT_POST_STATUS` distinguishes a
 known delivered message whose old Event could not be closed (`posted=true`)
-from an uncertain outcome (`posted="unknown"`). Neither permits blind resend.
+or an identical Event already posted in the same second (`posted=true`, `error_type`
+`AlreadyPosted`, `key` names it) from an uncertain outcome (`posted="unknown"`). Neither permits blind resend.
 The guard stops another send on that routing chain within the same prompt even
 if `supersedes` is removed; read-only `event_list` is not blocked. Reconcile the
 outcome before a new user prompt resumes sending.

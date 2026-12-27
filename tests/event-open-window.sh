@@ -290,11 +290,8 @@ if should_run("CLI event.py post resolves symlink alias"):
               for n in cli_post_events))
 
 # The daemon raises on an invalid NOTIFY destination; the orphan must be deleted.
-import hashlib
 if should_run("edge failure removes orphan node"):
     edge_summary = "edge failure orphan test"
-    edge_key = "evt-recipient-1770000000-" + hashlib.sha1(
-        edge_summary.encode("utf-8")).hexdigest()[:6]
     original_time = ev.time.time
     try:
         ev.time.time = lambda: 1770000000
@@ -306,16 +303,15 @@ if should_run("edge failure removes orphan node"):
             edge_error = str(error)
     finally:
         ev.time.time = original_time
+    edge_key = edge_error.split()[0]
     remaining = ev.rpc("node.get", {"plane": "memory", "key": edge_key}, token)
     check("edge failure removes orphan node",
-          remaining is None and "没发出去" in edge_error and
+          edge_key.startswith("evt-recipient-1770000000-") and remaining is None and "没发出去" in edge_error and
           "已删除刚建的节点" in edge_error and "可以直接重发" in edge_error)
 
 # Freeze the key so the second post collides with the first one.
 if should_run("duplicate key is explained and preserves first Event"):
     duplicate_summary = "duplicate event test"
-    duplicate_key = "evt-recipient-1770000001-" + hashlib.sha1(
-        duplicate_summary.encode("utf-8")).hexdigest()[:6]
     original_time = ev.time.time
     try:
         ev.time.time = lambda: 1770000001
@@ -329,6 +325,7 @@ if should_run("duplicate key is explained and preserves first Event"):
             duplicate_error = str(error)
     finally:
         ev.time.time = original_time
+    duplicate_key = duplicate_error.split()[0]
     first_node = ev.rpc("node.get", {"plane": "memory", "key": duplicate_key}, token)
     first_props = (first_node or {}).get("properties") or {}
     check("duplicate key is explained and preserves first Event",

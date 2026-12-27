@@ -935,7 +935,8 @@ python3 -I tests/event-wake-relay-native-mutations.py --control broken
 文档，不编造尚未入图的符号，也不为建图提前提交。
 
 参数拒绝返回 `EVENT_POST_ERROR` JSON：`posted=false`、错误字段与安全修正提示。
-`EVENT_POST_STATUS` 区分新单已投递但旧单未关（`posted=true`）和结果不确定
+`EVENT_POST_STATUS` 区分新单已投递但旧单未关（`posted=true`）、同一秒内已发过一条完全相同的
+Event（`posted=true`，`error_type` 为 `AlreadyPosted`，`key` 是那一条）和结果不确定
 （`posted="unknown"`）；两者都不能盲目重发，同一提示内同一路由链的再次发送
 也会停止，即使删掉supersedes也不重投。只读event_list不受影响，核实后由新用户提示恢复。
 
