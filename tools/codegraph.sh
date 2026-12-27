@@ -683,6 +683,13 @@ install() {
   echo "nobody queries is indistinguishable from no plane at all."
 }
 
+# A project that uses Codex has a code graph block of its own in AGENTS.md.
+refresh_codex() {
+  local config="${DRSG_MEM_DIR:-$HOME/.drsg-memory}/tools/codex_config.py"
+  [ -f "$config" ] || return 0
+  python3 "$config" refresh || echo "   WARNING: Codex settings not refreshed (see above)" >&2
+}
+
 # Announce this repository to codegraph-router.py, the one MCP server that
 # reaches every graph. Appending here rather than asking the operator to
 # remember: a repo that is digested, running and documented but unlisted is
@@ -835,13 +842,13 @@ PY
 }
 
 case "$cmd" in
-  install) install ;;
+  install) install; refresh_codex ;;
   doctor)  echo "=== $REPO"; doctor ;;
   start)   start ;;
   stop)    stop ;;
   restart) read_config; require_bin; stop; start ;;
   status)  status ;;
-  rules)   rules ;;
+  rules)   rules; refresh_codex ;;
   hook)    hook ;;
   logs)    tail -f "$LOG" ;;
   *) echo "usage: $0 {install|start|stop|restart|status|rules|hook|doctor|logs} [--dir PATH] [--port N] [--force]"; exit 1 ;;

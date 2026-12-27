@@ -32,6 +32,14 @@ def _config_path():
     return os.path.join(memory_dir, "commit-auth.json")
 
 
+def compact_opt_out_path(project_dir):
+    """The file whose presence turns the compact block off for a project."""
+    config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.join(
+        os.path.expanduser("~"), ".config")
+    key = hashlib.sha256(_real(project_dir).encode("utf-8")).hexdigest()
+    return os.path.join(config_home, "drsg", "compact-instructions-opt-outs", key)
+
+
 def configured_reviewer(config_path):
     """Return the configured reviewer realpath, or None when inactive."""
     try:

@@ -484,7 +484,7 @@ Then start `codex` in the project once and choose to trust the 3 hooks it lists.
 ~/.drsg-memory/tools/install.sh --audit
 ```
 
-What is written, all of it under your home directory: `~/.codex/hooks.json`, a few marked entries in `~/.codex/config.toml` (three MCP servers and the instruction file limits), a marked block in `~/.codex/AGENTS.md`, the rule files that block names in `~/.codex/drsg/`, `~/.codex/rules/drsg.rules`, two links in `~/.agents/skills/`, and the project list `~/.drsg-memory/codex.json`. Your other settings stay as they are, and an entry you defined yourself is kept and reported. The memory token is not copied into the Codex configuration.
+In the project only `AGENTS.md` is written; the rest is under your home directory: `~/.codex/hooks.json`, a few marked entries in `~/.codex/config.toml` (three MCP servers and the instruction file size), a marked block in `~/.codex/AGENTS.md`, the rule files that block names in `~/.codex/drsg/`, `~/.codex/rules/drsg.rules`, two links in `~/.agents/skills/`, and the project list `~/.drsg-memory/codex.json`. Your other settings stay as they are, and an entry you defined yourself is kept and reported. The memory token is not copied into the Codex configuration.
 
 | | Claude Code | Codex |
 |---|---|---|
@@ -494,12 +494,14 @@ What is written, all of it under your home directory: `~/.codex/hooks.json`, a f
 | Commit on a review verdict | with your global exception | not yet |
 | `git -C dir commit` | runs | runs, as `cd dir && git commit` |
 | A commit with variables, redirections or a subshell | the permission mode decides | denied, with the spelling that works, because Codex's rules cannot see it |
-| Project instructions | `CLAUDE.md` | `CLAUDE.md`, unless the project has an `AGENTS.md` |
+| Project instructions | `CLAUDE.md` | `AGENTS.md`; the kit writes the same rules to both |
 | Compact handoff, status line, model menu, to-do poller | yes | no |
 
 - In a repository that is not on the list, only the credential file guard and the commit check run. Its own `.drsg/env` and `.claude/hooks/` are ignored.
 - The user-level rules are the ones Claude Code gets, worded for Codex: its tool names, its paths, and no commits on a review verdict. The two sets do not refer to each other, and each `setup.sh` run updates both.
-- Your own text in `~/.claude/CLAUDE.md` is not copied. Put what Codex should follow in `~/.codex/AGENTS.md`, outside the marked block.
+- The project's `AGENTS.md` gets the blocks `CLAUDE.md` has: Events, compact handoff, archive paths and code graph, each between markers. Text outside them is yours and stays. A new file is kept out of git (`.git/info/exclude`) when `CLAUDE.md` is ignored; in a tracked file the blocks show up in `git diff`. `--no-compact-instructions` and `--no-superpowers-docs` apply to both files; in `AGENTS.md` the first one takes out the Event block too.
+- If `CLAUDE.md` contains `@AGENTS.md`, or both names are one file, the project rules are not written and `--codex` says why: Claude Code would read both sets. Remove the import, copy over what you need, and run `--codex` again.
+- Your own text in `~/.claude/CLAUDE.md` and in a project's `CLAUDE.md` is not copied. Put what Codex should follow in `~/.codex/AGENTS.md`, outside the marked block.
 - claude-code-router can replace or delete `~/.codex/config.toml` when its Codex profile is turned off. Trust records and MCP servers go with it: run `--codex` again and trust the hooks again.
 
 ## Recover the to-do poller after reconnect

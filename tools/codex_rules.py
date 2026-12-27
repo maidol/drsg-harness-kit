@@ -68,6 +68,32 @@ EXECUTION = [
     ("通过 `drsg-event-post` 跨项目交接", "通过 `event_post` 跨项目交接"),
     ("旧 `event_post` 和结构化 `commit_auth_post` 仍须设置 `reply_to`", "用 `event_post` 时须自己设置 `reply_to`"),
 ]
+ARCHIVE = [
+    ("写这些归档文件用 Write/Edit，不用 Bash 的 heredoc 或重定向。带审核方仓库路径的 Bash 命令单独发一条",
+     "写这些归档文件用 `apply_patch`，不用 shell 的 heredoc 或重定向。带审核方仓库路径的 shell 命令单独发一条"),
+]
+GRAPH = [
+    ("<!-- rules=@RULES_VERSION@ — regenerate with `@CTL@ rules --dir @REPO@` -->",
+     "<!-- regenerate with `setup.sh --codex @REPO@` -->"),
+    ("""This repository is folded into the **`@PLANE@`** plane, re-folded on every
+commit, and served by the `drsg-watch` MCP tools on `http://@ADDR@/mcp`. It
+models: @LABELS@. For its current size and the commit it is synced up to, ask
+`describe_plane` or run""",
+     """This repository has a code graph, re-folded on every commit and served by the
+`graph_*` tools of the `codegraph` MCP server. For what it models, its current
+size and the commit it is synced up to, ask `describe_plane` or run"""),
+    ("""**Every call must pass `plane: "@PLANE@"`.** The tools default to `startup`,
+which is an empty plane, and its answer — `no symbol matches` — is
+indistinguishable from the graph genuinely not knowing. In the first audit of
+this setup, plane addressing accounted for 6 of the 8 empty answers; only 2
+were real gaps.""",
+     """**Every call must pass `repo: "@NAME@"`.** That also picks the plane, so never
+look for one to pass. `graph_repos` lists the other repositories that can be
+asked the same way."""),
+    ("Naming a file sends the answer to `Read`; naming a symbol goes to\nthe graph.",
+     "Naming a file means reading the file; naming a symbol goes to\nthe graph."),
+]
+VERBS = re.compile(r"`(context|impact|trace|describe|snippet|grep|describe_plane|cypher)`")
 INLINE = {"MAIN-BRANCH-WORKFLOW.md": MAIN_BRANCH, "AGENT-EFFICIENCY.md": EFFICIENCY}
 FILES = {"AGENT-EFFICIENCY-TESTING.md": TESTING, "AGENT-EFFICIENCY-OPERATIONS.md": OPERATIONS,
          "CROSS-PROJECT-EXECUTION.md": EXECUTION}
@@ -84,6 +110,15 @@ def reword(text, table, name):
         else:
             text = text.replace(old, new)
     return text.strip() + "\n"
+
+
+def graph(template, project, ctl):
+    """The code graph block for `project`, with the names the `codegraph` server uses."""
+    text = VERBS.sub(r"`graph_\1`", reword(template, GRAPH, "codegraph-rules.md").strip())
+    for marker, value in (("@BEGIN@", "<!-- drsg-codegraph:begin -->"), ("@END@", "<!-- drsg-codegraph:end -->"),
+                          ("@CTL@", ctl), ("@REPO@", project), ("@NAME@", os.path.basename(project))):
+        text = text.replace(marker, value)
+    return text
 
 
 def rule(source, name, home="~/.codex"):

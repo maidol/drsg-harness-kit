@@ -67,7 +67,11 @@ and pull request spellings they cannot.
 
 `codex_rules.py` makes the Codex wording of the shared rules in `claude/*.md`, which
 `setup.sh` copies next to the tools. Edit only `claude/*.md`. When a sentence its table
-replaces has changed, `tests/codex-config.sh` fails; update the table with it.
+replaces has changed, `tests/codex-config.sh` or `tests/codex-agents.sh` fails; update the table with it.
+
+`codex_agents.py` writes a project's `AGENTS.md`: the blocks `CLAUDE.md` gets, made from
+the same templates in `tools/templates/`. `codegraph.sh rules` and the opt-out options of
+`install.sh` update it too.
 
 It also links the kit's skills from `CLAUDE_SKILLS_DIR` (default `~/.claude/skills`).
 This prints what is missing, including hooks not trusted yet:

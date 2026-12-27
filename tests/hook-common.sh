@@ -217,12 +217,9 @@ def template_install_audit():
 
 
 def event_block_size():
-    source = (root / "tools/install.sh").read_text(encoding="utf-8")
-    match = re.search(r'block = f"""(.*?)"""', source, re.S)
-    assert match, "generated Event block was not found"
-    generated = match.group(1).replace("{BEGIN}", "<!-- drsg-memory:events:begin -->")
-    generated = generated.replace("{END}", "<!-- drsg-memory:events:end -->")
-    generated = generated.replace("{plane}", "memory").replace("{tools_dir}", "tools")
+    generated = (root / "tools/templates/cross-project-events.md").read_text(encoding="utf-8").rstrip("\n")
+    assert generated.startswith("<!-- drsg-memory:events:begin -->\n"), generated[:40]
+    assert generated.endswith("\n<!-- drsg-memory:events:end -->"), generated[-40:]
     assert len(generated) <= 700, f"Event block template is {len(generated)} characters"
     for description, fragments in (
         ("Event not Fact", ("`Event`", "`Fact`", "not")),
@@ -236,7 +233,7 @@ def event_block_size():
 
 def event_block_reinstall():
     source = (root / "tools/install.sh").read_text(encoding="utf-8")
-    match = re.search(r'python3 - "\$PROJECT_DIR" "\$PLANE" "\$TOOLS_DIR" <<\'PYEOF\'\n(.*?)\nPYEOF', source, re.S)
+    match = re.search(r'python3 - "\$PROJECT_DIR" "\$PLANE" "\$TOOLS_DIR" "\$TEMPLATES/cross-project-events.md" <<\'PYEOF\'\n(.*?)\nPYEOF', source, re.S)
     assert match, "generated Event block writer was not found"
     script = match.group(1)
     with tempfile.TemporaryDirectory() as td:
@@ -248,7 +245,8 @@ def event_block_reinstall():
         )
         for _ in range(2):
             result = subprocess.run(
-                [sys.executable, "-", str(project), "memory", str(root / "tools")],
+                [sys.executable, "-", str(project), "memory", str(root / "tools"),
+                 str(root / "tools/templates/cross-project-events.md")],
                 input=script, text=True, capture_output=True, timeout=5,
             )
             assert result.returncode == 0, f"generated writer failed: {result.stderr}"
@@ -260,6 +258,7 @@ def event_block_reinstall():
             "<!-- drsg-memory:events:end -->", 1
         )[0]
         assert "old generated text" not in section
+        assert "\n- Receiving: open Events appear at session start; no call is needed.\n" in section, section
         assert len(section.strip()) <= 700, f"installed Event block is {len(section.strip())} characters"
 
 

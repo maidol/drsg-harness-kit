@@ -18,6 +18,7 @@ import shlex
 import sys
 import tempfile
 
+import codex_agents
 import codex_project
 import codex_rules
 
@@ -82,8 +83,12 @@ def tool(name, *args):
     return " ".join(["python3", shlex.quote(os.path.join(TOOLS, name))] + list(args))
 
 
+# Written by earlier versions: made Codex read CLAUDE.md. Only ever removed.
+RETIRED = {"project_doc_fallback_filenames": ["CLAUDE.md"]}
+
+
 def top_keys():
-    return {"project_doc_fallback_filenames": ["CLAUDE.md"], "project_doc_max_bytes": 131072}
+    return {"project_doc_max_bytes": 131072}
 
 
 def tables():
@@ -154,7 +159,12 @@ def foreign(data, owned):
 def toml_edit(text, enable):
     """(new text, names left alone because the user defined them)."""
     before, lines, yours = parse(text), text.splitlines(), []
-    owned = {}
+    owned, retired = {}, {}
+    for key, value in RETIRED.items():
+        at = key_line(lines, key, 0, MARK)
+        if at is not None:
+            del lines[at]
+            retired[key] = value
     for key, value in reversed(list(top_keys().items())):
         at = key_line(lines, key, 0, MARK)
         if at is None and key in before:
@@ -192,7 +202,8 @@ def toml_edit(text, enable):
     after = parse(after_text)
     kept = all((lookup(after, table) or {}).get(key) == value for table, values in owned.items()
                for key, value in values.items())
-    if foreign(before, owned) != foreign(after, owned) or enable and not kept:
+    ours = dict(owned, **{"": dict(owned.get("", {}), **retired)})
+    if foreign(before, ours) != foreign(after, ours) or enable and not kept:
         raise ValueError("config.toml has a layout this script cannot edit safely")
     return (text if after == before else after_text), yours
 
@@ -276,7 +287,7 @@ def edits(enable):
     return out, yours
 
 
-def apply(enable):
+def apply(enable, project_plans):
     changes, yours = edits(enable)
     for path, (old, new) in changes.items():
         if old != new:
@@ -296,6 +307,9 @@ def apply(enable):
             os.unlink(link)
     for name in yours if enable else ():
         print("   kept your own %s in config.toml; the kit's was not written" % name)
+    for project, planned in project_plans:
+        for line in codex_agents.apply(project, planned):
+            print("   " + line)
 
 
 # ---- check ------------------------------------------------------------------
@@ -328,6 +342,7 @@ def check():
     try:
         changes, yours = edits(True)
         waiting = untrusted()
+        rules = [codex_agents.check(path, TOOLS) for path in projects if os.path.isdir(path)]
     except (ValueError, ImportError, AttributeError) as exc:
         return [(False, "Codex configuration cannot be read (%s)" % type(exc).__name__)]
     for path, (old, new) in changes.items():
@@ -337,11 +352,19 @@ def check():
         out.append((False, "Codex hooks not trusted: %s; start codex and trust them "
                            "(codex exec skips untrusted hooks silently)" % ", ".join(waiting)))
     out += [(True, "note: config.toml has your own %s; the kit's is not used" % name) for name in yours]
-    out += [(True, "note: %s has AGENTS.md, so Codex does not read its CLAUDE.md" % path)
-            for path in projects if os.path.isfile(os.path.join(path, "AGENTS.md"))]
+    out += [(False, line) for line in rules if line]
+    if "CLAUDE.md" in (parse(read(os.path.join(codex_home(), "config.toml")) or "")
+                       .get("project_doc_fallback_filenames") or ()):
+        out.append((True, "note: project_doc_fallback_filenames in config.toml makes Codex read CLAUDE.md "
+                          "where there is no AGENTS.md"))
     if os.path.exists(os.path.join(codex_home(), "AGENTS.override.md")):
         out.append((True, "note: AGENTS.override.md hides the kit's rules in AGENTS.md"))
     return out or [(True, "Codex configuration in place for %d project(s)" % len(projects))]
+
+
+def plans(projects, enable=True):
+    """What to do to each AGENTS.md, worked out before any file is written."""
+    return [(path, codex_agents.plan(path, TOOLS, enable)) for path in projects if os.path.isdir(path)]
 
 
 def main(argv):
@@ -353,7 +376,7 @@ def main(argv):
     projects = codex_project.projects()
     if argv == ["refresh"]:
         if projects:
-            apply(True)
+            apply(True, plans(projects))
         return 0
     if len(argv) != 2 or argv[0] not in ("on", "off"):
         print(__doc__, file=sys.stderr)
@@ -366,7 +389,7 @@ def main(argv):
         projects = projects + ([] if project in projects else [project])
     else:
         projects = [path for path in projects if path != project]
-    apply(bool(projects))
+    apply(bool(projects), plans(projects) + ([] if argv[0] == "on" else plans([project], False)))
     write(codex_project.registry_path(), json.dumps({"projects": projects}, indent=2) + "\n" if projects else None)
     return 0
 

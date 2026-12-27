@@ -45,6 +45,8 @@ def fresh(config=None, hooks=None, agents=None):
         os.makedirs(path, exist_ok=True)
     for path in (A, B):
         open(path + "/.drsg/env", "w").close()
+        if os.path.exists(path + "/AGENTS.md"):
+            os.unlink(path + "/AGENTS.md")
     put(MEM + "/env", "\n".join(("DRSG_TOKEN=" + SECRET, "DRSG_API=http://127.0.0.1:7711/rpc", "")))
     put(HOME + "/.claude/AGENT-EFFICIENCY.md", "THE-OTHER-TOOLS-COPY\n")
     for name, text in (("config.toml", config), ("hooks.json", hooks), ("AGENTS.md", agents)):
@@ -85,10 +87,10 @@ start = tree()
 check("A1 exit code", run("on", A)[0], 0)
 config = tomllib.loads(get("config.toml"))
 servers = config.pop("mcp_servers")
-limits = [config.pop("project_doc_fallback_filenames"), config.pop("project_doc_max_bytes")]
+limits = [config.pop("project_doc_fallback_filenames", None), config.pop("project_doc_max_bytes")]
 check("A2 the gateway's values are unchanged", config, tomllib.loads(GATEWAY))
 check("A2 its comments too", [line for line in GATEWAY.splitlines() if line not in get("config.toml").splitlines()], [])
-check("A3 instruction limits", limits, [["CLAUDE.md"], 131072])
+check("A3 instruction limits", limits, [None, 131072])
 check("A3 servers", sorted(servers), ["codegraph", "drsg", "drsg-events"])
 check("A3 the memory server follows DRSG_API", servers["drsg"],
       {"url": "http://127.0.0.1:7711/mcp", "http_headers_helper": "python3 %s/codex-mcp.py headers" % TOOLS})
@@ -199,8 +201,9 @@ run("on", A)
 trust(0)
 check("E3 all in place", run("check"), (0, "ok   Codex configuration in place for 1 project(s)\n"))
 put(A + "/AGENTS.md", "x\n")
-check("E4 AGENTS.md hides CLAUDE.md", run("check"), (0, "ok   note: %s has AGENTS.md, so Codex does not read its CLAUDE.md\n" % A))
-os.unlink(A + "/AGENTS.md")
+check("E4 an AGENTS.md without the kit's rules", run("check"),
+      (1, "FAIL %s/AGENTS.md: kit rules missing or outdated; run setup.sh --codex %s\n" % (A, A)))
+run("refresh")
 os.unlink(CODEX + "/config.toml")
 check("E5 the gateway deleted config.toml", run("check"), (1,
       "FAIL %s/config.toml: kit settings missing or outdated; run setup.sh --codex %s\n" % (CODEX, A)

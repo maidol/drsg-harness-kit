@@ -53,7 +53,8 @@
 #   --model-picker    source claude-model-picker.sh from ~/.bashrc, so an
 #                     interactive `claude` asks which model to use first (opt-in)
 #   --codex DIR       also use the kit from Codex in DIR: hooks, MCP servers and
-#                     rules under ~/.codex (opt-in; DIR needs the memory layer)
+#                     rules under ~/.codex, project rules in DIR/AGENTS.md
+#                     (opt-in; DIR needs the memory layer)
 #   --no-codex DIR    stop using it there; the last project removes all of it
 #   --lane-statusline show the declared Event lane in the status line; with
 #                     claude-hud this allows its --extra-cmd (opt-in). Without

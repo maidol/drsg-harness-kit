@@ -28,6 +28,7 @@ check "S2 both rule files reach Codex" "$(grep -cE '^# (Agent 执行效率|主�
 check "S2 the rule files, from the installed sources" "$(cd "$CX/drsg" 2>/dev/null && ls)" \
   "$(printf 'AGENT-EFFICIENCY-OPERATIONS.md\nAGENT-EFFICIENCY-TESTING.md\nCROSS-PROJECT-EXECUTION.md')"
 check "S2 the sources are the kit's" "$(diff -r "$REPO/claude" "$HOME/.drsg-memory/claude" 2>&1)" ""
+check "S2 the project's AGENTS.md" "$(grep -c '^## Cross-project Events$' "$P/AGENTS.md" 2>/dev/null)" 1
 check "S2 the audit line" "$(codex_layer)" "$(printf 'False\nCodex hooks not trusted: SessionStart, UserPromptSubmit, PreToolUse; start codex and trust them (codex exec skips untrusted hooks silently)')"
 for event in session_start user_prompt_submit pre_tool_use; do
   printf '\n[hooks.state."%s/hooks.json:%s:0:0"]\ntrusted_hash = "sha256:x"\n' "$CX" "$event" >>"$CX/config.toml"
@@ -49,6 +50,7 @@ check "S4 not with --all-projects" "$(setup --all-projects --codex "$P"; cat "$T
 check "S4 a project without the memory layer" "$(setup --codex "$T"; grep ERROR "$T/out")" \
   "$(printf '1\nERROR: %s has no memory layer yet; run setup.sh --project first' "$T")"
 check "S5 --no-codex" "$(setup --no-codex "$P")" 0
+check "S5 the project is as before" "$(find "$P" -type f)" "$P/.drsg/env"
 check "S5 leaves only Codex's own trust records" \
   "$(find "$CX" "$HOME/.agents" "$HOME/.drsg-memory/codex.json" ! -type d 2>/dev/null; grep -vE '^(\[hooks\.state\.|trusted_hash|$)' "$CX/config.toml")" \
   "$CX/config.toml"

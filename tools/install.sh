@@ -202,6 +202,13 @@ if tracked:
 PYEOF
 }
 
+# The same switches apply to the AGENTS.md of a project that uses Codex.
+refresh_codex() {
+  [ -f "$TOOLS_DIR/codex_config.py" ] || return 0
+  python3 "$TOOLS_DIR/codex_config.py" refresh ||
+    echo "   WARNING: Codex settings not refreshed (see above)" >&2
+}
+
 # Anchored on the last option rather than a line number: the header grows, and
 # a stale number truncates the help text silently instead of failing.
 usage() { sed -n '2,/^#   -h, --help$/p' "${BASH_SOURCE[0]}"; }
@@ -236,7 +243,8 @@ if [ -n "$COMPACT_ACTION" ]; then
   fi
   [ -d "$COMPACT_PROJECT" ] || { echo "ERROR: project directory does not exist: $COMPACT_PROJECT" >&2; exit 1; }
   manage_compact_instructions "$COMPACT_PROJECT" "$COMPACT_ACTION"
-  exit $?
+  refresh_codex
+  exit 0
 fi
 
 if [ -n "$SUPERPOWERS_ACTION" ]; then
@@ -264,6 +272,7 @@ elif result["warning"]:
 else:
     print("Superpowers docs " + ("disabled" if action == "off" else "enabled"))
 PYEOF
+  refresh_codex
   exit 0
 fi
 
@@ -592,12 +601,12 @@ fi
 # copies. A project that already documents Events in its own words is left
 # alone — hand-written project docs outrank a generated block.
 echo "== documenting the Event channel in $PROJECT_DIR/CLAUDE.md"
-python3 - "$PROJECT_DIR" "$PLANE" "$TOOLS_DIR" <<'PYEOF'
+python3 - "$PROJECT_DIR" "$PLANE" "$TOOLS_DIR" "$TEMPLATES/cross-project-events.md" <<'PYEOF'
 import hashlib
 import os
 import sys
 
-proj_dir, plane, tools_dir = sys.argv[1], sys.argv[2], sys.argv[3]
+proj_dir, plane, tools_dir, events_template = sys.argv[1:]
 config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
 marker = os.path.join(config_home, "drsg", "compact-instructions-opt-outs",
                       hashlib.sha256(os.path.realpath(proj_dir).encode("utf-8")).hexdigest())
@@ -607,16 +616,8 @@ if os.path.exists(marker):
 BEGIN = "<!-- drsg-memory:events:begin -->"
 END = "<!-- drsg-memory:events:end -->"
 
-block = f"""{BEGIN}
-## Cross-project Events
-
-- Record work for another project as an `Event`, not a `Fact`.
-- Use `drsg-events` MCP tools; do not write Cypher by hand.
-- Reply to incoming Events with `event_reply`; use `event_post` for independent work or explicit replacement.
-- For code, pass `symbols` and `verb` as fields, never in `summary`.
-- Receiving: open Events appear at session start; no call is needed.
-- In agent sessions, never run `event.py` via Bash.
-{END}"""
+with open(events_template, encoding="utf-8") as fh:
+    block = fh.read().rstrip("\n")
 
 path = os.path.join(proj_dir, "CLAUDE.md")
 existing = ""

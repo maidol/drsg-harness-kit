@@ -277,7 +277,7 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。项�
 ~/.drsg-memory/tools/install.sh --audit
 ```
 
-写入的内容都在你的主目录下：`~/.codex/hooks.json`、`~/.codex/config.toml` 里几处带标记的条目（三个 MCP 服务和规则文件的读取设置）、`~/.codex/AGENTS.md` 里一个带标记的小节、这一节引用的规则文件 `~/.codex/drsg/`、`~/.codex/rules/drsg.rules`、`~/.agents/skills/` 下两个链接，以及项目名单 `~/.drsg-memory/codex.json`。其他设置不动；你自己定义过的同名条目会保留并提示。记忆服务的 token 不会写进 Codex 配置。
+项目里只写 `AGENTS.md`，其余都在你的主目录下：`~/.codex/hooks.json`、`~/.codex/config.toml` 里几处带标记的条目（三个 MCP 服务和规则文件的大小上限）、`~/.codex/AGENTS.md` 里一个带标记的小节、这一节引用的规则文件 `~/.codex/drsg/`、`~/.codex/rules/drsg.rules`、`~/.agents/skills/` 下两个链接，以及项目名单 `~/.drsg-memory/codex.json`。其他设置不动；你自己定义过的同名条目会保留并提示。记忆服务的 token 不会写进 Codex 配置。
 
 | | Claude Code | Codex |
 |---|---|---|
@@ -287,12 +287,14 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。项�
 | 按验收判定提交 | 有全局例外时可以 | 还不可以 |
 | `git -C 目录 commit` | 正常执行 | 正常执行，实际运行的是 `cd 目录 && git commit` |
 | 带变量、重定向或子 shell 的提交命令 | 由权限模式决定 | 拒绝，并提示可用的写法，因为 Codex 的规则看不到它 |
-| 项目规则 | `CLAUDE.md` | `CLAUDE.md`；项目有 `AGENTS.md` 时只读后者 |
+| 项目规则 | `CLAUDE.md` | `AGENTS.md`；kit 在两份里写同样的规则 |
 | 压缩交接、状态栏、模型菜单、待办轮询 | 有 | 没有 |
 
 - 不在名单里的仓库，只有凭据文件守卫和提交检查生效；它自带的 `.drsg/env` 和 `.claude/hooks/` 会被忽略。
 - 用户级规则和 Claude Code 用的是同一套，只是换成了 Codex 的写法：工具名、文件路径，以及不按验收判定提交。两套互不引用，每次运行 `setup.sh` 都会一起更新。
-- 你自己写在 `~/.claude/CLAUDE.md` 里的内容不会复制过去。要让 Codex 遵守的，写进 `~/.codex/AGENTS.md`，放在标记小节之外。
+- 项目的 `AGENTS.md` 会得到和 `CLAUDE.md` 一样的几段：Event、压缩交接、归档路径、代码图，各有标记围住；标记之外是你自己的内容，不会动。`CLAUDE.md` 被 git 忽略时，新建的 `AGENTS.md` 也会被忽略（写进 `.git/info/exclude`）；文件已被 git 跟踪时，这几段会出现在 `git diff` 里。`--no-compact-instructions` 和 `--no-superpowers-docs` 对两份都有效，前者还会去掉 `AGENTS.md` 里的 Event 一段。
+- `CLAUDE.md` 里有 `@AGENTS.md`，或者两个名字是同一个文件时，不写入项目规则，`--codex` 会说明原因：否则 Claude Code 会把两套都读进去。去掉引入、把需要的内容抄过去，再运行一次 `--codex`。
+- 你自己写在 `~/.claude/CLAUDE.md` 和项目 `CLAUDE.md` 里的内容不会复制过去。要让 Codex 遵守的，写进 `~/.codex/AGENTS.md`，放在标记小节之外。
 - claude-code-router 停用 Codex 配置时，可能替换或删掉 `~/.codex/config.toml`，信任记录和 MCP 服务会一起丢失：重跑 `--codex`，再信任一次钩子。
 
 ## 重新连接后恢复待办轮询
