@@ -119,7 +119,7 @@ check("T5 the tools offered", sorted(t["name"] for t in tools["tools"]), ["event
 check("T5 closing is refused", [done["isError"], done["content"][0]["text"]],
       [True, "ValueError: event_done is not available in this Codex session; it needs one started with codex --no-daemon"])
 check("T5 commit authorization is refused", [auth["isError"], auth["content"][0]["text"]],
-      [True, "ValueError: commit_auth_apply is not available in a Codex session"])
+      [True, "ValueError: commit_auth_apply is not available in this Codex session; it needs one started with codex --no-daemon"])
 check("T5 listing works from a subdirectory", "SUMMARY-1" in listed["content"][0]["text"], True)
 del queries[:]
 replies = mcp(FOREIGN, {"method": "tools/list"}, call("event_list"))

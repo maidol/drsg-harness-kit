@@ -444,6 +444,8 @@ Git 实际生效的钩子目录（`core.hooksPath`；未设置时用
 auto 模式若拦截任一授权动作，立即停止。不得切换到 Bash 或另一个 MCP 工具重试同一
 tree；反向切换也禁止。
 
+在 Codex 里，`commit_auth_apply` 只对用 `codex --no-daemon` 启动的会话开放，`commit_auth_post` 不开放。
+
 两个工具默认关闭，要你自己在 `~/.drsg-memory/commit-auth.json` 里写明审核方项目才会开启；setup 不会写这个文件。
 开启后，`commit_auth_post` 只能在这个项目里运行，`commit_auth_apply` 只接受 `from_path` 等于这个项目的 Event。
 它挡的是别的会话误发的授权，不防本机上有意伪造的进程。

@@ -494,7 +494,7 @@ In the project only `AGENTS.md` is written; the rest is under your home director
 | Memory briefing and recall | yes | yes |
 | Events, event lanes | receives, is woken, closes, takes over | the same in a session started by typing `codex` in a bash terminal; otherwise sees, posts and replies only |
 | Commit, push or `gh pr create` that you asked for | the permission mode decides: auto mode checks it without a dialog, otherwise you are asked | the same: “Approve for me” checks it without a dialog, “Ask for approval” asks you; switch with `/permissions` |
-| Commit on a review verdict | with your global exception | not yet |
+| Commit on a review verdict | with the exception in your `~/.claude/CLAUDE.md` | with the same exception in your `~/.codex/AGENTS.md`, in a session that receives Events |
 | `git -C dir commit` | runs | runs, as `cd dir && git commit` |
 | A commit with variables, redirections or a subshell | the permission mode decides | denied, with the spelling that works, because Codex's rules cannot see it |
 | Project instructions | `CLAUDE.md` | `AGENTS.md`; the kit writes the same rules to both |
@@ -516,10 +516,11 @@ In the project only `AGENTS.md` is written; the rest is under your home director
 - The message that wakes a session, `【待办轮询】…`, shows up as if you had sent it. It is a fixed text from the kit that says it is no permission from you; the Events come next to it. When nothing is left to do, a hook stops it and no model is called.
 - With several conversations in one Codex window (`/new`, `/fork`, `/resume`), the one you last wrote to handles the Events. Until your first message there, the previous one still does, in the background.
 - In a repository that is not on the list, only the credential file guard and the commit check run. Its own `.drsg/env` and `.claude/hooks/` are ignored.
-- The user-level rules are the ones Claude Code gets, worded for Codex: its tool names, its paths, and no commits on a review verdict. The two sets do not refer to each other, and each `setup.sh` run updates both.
+- The user-level rules are the ones Claude Code gets, worded for Codex: its tool names and its paths. The two sets do not refer to each other, and each `setup.sh` run updates both.
 - The project's `AGENTS.md` gets the blocks `CLAUDE.md` has: Events, compact handoff, archive paths and code graph, each between markers. Text outside them is yours and stays. A new file is kept out of git (`.git/info/exclude`) when `CLAUDE.md` is ignored; in a tracked file the blocks show up in `git diff`. `--no-compact-instructions` and `--no-superpowers-docs` apply to both files; in `AGENTS.md` the first one takes out the Event block too.
 - If `CLAUDE.md` contains `@AGENTS.md`, or both names are one file, the project rules are not written and `--codex` says why: Claude Code would read both sets. Remove the import, copy over what you need, and run `--codex` again.
 - Your own text in `~/.claude/CLAUDE.md` and in a project's `CLAUDE.md` is not copied. Put what Codex should follow in `~/.codex/AGENTS.md`, outside the marked block.
+- To let Codex commit once when the configured reviewer authorizes a tree, copy the commit exception from your `~/.claude/CLAUDE.md` (its text is under [Cross-project review](#cross-project-review-and-acceptance-optional)) into `~/.codex/AGENTS.md`, outside the marked block, together with any rule of yours about the commit identity. The kit never copies it. Without it a session only tells you about the authorization. The reviewer is the one in `~/.drsg-memory/commit-auth.json`, shared with Claude Code. Codex commits only through the `commit_auth_apply` tool, which checks branch, parent, files and tree and shows no dialog; an authorization without the structured fields is reported to you instead.
 - claude-code-router can replace or delete `~/.codex/config.toml` when its Codex profile is turned off. Trust records and MCP servers go with it: run `--codex` again and trust the hooks again.
 
 ## Recover the to-do poller after reconnect

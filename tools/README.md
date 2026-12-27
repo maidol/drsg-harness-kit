@@ -734,6 +734,9 @@ executor's Event owner closes it with `event_done`.
 
 If auto mode blocks either authorization action, stop. Do not switch to Bash or
 another MCP tool to retry the same tree; the reverse switch is also prohibited.
+In Codex `commit_auth_apply` is offered only to a session started with
+`codex --no-daemon`, and `commit_auth_post` never.
+
 Both tools are off until you name the reviewer project yourself in
 `~/.drsg-memory/commit-auth.json`; setup never writes that file. With it,
 `commit_auth_post` runs only in that project, and `commit_auth_apply` accepts

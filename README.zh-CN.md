@@ -287,7 +287,7 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。`setu
 | 记忆摘要和召回 | 有 | 有 |
 | Event 和车道 | 接收、被唤醒、关闭、接管 | 在 bash 终端里敲 `codex` 启动的会话一样；否则只能看、发、回复 |
 | 你要求的提交、推送、`gh pr create` | 由权限模式决定：auto 模式检查后直接执行，不弹框；其他模式会问你 | 一样：「Approve for me」检查后直接执行，不弹框；「Ask for approval」会问你。用 `/permissions` 切换 |
-| 按验收判定提交 | 有全局例外时可以 | 还不可以 |
+| 按验收判定提交 | `~/.claude/CLAUDE.md` 里有你写的例外时可以 | `~/.codex/AGENTS.md` 里也有这个例外时，能接 Event 的会话可以 |
 | `git -C 目录 commit` | 正常执行 | 正常执行，实际运行的是 `cd 目录 && git commit` |
 | 带变量、重定向或子 shell 的提交命令 | 由权限模式决定 | 拒绝，并提示可用的写法，因为 Codex 的规则看不到它 |
 | 项目规则 | `CLAUDE.md` | `AGENTS.md`；kit 在两份里写同样的规则 |
@@ -309,10 +309,11 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。`setu
 - 唤醒会话的那句话（`【待办轮询】…`）看起来像是你发的，其实是 kit 的固定文字，里面写明了不构成你的授权；Event 正文随附在旁边。已经没有要处理的 Event 时，钩子会拦下它，不调用模型。
 - 一个 Codex 窗口里有几个对话时（`/new`、`/fork`、`/resume`），Event 由你最后说话的那个处理；切过去之后、发第一句话之前到达的，仍由上一个对话在后台处理。
 - 不在名单里的仓库，只有凭据文件守卫和提交检查生效；它自带的 `.drsg/env` 和 `.claude/hooks/` 会被忽略。
-- 用户级规则和 Claude Code 用的是同一套，只是换成了 Codex 的写法：工具名、文件路径，以及不按验收判定提交。两套互不引用，每次运行 `setup.sh` 都会一起更新。
+- 用户级规则和 Claude Code 用的是同一套，只是换成了 Codex 的写法：工具名和文件路径。两套互不引用，每次运行 `setup.sh` 都会一起更新。
 - 项目的 `AGENTS.md` 会得到和 `CLAUDE.md` 一样的几段：Event、压缩交接、归档路径、代码图，各有标记围住；标记之外是你自己的内容，不会动。`CLAUDE.md` 被 git 忽略时，新建的 `AGENTS.md` 也会被忽略（写进 `.git/info/exclude`）；文件已被 git 跟踪时，这几段会出现在 `git diff` 里。`--no-compact-instructions` 和 `--no-superpowers-docs` 对两份都有效，前者还会去掉 `AGENTS.md` 里的 Event 一段。
 - `CLAUDE.md` 里有 `@AGENTS.md`，或者两个名字是同一个文件时，不写入项目规则，`--codex` 会说明原因：否则 Claude Code 会把两套都读进去。去掉引入、把需要的内容抄过去，再运行一次 `--codex`。
 - 你自己写在 `~/.claude/CLAUDE.md` 和项目 `CLAUDE.md` 里的内容不会复制过去。要让 Codex 遵守的，写进 `~/.codex/AGENTS.md`，放在标记小节之外。
+- 要让 Codex 在审核方授权某棵 tree 时提交一次：把 `~/.claude/CLAUDE.md` 里的提交授权例外（文字见[跨项目审核与验收](#跨项目审核与验收可选)）抄到 `~/.codex/AGENTS.md`，放在标记小节之外；你对提交身份有规定的，也一起抄。kit 不会代抄。没抄时，会话只会把授权内容告诉你。审核方就是 `~/.drsg-memory/commit-auth.json` 里那个，和 Claude Code 共用。Codex 只通过 `commit_auth_apply` 工具提交，它会核对分支、父提交、文件和 tree，不弹框；没有结构化字段的授权不提交，只告诉你。
 - claude-code-router 停用 Codex 配置时，可能替换或删掉 `~/.codex/config.toml`，信任记录和 MCP 服务会一起丢失：重跑 `--codex`，再信任一次钩子。
 
 ## 重新连接后恢复待办轮询

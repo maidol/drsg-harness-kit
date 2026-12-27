@@ -212,11 +212,11 @@ try:
     b.hook("SessionStart", "b1", source="startup")
     tools, said = b.tool("event_done", key="e4")
     check("O8 a second session cannot close it", [tools, said.split(" (")[0], events["e4"]["properties"]["status"]],
-          [["event_done", "event_list", "event_post", "event_reply", "event_take"],
+          [["commit_auth_apply", "event_done", "event_list", "event_post", "event_reply", "event_take"],
            "RuntimeError: refused: this session is not the Event owner of %s" % P, "open"])
     check("O8 the owner can", [a.tool("event_done", key="e4")[1], events["e4"]["properties"]["status"]], ["e4 done", "done"])
-    check("O8 commit authorization stays off", a.tool("commit_auth_apply", event_key="e4")[1],
-          "ValueError: commit_auth_apply is not available in a Codex session")
+    check("O8 authorizing others stays off", a.tool("commit_auth_post")[1],
+          "ValueError: commit_auth_post is not available in a Codex session")
     a.kill()
     check("O8 the second one takes over when the first is gone", until(lambda: owner() == ("b1", b.pid)), True)
     check("O8 taking a lane over on request", b.tool("event_take")[1].startswith("Event-owner lease transferred to this process"), True)
@@ -263,6 +263,45 @@ try:
     m.hook("UserPromptSubmit", "m1", prompt="back again")
     check("O13 and back", until(lambda: owner() == ("m1", m.pid)), True)
     m.kill()
+
+    # A commit the reviewer authorized
+    def git(*args):
+        return subprocess.run(["git", "-C", P, *args], env=ENV, text=True, capture_output=True).stdout.strip()
+
+    def authorize(key, sender=T + "/reviewer"):
+        post(key, kind="handoff", tree=tree, parent=parent, target_branch="main", files=["file"], force_paths=[],
+             message="fix: authorized", from_path=sender, summary="验收通过并授权提交：tree " + tree[:12])
+        return n.tool("commit_auth_apply", event_key=key)[1]
+
+    git("init", "-q", "-b", "main")
+    for name in ("name", "email"):
+        git("config", "user." + name, "t@example.invalid")
+    open(P + "/file", "w").write("one\n")
+    git("add", "file")
+    git("commit", "-q", "-m", "start")
+    parent = git("rev-parse", "HEAD")
+    open(P + "/file", "w").write("two\n")
+    git("add", "file")
+    tree = git("write-tree")
+    git("reset", "-q")
+    os.makedirs(T + "/home/.drsg-memory")
+    json.dump({"reviewer": T + "/reviewer"}, open(T + "/home/.drsg-memory/commit-auth.json", "w"))
+    n = Session("codex")
+    check("O14 not in the shared process", [authorize("c1"), git("rev-parse", "HEAD")],
+          ["ValueError: commit_auth_apply is not available in this Codex session; it needs one started with codex --no-daemon", parent])
+    n.kill()
+    n = Session("codex", "--no-daemon")
+    check("O14 only from the configured reviewer", [authorize("c2", sender=T + "/other"), git("rev-parse", "HEAD")],
+          ["ValueError: authorization Event was not sent by the configured reviewer project", parent])
+    said = authorize("c3").splitlines()
+    check("O14 the authorized commit", [said[:1] + said[-1:], git("log", "-1", "--format=%P %T %B"), git("status", "--short", "file")],
+          [["commit_auth_apply completed", 'receipt: post kind="notice" to %s/reviewer with reply_to=c3' % T],
+           "%s %s fix: authorized" % (parent, tree), ""])
+    check("O14 the Event stays open for event_done", events["c3"]["properties"]["status"], "open")
+    check("O14 and only once", [authorize("c3"), git("rev-list", "--count", "HEAD")],
+          ["ValueError: target branch ref does not match authorized parent", "2"])
+    n.kill()
+    events.clear()
 
     # The opening line of the shell function `codex`: stopped, answered with the state
     OPENING = "接待办（由 kit 自动发送）"

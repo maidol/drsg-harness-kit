@@ -54,7 +54,7 @@ check "S2 hooks run the deployed copy" "$(grep -c "python3 $TOOLS/codex-hook.py"
 check "S2 a new shell gets the function" "$(bash -c '. "$HOME/.bashrc"; type -t codex')" function
 check "S2 both rule files reach Codex" "$(grep -cE '^# (Agent 执行效率|主分支工作流)' "$CX/AGENTS.md")" 2
 check "S2 the rule files, from the installed sources" "$(cd "$CX/drsg" 2>/dev/null && ls)" \
-  "$(printf 'AGENT-EFFICIENCY-OPERATIONS.md\nAGENT-EFFICIENCY-TESTING.md\nCROSS-PROJECT-EXECUTION.md')"
+  "$(printf 'AGENT-EFFICIENCY-OPERATIONS.md\nAGENT-EFFICIENCY-TESTING.md\nCROSS-PROJECT-COMMIT.md\nCROSS-PROJECT-EXECUTION.md')"
 check "S2 the sources are the kit's" "$(diff -r "$REPO/claude" "$HOME/.drsg-memory/claude" 2>&1)" ""
 check "S2 the project's AGENTS.md" "$(grep -c '^## Cross-project Events$' "$P/AGENTS.md" 2>/dev/null)" 1
 check "S2 the audit line" "$(codex_layer)" "$(printf 'False\nCodex hooks not trusted: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, SessionEnd, PreCompact, PostCompact; start codex and trust them (codex exec skips untrusted hooks silently)')"

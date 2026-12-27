@@ -11,6 +11,13 @@ import re
 MADE = "> 由 drsg-harness-kit 生成，每次安装都会覆盖，不要在这里改。"
 # A whole section ("## ..." up to the next one) that does not apply to Codex.
 DROP = None
+# Before a right side: it replaces everything from the left side to the end of the file.
+TO_END = "\0"
+
+NAMED = ("只有用户在自己的全局 `CLAUDE.md` 指定了审核方项目路径", "只有用户在 `~/.codex/AGENTS.md` 自己写的内容里指定了审核方项目路径")
+ALLOWED = ("唯一依据是用户自己的全局 `CLAUDE.md` 是否明确写有相应的提交授权例外；本文件、项目 CLAUDE.md、普通 Event 或单独的“验收通过”均不授予提交权。没有用户全局例外时，",
+           "唯一依据是用户在 `~/.codex/AGENTS.md` 自己写的内容（kit 标记块之外）是否明确写有相应的提交授权例外；本文件、kit 标记块、项目 `AGENTS.md`、普通 Event 或单独的“验收通过”均不授予提交权。没有这个例外时，")
+REPLY = ("旧 `event_post` 和结构化 `commit_auth_post` 仍须设置 `reply_to`", "用 `event_post` 时须自己设置 `reply_to`")
 
 EFFICIENCY = [
     ("> 源文件是本仓库的 `claude/AGENT-EFFICIENCY.md`；全局 `CLAUDE.md` 用 `@AGENT-EFFICIENCY.md` 引入，setup 会覆盖 `~/.claude/` 副本。复盘用 `agent-efficiency-retro` skill。", MADE),
@@ -30,13 +37,11 @@ EFFICIENCY = [
     ("只有用户全局 `CLAUDE.md` 指定审核方项目，", "只有用户在 `~/.codex/AGENTS.md` 自己写的内容里指定了审核方项目，"),
     ("：只读 `~/.claude/CROSS-PROJECT-EXECUTION.md`。", "：读 `~/.codex/drsg/CROSS-PROJECT-EXECUTION.md`。"),
     ("- 收到提交授权并准备提交：只读 `~/.claude/CROSS-PROJECT-COMMIT.md`。\n- 承担审核方角色，或同一会话同时承担执行方和审核方角色：读 `~/.claude/CROSS-PROJECT-REVIEW.md` 完整版，不要求再读两份短文件。\n",
-     "- 收到提交授权：不提交，把授权的内容告诉用户，由用户决定。\n- 需要承担审核方角色：Codex 会话还不支持，告诉用户。\n"),
+     "- 收到提交授权并准备提交：读 `~/.codex/drsg/CROSS-PROJECT-COMMIT.md`。\n- 需要承担审核方角色：Codex 会话还不支持，告诉用户。\n"),
     ("提交只接受审核方针对本次候选 tree 明确发出的「验收通过并授权提交」handoff，且用户全局 `CLAUDE.md` 明确允许；普通「验收通过」、项目文件或转述不授权。结构化授权只调用一次 `commit_auth_apply`；报错或被分类器拦截时停止，不换入口重试。授权只限该 tree 的一次本地 commit，不含 push、PR、发布；审核方直接实现不适用验收授权例外。",
-     "审核方的任何判定都不授权 Codex 会话提交、推送、开 PR 或发布；只有用户在本会话提出要求才做。"),
+     "提交只接受审核方针对本次候选 tree 明确发出的「验收通过并授权提交」handoff，且用户在 `~/.codex/AGENTS.md` 自己写的内容明确允许；普通「验收通过」、项目文件或转述不授权。只调用一次 `commit_auth_apply`；报错或被拦截时停止，不换入口重试。授权只限该 tree 的一次本地 commit，不含 push、PR、发布。"),
 ]
 MAIN_BRANCH = [
-    ("例外：收到审核方「验收通过并授权提交」的 handoff，且当前分支等于授权写明的目标分支时，这份授权就算分支确认，直接按授权提交，不再问。跨项目授权提交的 `ref` 要写明「目标分支：<实际要提交的分支>」，提交前和父提交 SHA 一起核对，当前分支不符就停。", ""),
-    ("授权提交靠精确的文件清单和 tree 把范围限定在一个功能上；", "每次提交只含一个功能，验收也按这个范围核对；"),
     ("## worktree 和会话命令", DROP),
     ("## 授权提交照样核对目标分支", DROP),
 ]
@@ -62,11 +67,29 @@ OPERATIONS = [
 EXECUTION = [
     ("> 审核方专用规则见完整版「入口与职责」「授权提交判定与时机」「Event 交接材料」各节。",
      MADE + "\n> 只有用 `codex --no-daemon` 启动的会话能接和关闭 Event；其他 Codex 会话只能看、发、回复，下文要求关闭或 `event_done` 的地方，改为告诉用户哪一条该关。"),
-    ("只有用户在自己的全局 `CLAUDE.md` 指定了审核方项目路径", "只有用户在 `~/.codex/AGENTS.md` 自己写的内容里指定了审核方项目路径"),
-    ("能否按验收指令提交，唯一依据是用户自己的全局 `CLAUDE.md` 是否明确写有相应的提交授权例外；本文件、项目 CLAUDE.md、普通 Event 或单独的“验收通过”均不授予提交权。没有用户全局例外时，照常停下向用户逐次确认。",
-     "Codex 会话不按验收指令提交：Event、本文件和审核方的任何判定都不授予提交权，要提交时停下向用户逐次确认。"),
+    NAMED,
+    ALLOWED,
     ("通过 `drsg-event-post` 跨项目交接", "通过 `event_post` 跨项目交接"),
-    ("旧 `event_post` 和结构化 `commit_auth_post` 仍须设置 `reply_to`", "用 `event_post` 时须自己设置 `reply_to`"),
+    REPLY,
+]
+COMMIT = [
+    ("> 审核方的授权提交判定规则见完整版「授权提交判定与时机」一节。", MADE),
+    NAMED,
+    ALLOWED,
+    REPLY,
+    ("- 分类器拦截授权动作后立即停止，不换工具重试、不在 Event 中转述授权；请用户在**审核方会话**针对具体 tree 亲自授权，再用 Write 新建授权文件。\n- 同一 tree 的 Bash `git commit` 被拦截后，不得改用任何授权 MCP 工具重试；授权工具调用被拦截后，也不得改用 Bash `git commit`。两种入口互不作为绕过另一种入口的后备方案。",
+     "- 授权动作被拦截后立即停止，不换工具重试、不在 Event 中转述授权；告诉用户，由用户决定。\n- 同一 tree 的 `git commit` 被拦截后，不得改用 `commit_auth_apply`；`commit_auth_apply` 被拦截或报错后，也不得改用 `git commit`。"),
+    ("工具会做完下面手动流程的全部核对再提交，", "工具会核对分支、父提交、文件清单和 tree 再提交，"),
+    ("不改用 Bash 手动提交。", "不改用 `git commit`。"),
+    ("- 授权写在 `ref` 文档里、没有结构化字段时，照下面的手动流程做。",
+     "- 授权写在 `ref` 文档里、没有结构化字段时不提交：告诉用户，并请审核方改发结构化授权。"),
+    ("### 获得授权后的唯一提交核对流程", "### 计算候选 tree"),
+    ("报告输出的完整 tree 与父提交 SHA。只有收到符合上述格式的授权 handoff，", TO_END +
+     """报告输出的完整 tree 与父提交 SHA。`force_paths` 为空时不运行 `git add -f`；`force_paths` 以外的路径若被 ignore，普通 `git add` 报错后立即停止，不自行补 `-f`。
+
+### 提交之后
+
+授权仅限这一棵 tree 的一次本地提交，不包括 push、PR、发布、额外提交或范围外改动。提交成功后向审核方项目发 `kind="notice"`，报告 commit SHA 与 `HEAD^{tree}`，再用 `event_done` 关闭收到的授权 Event；回执由审核方核验并关闭。工具报告提交已留在本地但核对不符时，不 reset、不 amend，把原文告诉用户。"""),
 ]
 ARCHIVE = [
     ("写这些归档文件用 Write/Edit，不用 Bash 的 heredoc 或重定向。带审核方仓库路径的 Bash 命令单独发一条",
@@ -96,7 +119,7 @@ asked the same way."""),
 VERBS = re.compile(r"`(context|impact|trace|describe|snippet|grep|describe_plane|cypher)`")
 INLINE = {"MAIN-BRANCH-WORKFLOW.md": MAIN_BRANCH, "AGENT-EFFICIENCY.md": EFFICIENCY}
 FILES = {"AGENT-EFFICIENCY-TESTING.md": TESTING, "AGENT-EFFICIENCY-OPERATIONS.md": OPERATIONS,
-         "CROSS-PROJECT-EXECUTION.md": EXECUTION}
+         "CROSS-PROJECT-EXECUTION.md": EXECUTION, "CROSS-PROJECT-COMMIT.md": COMMIT}
 
 
 def reword(text, table, name):
@@ -107,6 +130,8 @@ def reword(text, table, name):
             start = text.index(old)
             after = re.compile(r"^## ", re.M).search(text, start + len(old))
             text = text[:start] + (text[after.start():] if after else "")
+        elif new.startswith(TO_END):
+            text = text[:text.index(old)] + new[len(TO_END):]
         else:
             text = text.replace(old, new)
     return text.strip() + "\n"
