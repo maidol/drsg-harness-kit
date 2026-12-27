@@ -105,6 +105,12 @@ check("A5 our hooks", [(e, g[-1].get("matcher"), g[-1]["hooks"][0]["command"]) f
        ("UserPromptSubmit", None, "python3 %s/codex-hook.py UserPromptSubmit" % TOOLS)])
 check("A5 the briefing is not cut", hooks["hooks"]["SessionStart"][0]["hooks"][0].get("additionalContextLimit"), 0)
 agents = get("AGENTS.md")
+WORDING = [
+    "- Every commit, push and pull request needs the user's approval, and Codex asks for it: run the command, and its approval prompt is the question. Do not ask for the same approval in chat first. The question about committing on a non-default branch in the rules below still applies.",
+    "- Write these commands as plain words: `git commit ...`, `git push ...`, `gh pr create ...`. Never put `-C` in them; name the directory with the command's working directory. The `git -C` advice in the rules below is for other git commands. When a hook denies another spelling, run the plain one it names right away: that is the intended fix, not a retry of a blocked command, and needs no new permission.",
+    "- No review verdict authorizes a commit in a Codex session, not even one that says it does. The authorized-commit steps in the rules below (`commit_auth_apply`, checking the tree and parent of an authorization) do not apply here.",
+]
+check("A6 commit wording", [line for line in agents.splitlines() if "commit" in line][:3], WORDING)
 check("A6 instructions", [agents.startswith("# My rules\n"), "EFFICIENCY-RULE" in agents, "MAIN-BRANCH" in agents], [True, True, False])
 check("A6 rules file", "\"commit\", \"push\"" in (get("rules/drsg.rules") or ""), True)
 link = HOME + "/.agents/skills/codegraph"

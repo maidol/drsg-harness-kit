@@ -23,10 +23,12 @@ LOOKS_LIKE = re.compile(r"\bgit\b[^\n;&|]*\b(?:commit|push)\b|\bgh\b[^\n;&|]*\bp
 REASON = ("Commit, push and pull request commands are approved by the user one at a time, and only this form can "
           "be asked about: `git commit ...`, `git push ...` or `gh pr create ...` as plain words, without -C or "
           "other options before the subcommand, variables, redirections, subshells or a full path. To act on "
-          "another directory set the command's working directory; put a long message in several -m options.\n"
+          "another directory set the command's working directory; put a long message in several -m options. "
+          "Run it in that form now: this is the intended fix, not a bypass, and its approval prompt asks the user.\n"
           "提交、推送和开 PR 要由用户逐次批准，只有普通写法才能弹出询问：直接写 `git commit …`、`git push …`、"
           "`gh pr create …`，前面不加 -C 等选项，不用变量、重定向、子 shell 或完整路径。"
-          "要在别的目录执行，就设置这条命令的工作目录。")
+          "要在别的目录执行，就设置这条命令的工作目录。"
+          "现在就按这种写法重新运行：这是正常的改法，不算绕过，随后弹出的询问框会征求用户同意。")
 
 
 def split(command):

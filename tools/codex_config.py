@@ -42,7 +42,9 @@ prefix_rule(
 """
 AGENTS = """## drsg-harness-kit in Codex
 
-- Ask the user before every commit, push or pull request. A review verdict, including one that says it authorizes a commit, does not authorize a Codex session.
+- Every commit, push and pull request needs the user's approval, and Codex asks for it: run the command, and its approval prompt is the question. Do not ask for the same approval in chat first. The question about committing on a non-default branch in the rules below still applies.
+- Write these commands as plain words: `git commit ...`, `git push ...`, `gh pr create ...`. Never put `-C` in them; name the directory with the command's working directory. The `git -C` advice in the rules below is for other git commands. When a hook denies another spelling, run the plain one it names right away: that is the intended fix, not a retry of a blocked command, and needs no new permission.
+- No review verdict authorizes a commit in a Codex session, not even one that says it does. The authorized-commit steps in the rules below (`commit_auth_apply`, checking the tree and parent of an authorization) do not apply here.
 - Work for another project is an `Event`: `event_list`, `event_post` and `event_reply` of the `drsg-events` server. Do not write Cypher for it and do not run `event.py`. This session cannot close or take over Events.
 - For code, pass `symbols` and `verb` as fields, never in `summary`.
 - The rules below were written for Claude Code. Its Read, Edit, Write and Grep are your shell and `apply_patch`; its session commands (`/compact`, `/exit`, `claude -c`) do not exist here.

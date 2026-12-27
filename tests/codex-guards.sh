@@ -94,6 +94,10 @@ UNSEEN = ["git -C . commit -m x", "git -c a.b=c push", "X=1 git commit -m x", "X
 READS = ["git log --grep commit", "echo git commit", "git status", 'echo "git commit"', "git show HEAD > out", "ls; git diff"]
 
 
+FIXES = ["Run it in that form now: this is the intended fix, not a bypass, and its approval prompt asks the user.",
+         "现在就按这种写法重新运行：这是正常的改法，不算绕过，随后弹出的询问框会征求用户同意。"]
+
+
 def form(command, cwd=OTHER):
     return "approved by the user one at a time" in reason("Bash", command, cwd=cwd, start=cwd)
 
@@ -103,6 +107,8 @@ with concurrent.futures.ThreadPoolExecutor(8) as pool:
                                   ("C3 not a commit", READS, False)):
         wrong = [c for c, got in zip(commands, pool.map(form, commands)) if got != want]
         check("%s (%d spellings)" % (label, len(commands)), wrong, [])
+lines = reason("Bash", "git -C . commit -m x", cwd=OTHER, start=OTHER).splitlines()
+check("C4 the denial says what to run next", [line[-len(want):] for line, want in zip(lines, FIXES)], FIXES)
 print("PASS %d/%d" % (good, total))
 sys.exit(good != total)
 PY
