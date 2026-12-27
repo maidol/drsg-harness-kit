@@ -126,6 +126,47 @@ replies = mcp(FOREIGN, {"method": "tools/list"}, call("event_list"))
 check("T5 an unlisted repository gets no tools",
       [replies and replies[0]["tools"], replies and replies[1]["isError"], queries], [[], True, []])
 
+# The footer with the Event lane
+URI = "ui://drsg-harness-kit/statusline"
+
+
+def serve(cwd, *requests):
+    text = "".join(json.dumps(request) + "\n" for request in requests)
+    out = subprocess.run([sys.executable, TOOLS + "/codex-mcp.py", "statusline"], input=text, text=True,
+                         capture_output=True, cwd=cwd, env=ENV, timeout=30).stdout
+    return [json.loads(line) for line in out.splitlines()]
+
+
+def read(i, state):
+    return {"id": i, "method": "resources/read",
+            "params": {"uri": URI, "_meta": {"com.openai/codex-statusline-state": state}}}
+
+
+def state(cwd, name="a name", used=12):
+    return {"thread": {"name": name, "model": {"display_name": "M", "reasoning_level": "high"},
+                       "workspace": {"cwd": cwd}, "usage": {"context": {"used_percentage": used}}}}
+
+
+def flat(tree):
+    return "".join(part if isinstance(part, str) else flat(part) for part in tree["children"])
+
+
+replies = serve(PROJ, {"method": "initialized"}, {"id": 0, "method": "initialize", "params": {"protocolVersion": "v"}},
+                {"id": 1, "method": "tools/list"}, {"id": 2, "method": "resources/read", "params": {"uri": "ui://other"}})
+check("T7 what Codex needs to offer it, hidden from the model",
+      replies and [replies[0]["result"]["protocolVersion"], sorted(replies[0]["result"]["capabilities"]),
+                   [(tool["name"], tool["title"], tool["_meta"]) for tool in replies[1]["result"]["tools"]], "error" in replies[2]],
+      ["v", ["resources", "tools"], [("statusline", "drsg-harness-kit: Event lane", {"ui": {"visibility": ["app"]},
+       "openai/ui": {"entrypoints": [{"type": "statusline", "resourceUri": URI}]}})], True])
+states = (state(PROJ), state(FOREIGN), state(T + "/home/x", used=0), state(PROJ, name="【待办轮询】本项目有"), {})
+trees = [json.loads(reply["result"]["contents"][0]["text"])
+         for reply in serve(PROJ, *(read(i, one) for i, one in enumerate(states)))]
+check("T7 the line, and where the lane does not apply", [flat(tree) for tree in trees],
+      ["M high · %s · a name · Context 12%% used · lane:只读" % PROJ, "M high · %s · a name · Context 12%% used" % FOREIGN,
+       "M high · ~/x · a name · Context 0% used", "M high · %s · Context 12%% used · lane:只读" % PROJ, ""])
+check("T7 its colors", [part["props"].get("color") for part in trees[0]["children"][::2]] if trees else None,
+      ["status-model", "status-path", None, "status-usage", "status-state"])
+
 out = subprocess.run([sys.executable, TOOLS + "/codex-mcp.py", "headers"], capture_output=True, text=True,
                      cwd=FOREIGN, env=ENV).stdout
 check("T6 the header comes from the memory directory", out, json.dumps({"Authorization": "Bearer " + FAKE}) + "\n")

@@ -54,14 +54,16 @@ sandbox; it never switches branches.
 Installed by `setup.sh --project DIR --codex`; usage is in the root README's “Codex” section.
 
 `codex-hook.py` is the one hook command Codex runs, `codex-mcp.py` starts the Event
-server and supplies the memory server's header, and `codex_project.py` reads the
+server, draws the footer with the Event lane (a server of its own, only with
+`--lane-statusline`) and supplies the memory server's header, and `codex_project.py` reads the
 list of projects that use Codex. Both entry points set `DRSG_HARNESS=codex`.
 
 A Codex process may own Events when it was started with `--no-daemon` and is not `exec`
 or `review` (`codex_owner` in `event.py`, repeated in `drsg_hook_common.py`); any other
 session sees them read-only. The lease files, lanes and owner checks are the ones Claude
 Code sessions use. `event-poller.py` detaches from the Codex hook, wakes the session with
-`codex queue` and keeps running; `event-wake-relay.py` adds the text of the Events when
+`codex queue`, names a session that began with that message through `codex app-server`, and
+keeps running; `event-wake-relay.py` adds the text of the Events when
 that message arrives, or blocks it.
 
 `codex-shell.sh` defines the shell function `codex`; `codex_config.py` adds its line to
@@ -74,7 +76,8 @@ take a value and the subcommands: update both lists when Codex gets new ones.
 and pull request spellings they cannot.
 
 `codex_config.py` writes and removes the kit's entries under `CODEX_HOME` (default
-`~/.codex`), and keeps everything else there unchanged.
+`~/.codex`), and keeps everything else there unchanged. `codex_config.py statusline on|off`
+switches the footer; `refresh` leaves that choice alone.
 
 `codex_rules.py` makes the Codex wording of the shared rules in `claude/*.md`, which
 `setup.sh` copies next to the tools. Edit only `claude/*.md`. When a sentence its table

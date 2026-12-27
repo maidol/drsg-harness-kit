@@ -241,13 +241,14 @@ CLAUDE_PICK_MODELS="opus fable" claude   # 手动指定选单
 
 ### 状态栏显示车道
 
-默认关闭。开启后 Claude Code 状态栏显示钩子和待办轮询实际认的车道：
+默认关闭。开启后 Claude Code 状态栏显示钩子和待办轮询实际认的车道；有项目启用了 Codex 时，[Codex 的状态栏](#codex可选按项目开启)也显示：
 
 | 标签 | 含义 |
 |---|---|
 | `lane:default`、`lane:a`、`lane:a,b` | 前台会话（车道名排序，去掉重复和不合法的） |
 | `lane(bg):a`、`lane(bg):default` | 后台会话：用 `DRSG_BG_LANES` 声明了，或没声明 |
 | `lane(bg?):default` | 后台会话的 `DRSG_BG_LANES` 认不出或用不了；原因看 SessionStart 车道行 |
+| `lane:只读` | 只在 Codex 里出现：这个会话不接 Event |
 | `lane:?` | 算不出车道 |
 
 ```bash
@@ -291,7 +292,8 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。`setu
 | `git -C 目录 commit` | 正常执行 | 正常执行，实际运行的是 `cd 目录 && git commit` |
 | 带变量、重定向或子 shell 的提交命令 | 由权限模式决定 | 拒绝，并提示可用的写法，因为 Codex 的规则看不到它 |
 | 项目规则 | `CLAUDE.md` | `AGENTS.md`；kit 在两份里写同样的规则 |
-| 压缩交接、状态栏、模型菜单 | 有 | 没有 |
+| 状态栏显示 Event 车道 | 用 `--lane-statusline` 开启 | 一样 |
+| 压缩交接、模型菜单 | 有 | 没有 |
 
 - 照常在项目里敲 `codex`，进去就能接 Event：
 
@@ -307,6 +309,16 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。`setu
 
   空闲的会话约 70 秒内开始处理新 Event，正忙时等这一轮结束。Claude Code 和 Codex 会话共用车道：每条车道只有一个 owner，它退出后由别的会话接管。这样启动的会话，关掉终端就结束。Codex 后台共用进程里的会话（编辑器插件、`codex agents`、`command codex`）仍然只读，因为那里几个会话的车道会混在一起，关掉终端后还会继续执行。
 - 唤醒会话的那句话（`【待办轮询】…`）看起来像是你发的，其实是 kit 的固定文字，里面写明了不构成你的授权；Event 正文随附在旁边。已经没有要处理的 Event 时，钩子会拦下它，不调用模型。
+- 以这句话开头的会话，在 `codex resume` 列表里显示为“发件项目：Event 摘要”。你自己开始或起过名字的会话，标题不变。当前窗口里要重新进入这个会话才显示新名字。
+- 底部状态栏的 Event 车道默认关闭：
+
+  ```bash
+  ./setup.sh --lane-statusline                                    # Claude Code，以及有项目启用时的 Codex
+  python3 ~/.drsg-memory/tools/codex_config.py statusline on      # 只开 Codex
+  python3 ~/.drsg-memory/tools/codex_config.py statusline off
+  ```
+
+  从下一个会话起生效，对所有目录有效。开启后整行由 kit 来画：模型、目录、会话名、上下文用量，在使用 kit 的项目里还有车道。只能看 Event 的会话显示 `lane:只读`。你在 `/statusline` 里选过别的，就保留你的；想彻底改回去，用 `statusline off`。
 - 一个 Codex 窗口里有几个对话时（`/new`、`/fork`、`/resume`），Event 由你最后说话的那个处理；切过去之后、发第一句话之前到达的，仍由上一个对话在后台处理。
 - 不在名单里的仓库，只有凭据文件守卫和提交检查生效；它自带的 `.drsg/env` 和 `.claude/hooks/` 会被忽略。
 - 用户级规则和 Claude Code 用的是同一套，只是换成了 Codex 的写法：工具名和文件路径。两套互不引用，每次运行 `setup.sh` 都会一起更新。

@@ -5,6 +5,9 @@
   codex_config.py off DIR    stop; the last project also removes everything here
   codex_config.py uses DIR   exit 0 when DIR uses it, 1 when not
   codex_config.py refresh    rewrite for the listed projects; nothing when none is
+  codex_config.py statusline on|off
+                             the footer with the Event lane, wherever Codex runs
+                             (setup.sh --lane-statusline); off until asked for
   codex_config.py check      print what is missing; exit 1 when something is
 
 Codex, its trust screen and claude-code-router edit config.toml too, and write
@@ -110,6 +113,11 @@ def tables():
     }
 
 
+# The footer: a server of its own, and the choice Codex's /statusline screen saves.
+STATUS_TABLE, STATUS_KEY = "mcp_servers.drsg-statusline", "status_line_provider"
+STATUS_VALUE = {"server": "drsg-statusline", "tool": "statusline"}
+
+
 def hook_groups():
     def group(event, timeout, matcher=None, **extra):
         entry = dict({"type": "command", "command": tool("codex-hook.py", event), "timeout": timeout}, **extra)
@@ -161,8 +169,17 @@ def foreign(data, owned):
     return data
 
 
-def toml_edit(text, enable):
-    """(new text, names left alone because the user defined them)."""
+def drop_header(lines, at):
+    """Remove our `[table]` line at `at` with its mark, unless something is left in the table."""
+    if at + 1 == len(lines) or not lines[at + 1].strip() or HEADER.match(lines[at + 1]):
+        del lines[at - 1:at + 1]
+        if at > 1 and not lines[at - 2].strip():
+            del lines[at - 2]
+
+
+def toml_edit(text, enable, top, wanted):
+    """Write or remove the top-level keys `top` and the tables `wanted`.
+    (new text, names left alone because the user defined them)."""
     before, lines, yours = parse(text), text.splitlines(), []
     owned, retired = {}, {}
     for key, value in RETIRED.items():
@@ -170,7 +187,7 @@ def toml_edit(text, enable):
         if at is not None:
             del lines[at]
             retired[key] = value
-    for key, value in reversed(list(top_keys().items())):
+    for key, value in reversed(list(top.items())):
         at = key_line(lines, key, 0, MARK)
         if at is None and key in before:
             yours.append(key)
@@ -180,7 +197,7 @@ def toml_edit(text, enable):
             del lines[at]
         if enable:
             lines.insert(at or 0, "%s = %s  %s" % (key, json.dumps(value), MARK))
-    for table, values in tables().items():
+    for table, values in wanted.items():
         at = marked(lines, table)
         if at is None and lookup(before, table) is not None:
             yours.append(table)
@@ -199,10 +216,8 @@ def toml_edit(text, enable):
                 del lines[found]
             if enable:
                 lines.insert(found or at + 1, "%s = %s" % (key, json.dumps(value)))
-        if not enable and (at + 1 == len(lines) or not lines[at + 1].strip() or HEADER.match(lines[at + 1])):
-            del lines[at - 1:at + 1]
-            if at > 1 and not lines[at - 2].strip():
-                del lines[at - 2]
+        if not enable:
+            drop_header(lines, at)
     after_text = "\n".join(lines) + "\n" if lines else ""
     after = parse(after_text)
     kept = all((lookup(after, table) or {}).get(key) == value for table, values in owned.items()
@@ -211,6 +226,42 @@ def toml_edit(text, enable):
     if foreign(before, ours) != foreign(after, ours) or enable and not kept:
         raise ValueError("config.toml has a layout this script cannot edit safely")
     return (text if after == before else after_text), yours
+
+
+def status_edit(text, want):
+    """The same for the footer. `want` None only keeps an entry that is there current,
+    so a footer the user switched back in /statusline stays switched back."""
+    before = parse(text)
+    chosen = (before.get("tui") or {}).get(STATUS_KEY)
+    if want and chosen not in (None, STATUS_VALUE):
+        return text, ["tui." + STATUS_KEY]
+    if want is None and marked(text.splitlines(), STATUS_TABLE) is None:
+        return text, []
+    server = {"command": "python3", "args": [os.path.join(TOOLS, "codex-mcp.py"), "statusline"],
+              "env_vars": ["DRSG_MEM_DIR"]}
+    text, yours = toml_edit(text, want is not False, {}, {STATUS_TABLE: server})
+    if yours or want is None or chosen != (None if want else STATUS_VALUE):
+        return text, yours
+    lines = text.splitlines()
+    at = next((i for i, line in enumerate(lines) if line.strip() == "[tui]"), None)
+    if want:
+        if at is None:
+            lines += ["", MARK, "[tui]"]
+            at = len(lines) - 1
+        lines.insert(at + 1, '%s = { server = "%s", tool = "%s" }' % ((STATUS_KEY,) + tuple(STATUS_VALUE.values())))
+    else:
+        found = None if at is None else key_line(lines, STATUS_KEY, at + 1)
+        if found is not None:
+            del lines[found]
+            if marked(lines, "tui") == at:
+                drop_header(lines, at)
+    after_text = "\n".join(lines) + "\n" if lines else ""
+    after = parse(after_text)
+    ours = {STATUS_TABLE: server, "tui": {STATUS_KEY: STATUS_VALUE}}
+    if (foreign(before, ours) != foreign(after, ours)
+            or (after.get("tui") or {}).get(STATUS_KEY) != (STATUS_VALUE if want else None)):
+        raise ValueError("config.toml has a layout this script cannot edit safely")
+    return after_text, []
 
 
 # ---- the other files --------------------------------------------------------
@@ -293,11 +344,13 @@ def write(path, text):
     os.replace(temporary, path)
 
 
-def edits(enable):
-    """({path: (old text, new text)}, names left alone)."""
+def edits(enable, status=None):
+    """({path: (old text, new text)}, names left alone). `status`: see status_edit."""
     home, out = codex_home(), {}
     old = read(os.path.join(home, "config.toml"))
-    new, yours = toml_edit(old or "", enable)
+    new, yours = toml_edit(old or "", enable, top_keys(), tables())
+    new, more = status_edit(new, status if enable else False)
+    yours += more
     out[os.path.join(home, "config.toml")] = (old, new or None)
     for name, edit in (("hooks.json", hooks_edit), ("AGENTS.md", agents_edit),
                        ("rules/drsg.rules", lambda text, on: RULES if on else None)):
@@ -312,8 +365,8 @@ def edits(enable):
     return out, yours
 
 
-def apply(enable, project_plans):
-    changes, yours = edits(enable)
+def apply(enable, project_plans, status=None):
+    changes, yours = edits(enable, status)
     for path, (old, new) in changes.items():
         if old != new:
             write(path, new)
@@ -405,6 +458,10 @@ def main(argv):
             apply(True, plans(projects))
             if untrusted():
                 print("   Codex hooks not trusted yet: %s; start codex and trust them" % ", ".join(untrusted()))
+        return 0
+    if argv in (["statusline", "on"], ["statusline", "off"]):
+        if projects:
+            apply(True, plans(projects), argv[1] == "on")
         return 0
     if len(argv) == 2 and argv[0] == "uses":
         return 0 if os.path.realpath(argv[1]) in projects else 1

@@ -277,6 +277,38 @@ check("F4 what the authorization covers", commit.splitlines()[-1:], [
     "授权仅限这一棵 tree 的一次本地提交，不包括 push、PR、发布、额外提交或范围外改动。提交成功后向审核方项目发 `kind=\"notice\"`，"
     "报告 commit SHA 与 `HEAD^{tree}`，再用 `event_done` 关闭收到的授权 Event；回执由审核方核验并关闭。"
     "工具报告提交已留在本地但核对不符时，不 reset、不 amend，把原文告诉用户。"])
+# The commands for the candidate tree, in a repository whose objects cannot be written
+REPO = T + "/repo"
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", REPO, *args], env=ENV, text=True, capture_output=True).stdout.strip()
+
+
+def objects():
+    return sorted(os.path.join(root, name) for root, _, names in os.walk(REPO + "/.git/objects") for name in names)
+
+
+os.makedirs(REPO)
+git("init", "-q")
+for path, text in ((".gitignore", "hidden\n"), ("kept", "1\n"), ("changed", "1\n")):
+    put(REPO + "/" + path, text)
+git("add", ".")
+git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "start")
+stored = objects()
+for path in ("changed", "new", "hidden", "not-listed"):
+    put(REPO + "/" + path, "2\n")
+block = commit.partition("```bash\n")[2].partition("```")[0]
+block = block.replace("<files 去掉 force_paths 之后的路径>", "changed new").replace("<force_paths>", "hidden")
+folders = [root for root, _, _ in os.walk(REPO + "/.git")]
+for path in folders:
+    os.chmod(path, 0o555)
+done = subprocess.run(["bash", "-c", block], env=ENV, cwd=REPO, text=True, capture_output=True)
+for path in folders:
+    os.chmod(path, 0o755)
+check("F9 nothing is written to the repository", [done.returncode, done.stderr, objects() == stored], [0, "", True])
+git("add", "-f", "changed", "new", "hidden")
+check("F9 the candidate tree", done.stdout, git("write-tree") + "\n")
 check("F4 the two sections that do not apply are gone",
       [line for line in lines if line in ("## 授权提交照样核对目标分支", "## worktree 和会话命令")], [])
 before = tree()
@@ -344,6 +376,64 @@ check("F3 a link stays a link", [os.path.islink(RC), open(RC, "rb").read(), os.s
 open(RC, "wb").write(b"x=1\n")
 check("F4 the audit misses a deleted line",
       "FAIL %s: kit settings missing or outdated; run setup.sh --project %s --codex" % (RC, A) in run("check")[1].splitlines(), True)
+
+# H: the footer with the Event lane, off until asked for
+SERVER = {"command": "python3", "args": [TOOLS + "/codex-mcp.py", "statusline"], "env_vars": ["DRSG_MEM_DIR"]}
+CHOICE = {"server": "drsg-statusline", "tool": "statusline"}
+
+
+def status():
+    """[our server, the chosen footer, the rest of [tui]] in config.toml."""
+    config = tomllib.loads(get("config.toml") or "")
+    tui = dict(config.get("tui") or {})
+    return [config.get("mcp_servers", {}).get("drsg-statusline"), tui.pop("status_line_provider", None), tui]
+
+
+fresh(GATEWAY)
+before = tree()
+check("H1 without a project: nothing", [run("statusline", "on"), tree() == before], [(0, ""), True])
+run("on", A)
+check("H1 not on by itself", status(), [None, None, {}])
+for name, own, rest in (("no [tui]", "", {}), ("a [tui]", "\n[tui]\ntheme = \"x\"\n\n[tui.keymap]\na = \"b\"\n",
+                                               {"theme": "x", "keymap": {"a": "b"}})):
+    fresh(GATEWAY + own)
+    run("on", A)
+    plain = get("config.toml")
+    check("H2 %s: on" % name, [run("statusline", "on"), status()],
+          [(0, "   updated %s/config.toml\n" % CODEX), [SERVER, CHOICE, rest]])
+    once = get("config.toml")
+    check("H2 %s: again" % name, [run("statusline", "on"), run("refresh")[0], get("config.toml") == once], [(0, ""), 0, True])
+    run("statusline", "off")
+    check("H2 %s: off" % name, [get("config.toml") == plain, once == plain], [True, False])
+    run("statusline", "on")
+    run("off", A)
+    check("H2 %s: gone with the last project" % name, get("config.toml"), GATEWAY + own)
+fresh(GATEWAY)
+run("on", A)
+run("statusline", "on")
+trust(0)
+check("H3 the audit is content", [run("check"), status()],
+      [(0, "ok   Codex configuration in place for 1 project(s)\n"), [SERVER, CHOICE, {}]])
+text = get("config.toml")
+put(CODEX + "/config.toml", text.replace(TOOLS + '/codex-mcp.py", "statusline"', '/old/codex-mcp.py", "statusline"'))
+check("H3 it misses an old path", run("check")[0], 1)
+run("refresh")
+check("H3 which an update repairs", status(), [SERVER, CHOICE, {}])
+put(CODEX + "/config.toml", "\n".join(line for line in text.splitlines() if "status_line_provider" not in line) + "\n")
+run("refresh")
+check("H4 switched back in Codex: an update leaves it", status(), [SERVER, None, {}])
+MY_OWN = "\n[tui]\nstatus_line_provider = { server = \"mine\", tool = \"t\" }\n"
+fresh(GATEWAY + MY_OWN)
+run("on", A)
+plain = get("config.toml")
+check("H5 the user's own footer stays", [run("statusline", "on"), get("config.toml") == plain],
+      [(0, "   kept your own tui.status_line_provider in config.toml; the kit's was not written\n"), True])
+check("H5 also when turning ours off", [run("statusline", "off")[0], get("config.toml") == plain], [0, True])
+fresh("tui.theme = \"x\"\n" + GATEWAY)
+run("on", A)
+before = tree()
+code, out = run("statusline", "on")
+check("H6 a layout it cannot edit: nothing written", [code, out.startswith("ERROR: nothing was written: "), tree() == before], [1, True, True])
 print("PASS %d/%d" % (good, total))
 sys.exit(good != total)
 PY

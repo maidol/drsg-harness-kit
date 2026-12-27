@@ -18,11 +18,11 @@
 
 由 `setup.sh --project DIR --codex` 安装，用法见根目录 README 的「Codex」一节。
 
-`codex-hook.py` 是 Codex 唯一运行的钩子命令；`codex-mcp.py` 启动 Event 服务，并为记忆服务提供请求头；
+`codex-hook.py` 是 Codex 唯一运行的钩子命令；`codex-mcp.py` 启动 Event 服务，画带 Event 车道的状态栏（单独一个服务，只在 `--lane-statusline` 时启用），并为记忆服务提供请求头；
 `codex_project.py` 读取使用 Codex 的项目名单。两个入口都会设置 `DRSG_HARNESS=codex`。
 
 用 `--no-daemon` 启动、且不是 `exec` 或 `review` 的 Codex 进程才能接 Event（`event.py` 的 `codex_owner`，`drsg_hook_common.py` 里有同样一份），其他会话只读。
-租约文件、车道和 owner 检查与 Claude Code 会话是同一套。`event-poller.py` 会脱离 Codex 的钩子，用 `codex queue` 唤醒会话并继续运行；
+租约文件、车道和 owner 检查与 Claude Code 会话是同一套。`event-poller.py` 会脱离 Codex 的钩子，用 `codex queue` 唤醒会话，通过 `codex app-server` 给以那条消息开头的会话起名，并继续运行；
 那条消息到达时，由 `event-wake-relay.py` 附上 Event 正文，或者把它拦下。
 
 `codex-shell.sh` 定义 shell 函数 `codex`，由 `codex_config.py` 在 `~/.bashrc` 里加一行引入。它运行 `codex_launch.py`：
@@ -31,6 +31,7 @@
 `codex-commit-guard.py` 把 `git -C 目录 commit`、`git -C 目录 push` 改写成 Codex 审批规则看得到的 `cd 目录 && git …`，其余看不到的提交、推送和 PR 写法一律拒绝。
 
 `codex_config.py` 在 `CODEX_HOME`（默认 `~/.codex`）下写入和撤销 kit 的条目，其他内容不动。
+`codex_config.py statusline on|off` 开关状态栏；`refresh` 不改变这个选择。
 
 `codex_rules.py` 把 `claude/*.md` 里的公共规则改写成 Codex 的写法，`setup.sh` 会把这些源文件复制到工具目录旁边。
 只改 `claude/*.md`：替换表里的某句原文变了，`tests/codex-config.sh` 或 `tests/codex-agents.sh` 会变红，这时把表一起改掉。

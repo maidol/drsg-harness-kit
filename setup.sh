@@ -61,7 +61,8 @@
 #                     removes all of it
 #   --lane-statusline show the declared Event lane in the status line; with
 #                     claude-hud this allows its --extra-cmd (opt-in). Without
-#                     it, a status line an earlier version wrote is upgraded
+#                     it, a status line an earlier version wrote is upgraded.
+#                     Also in Codex, when a project uses it
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -395,6 +396,13 @@ if [ -n "$PG_DIR" ] || [ -n "$REVIEWS_DIR" ]; then
   fi
 fi
 
+# --lane-statusline for Codex too, where a project uses it.
+codex_statusline() {
+  if [ "$LANE_STATUSLINE" -eq 0 ]; then return 0; fi
+  python3 "$TOOLS/codex_config.py" statusline on ||
+    echo "   WARNING: lane not added to the Codex status line (see above)" >&2
+}
+
 # Agents switched off here; the others get the current settings in every project
 # that uses them, which is none unless one was named before.
 while IFS='|' read -r name label script next; do
@@ -411,6 +419,7 @@ while IFS='|' read -r name label script next; do
          echo "   WARNING: $label settings not refreshed (see above)" >&2 ;;
   esac
 done <<<"$AGENT_TABLE"
+codex_statusline
 
 echo "== 3/6: locating drsg"
 if [ -z "$BIN" ]; then
@@ -542,6 +551,7 @@ while IFS='|' read -r name label script next; do
   esac
   if python3 "$TOOLS/$script" uses "$PROJECT"; then AGENTS_USED="$AGENTS_USED, $label"; fi
 done <<<"$AGENT_TABLE"
+codex_statusline
 
 if [ -n "$REPO" ]; then
   echo "== 5/6: code graph -> $REPO"

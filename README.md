@@ -433,13 +433,15 @@ Enabling or disabling changes `~/.bashrc`; open a new shell for it to take effec
 ### Lane in the status line
 
 Off by default. It shows the lane the hooks and the to-do poller use, in the
-Claude Code status line:
+Claude Code status line and, where a project uses Codex, in
+[Codex's](#codex-opt-in-per-project):
 
 | Label | Meaning |
 |---|---|
 | `lane:default`, `lane:a`, `lane:a,b` | foreground session (names sorted, duplicates and unusable names dropped) |
 | `lane(bg):a`, `lane(bg):default` | background session: declared with `DRSG_BG_LANES`, or not declared |
 | `lane(bg?):default` | background session whose `DRSG_BG_LANES` cannot be told apart or used; the SessionStart line says why |
+| `lane:只读` | Codex only: a session that does not receive Events |
 | `lane:?` | the lane could not be worked out |
 
 ```bash
@@ -498,7 +500,8 @@ In the project only `AGENTS.md` is written; the rest is under your home director
 | `git -C dir commit` | runs | runs, as `cd dir && git commit` |
 | A commit with variables, redirections or a subshell | the permission mode decides | denied, with the spelling that works, because Codex's rules cannot see it |
 | Project instructions | `CLAUDE.md` | `AGENTS.md`; the kit writes the same rules to both |
-| Compact handoff, status line, model menu | yes | no |
+| Event lane in the status line | with `--lane-statusline` | the same |
+| Compact handoff, model menu | yes | no |
 
 - Type `codex` in the project as usual; the session can receive Events right away:
 
@@ -514,6 +517,16 @@ In the project only `AGENTS.md` is written; the rest is under your home director
 
   An idle session starts on a new Event within about 70 seconds, a busy one after its current turn. Claude Code and Codex sessions share the lanes: each lane has one owner, and when it exits another session takes over. Such a session ends with its terminal. Sessions in Codex's shared background process (editor extensions, `codex agents`, `command codex`) stay read-only, because there the lanes of several sessions mix and work goes on after the terminal is closed.
 - The message that wakes a session, `【待办轮询】…`, shows up as if you had sent it. It is a fixed text from the kit that says it is no permission from you; the Events come next to it. When nothing is left to do, a hook stops it and no model is called.
+- A session that starts with that message is listed in `codex resume` as `sending project：Event summary`. A session you started or named yourself keeps its title. The open window shows the new name only after you resume the session.
+- The Event lane in the bottom line is off by default:
+
+  ```bash
+  ./setup.sh --lane-statusline                                    # Claude Code, and Codex when a project uses it
+  python3 ~/.drsg-memory/tools/codex_config.py statusline on      # Codex only
+  python3 ~/.drsg-memory/tools/codex_config.py statusline off
+  ```
+
+  It takes effect in the next session, in every directory. The kit then draws the whole line: model, directory, session name, context used, and the lane in projects that use the kit. A session that only sees Events shows `lane:只读`. If you chose another provider in `/statusline`, that one stays; to go back for good, use `statusline off`.
 - With several conversations in one Codex window (`/new`, `/fork`, `/resume`), the one you last wrote to handles the Events. Until your first message there, the previous one still does, in the background.
 - In a repository that is not on the list, only the credential file guard and the commit check run. Its own `.drsg/env` and `.claude/hooks/` are ignored.
 - The user-level rules are the ones Claude Code gets, worded for Codex: its tool names and its paths. The two sets do not refer to each other, and each `setup.sh` run updates both.

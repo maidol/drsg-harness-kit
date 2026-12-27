@@ -84,6 +84,25 @@ COMMIT = [
     ("- 授权写在 `ref` 文档里、没有结构化字段时，照下面的手动流程做。",
      "- 授权写在 `ref` 文档里、没有结构化字段时不提交：告诉用户，并请审核方改发结构化授权。"),
     ("### 获得授权后的唯一提交核对流程", "### 计算候选 tree"),
+    ("""index_dir=$(mktemp -d)
+index="$index_dir/index"  # 新路径，不要先创建空文件
+GIT_INDEX_FILE="$index" git read-tree HEAD
+GIT_INDEX_FILE="$index" git add -- <files 去掉 force_paths 之后的路径>
+# 仅当 force_paths 非空时运行：
+GIT_INDEX_FILE="$index" git add -f -- <force_paths>
+GIT_INDEX_FILE="$index" git write-tree
+""", """(
+  # 沙箱里 .git 只读，所以索引和新对象都写到临时目录
+  scratch=$(mktemp -d); mkdir "$scratch/objects"
+  export GIT_ALTERNATE_OBJECT_DIRECTORIES="$(git rev-parse --path-format=absolute --git-path objects)"
+  export GIT_OBJECT_DIRECTORY="$scratch/objects" GIT_INDEX_FILE="$scratch/index"
+  git read-tree HEAD
+  git add -- <files 去掉 force_paths 之后的路径>
+  # 仅当 force_paths 非空时运行：
+  git add -f -- <force_paths>
+  git write-tree
+)
+"""),
     ("报告输出的完整 tree 与父提交 SHA。只有收到符合上述格式的授权 handoff，", TO_END +
      """报告输出的完整 tree 与父提交 SHA。`force_paths` 为空时不运行 `git add -f`；`force_paths` 以外的路径若被 ignore，普通 `git add` 报错后立即停止，不自行补 `-f`。
 

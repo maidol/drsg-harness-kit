@@ -88,6 +88,12 @@ check "S6 turning one off leaves the other" "$(setup --project "$P" --no-codex; 
   "$(printf '0\nagents set up for %s: Claude Code, Zed\nrefresh' "$P")"
 check "S6 and one on, one off" "$(setup --project "$P" --codex --no-zed; agents)" "$(printf '0\nagents set up for %s: Claude Code, Codex' "$P")"
 rm "$HOME/zed"
+footer() { grep -c '^status_line_provider = { server = "drsg-statusline", tool = "statusline" }$' "$CX/config.toml"; }
+check "S7 no lane in the status line by itself" "$(footer)" 0
+check "S7 --lane-statusline" "$(setup --lane-statusline; footer)" "$(printf '0\n1')"
+check "S7 kept without the option" "$(setup; footer)" "$(printf '0\n1')"
+setup --project "$P" --no-codex >/dev/null
+check "S7 with --codex in the same command" "$(setup --project "$P" --codex --lane-statusline; footer)" "$(printf '0\n1')"
 check "S5 --no-codex" "$(setup --project "$P" --no-codex; agents)" "$(printf '0\nagents set up for %s: Claude Code' "$P")"
 check "S5 no shell line is left" "$(ls "$HOME/.bashrc" 2>/dev/null)" ""
 check "S5 the project is as before" "$(find "$P" -type f)" "$P/.drsg/env"

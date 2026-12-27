@@ -70,6 +70,23 @@ open(P + "/.drsg/env", "w").write("\n".join((
     "DRSG_TOKEN=" + "fake", "DRSG_API=http://127.0.0.1:%d/rpc" % server.server_port, "DRSG_PLANE=memory", "")))
 json.dump({"projects": [P]}, open(MEM + "/codex.json", "w"))
 open(P + "/queue", "w").write('[ -e "$HOME/queue-fails" ] && exit 1\nprintf "%s\\n" "$@" >>"$HOME/queued"\n')
+# `codex app-server`: $HOME/thread is the session, $HOME/named what it was called.
+open(P + "/app-server", "w").write('exec python3 "$HOME/app-server.py"\n')
+open(T + "/home/app-server.py", "w").write("""import json, os, sys
+for line in sys.stdin:
+    request = json.loads(line)
+    if "id" not in request:
+        continue
+    os.path.exists("thread-fails") and sys.exit(1)
+    result, params = {}, request["params"]
+    if request["method"] == "thread/read":
+        result = {"thread": json.load(open(os.environ["HOME"] + "/thread"))}
+    if request["method"] == "thread/name/set":
+        open(os.environ["HOME"] + "/named", "a").write(params["threadId"] + " " + params["name"] + "\\n")
+    print(json.dumps({"jsonrpc": "2.0", "method": "note"}))
+    print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}), flush=True)
+""")
+open(T + "/home/thread", "w").write('{"name": null, "preview": "hi"}')
 open(T + "/session.sh", "w").write('while read -r line; do eval "$line"; echo "::end"; done\n')
 ENV = {"PATH": os.environ["PATH"], "HOME": T + "/home", "DRSG_MEM_DIR": MEM, "PYTHONDONTWRITEBYTECODE": "1",
        "EVENT_POLL_TICK": "1", "EVENT_POLL_KICK_STEP": "0.05", "EVENT_POLL_INTERVAL": "1",
@@ -302,6 +319,67 @@ try:
           ["ValueError: target branch ref does not match authorized parent", "2"])
     n.kill()
     events.clear()
+
+    # The name in the list of `codex resume`
+    def thread(preview, name=None):
+        open(T + "/home/thread.new", "w").write(json.dumps({"name": name, "preview": preview}))
+        os.replace(T + "/home/thread.new", T + "/home/thread")
+
+    def woken(sid, preview, name=None, **more):
+        """Start a session, wake it, and return its process once the message is out."""
+        thread(preview, name)
+        session, before = Session("codex", "--no-daemon"), len(queued())
+        session.hook("SessionStart", sid, source="startup")
+        until(lambda: owner() == (sid, session.pid))
+        post("n-" + sid, **more)
+        until(lambda: len(queued()) > before)
+        return session
+
+    def named():
+        return lines(T + "/home/named")
+
+    LONG = "请核对  接口说明\n" + "一二三四五六七八九十" * 4
+    p = woken("p1", "", summary=LONG)
+    time.sleep(1)
+    check("O15 no name before the message has arrived", named(), [])
+    thread(WAKE)
+    check("O15 named after the sender and the start of the summary", until(named),
+          ["p1 sender：请核对 接口说明 " + "一二三四五六七八九十" * 3 + "一"])
+    count = len(queued())
+    post("n-again")
+    until(lambda: len(queued()) > count)
+    time.sleep(1.5)
+    check("O15 once per session", len(named()), 1)
+    p.kill()
+    for sid, preview, name in (("p2", "my own question", None), ("p3", WAKE, "my name")):
+        p = woken(sid, preview, name)
+        time.sleep(1.5)
+        check("O15 %s stays as it is" % ("the user's session" if name is None else "a name that is there"), len(named()), 1)
+        p.kill()
+    open(P + "/thread-fails", "w").close()
+    p = woken("p4", WAKE)
+    check("O15 without an answer: logged", until(lambda: any(
+        line.endswith("codex session not named: ValueError") for line in lines(STATE + "/poller.log"))), True)
+    os.unlink(P + "/thread-fails")
+    count = len(queued())
+    post("n-more")
+    check("O15 and the next Event still wakes it", until(lambda: len(queued()) > count), True)
+    p.kill()
+    events.clear()
+
+    # The lane in the footer
+    def footer(session):
+        request = {"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {
+            "uri": "ui://drsg-harness-kit/statusline",
+            "_meta": {"com.openai/codex-statusline-state": {"thread": {"workspace": {"cwd": P}}}}}}
+        out = session.run("python3 %s/codex-mcp.py statusline" % TOOLS, json.dumps(request) + "\n")
+        return json.loads(json.loads(out)["result"]["contents"][0]["text"])["children"][-1]["children"] if out else None
+
+    for args, env, label in ((("--no-daemon",), {}, "lane:default"), ((), {}, "lane:只读"),
+                             (("--no-daemon",), {"DRSG_EVENT_LANES": "b,a"}, "lane:a,b")):
+        q = Session("codex", *args, **env)
+        check("O16 the footer says " + label, footer(q), [label])
+        q.kill()
 
     # The opening line of the shell function `codex`: stopped, answered with the state
     OPENING = "接待办（由 kit 自动发送）"

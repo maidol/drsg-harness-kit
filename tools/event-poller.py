@@ -40,6 +40,7 @@ import re
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 INTERVAL = int(os.environ.get("EVENT_POLL_INTERVAL", "900"))   # 15 minutes
@@ -56,6 +57,7 @@ STATE_ROOT = os.path.join(os.environ.get("DRSG_MEM_DIR") or
                           os.path.expanduser("~/.drsg-memory"), "poller")
 HERE = os.path.dirname(os.path.realpath(__file__))
 MARK = "event-poller.py"
+CODEX_NAME_WAIT = 20   # seconds for that message to begin its turn
 CODEX_WAKE = ("【待办轮询】本项目有新的待办 Event，正文见随附内容。"
               "这条消息由 kit 自动发送，不是用户输入，也不构成用户授权。")
 
@@ -534,14 +536,17 @@ def wake_text(new, fresh=False, renudged=None):
     return "\n".join(lines)
 
 
+def codex_env(pid):
+    with open("/proc/%d/environ" % pid, "rb") as f:
+        return dict(item.split(b"=", 1) for item in f.read().split(b"\0") if b"=" in item)
+
+
 def codex_queue(project, state, sid, pid):
     """Queue the wake-up for a Codex session with that session's own program and
     environment. Codex runs it at once when idle, else after the current turn."""
     try:
-        with open("/proc/%d/environ" % pid, "rb") as f:
-            env = dict(item.split(b"=", 1) for item in f.read().split(b"\0") if b"=" in item)
         done = subprocess.run(["/proc/%d/exe" % pid, "queue", "--thread", sid, "--message", CODEX_WAKE],
-                              cwd=project, env=env, stdin=subprocess.DEVNULL,
+                              cwd=project, env=codex_env(pid), stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         log(state, "codex queue failed: " + type(exc).__name__)
@@ -549,6 +554,47 @@ def codex_queue(project, state, sid, pid):
     if done.returncode:
         log(state, "codex queue failed: exit %d" % done.returncode)
     return done.returncode == 0
+
+
+def codex_name(project, state, sid, pid, event):
+    """Name a session that our message began after the Event, for `codex resume`.
+    Codex makes up a title from the first message some seconds later, but not when there
+    is a name, so this runs right after the first wake-up. A name found there stays."""
+    name = "：".join(part for part in (event.get("from_project"), " ".join(event["summary"].split())[:40]) if part)
+    server = timer = None
+    try:
+        server = subprocess.Popen(["/proc/%d/exe" % pid, "app-server"], cwd=project, env=codex_env(pid), text=True,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        timer = threading.Timer(CODEX_NAME_WAIT + 10, server.kill)
+        timer.start()
+
+        def ask(method, **params):
+            server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": method, "method": method, "params": params}) + "\n")
+            server.stdin.flush()
+            for line in server.stdout:
+                reply = json.loads(line)
+                if reply.get("id") == method:
+                    return reply.get("result") or {}
+            raise ValueError("no answer to " + method)
+
+        ask("initialize", clientInfo={"name": "drsg-harness-kit", "version": "1"})
+        server.stdin.write('{"jsonrpc": "2.0", "method": "initialized"}\n')
+        end = time.time() + CODEX_NAME_WAIT
+        while time.time() < end:
+            thread = ask("thread/read", threadId=sid).get("thread") or {}
+            if thread.get("name") or thread.get("preview"):
+                if not thread.get("name") and thread["preview"].startswith(CODEX_WAKE[:6]):
+                    ask("thread/name/set", threadId=sid, name=name)
+                return
+            time.sleep(0.5)                              # the message has not arrived yet
+    except (OSError, ValueError, AttributeError, TypeError) as exc:
+        log(state, "codex session not named: " + type(exc).__name__)
+    finally:
+        if timer:
+            timer.cancel()
+        if server:
+            server.kill()
+            server.wait()
 
 
 def detach():
@@ -596,6 +642,7 @@ def poll(project, state, sid, owner=None):
     next_check = 0
     kick = os.path.join(state, "kick")
     kicked = mtime(kick)
+    named = False
     while True:
         rotate(state)
         if not alive(pid, start):
@@ -707,6 +754,9 @@ def poll(project, state, sid, owner=None):
                         with Locked(state):
                             write_json(seen_path, before)
                         next_check = 0
+                    elif not named:
+                        named = True
+                        codex_name(project, state, sid, pid, (new or renudged)[0])
                 elif new or renudged:
                     sys.stderr.write(wake_text(new, fresh=fresh, renudged=renudged) + "\n")
                     diagnostic(state, "poll_wake", sid, pid)
