@@ -124,6 +124,9 @@ and mechanism notes belong in this README, not in agent rules.
 
 ## Compact handoff
 
+This section is about Claude Code; [Codex](#codex-opt-in-per-project) saves and delivers
+handoffs in the same place, with the differences listed there.
+
 Project setup installs a managed `# Compact instructions` block in `CLAUDE.md`.
 It asks each compact summary to include a structured `交接` section with the
 plan, current step, next action, unresolved errors, exact user constraints, and
@@ -501,7 +504,8 @@ In the project only `AGENTS.md` is written; the rest is under your home director
 | A commit with variables, redirections or a subshell | the permission mode decides | denied, with the spelling that works, because Codex's rules cannot see it |
 | Project instructions | `CLAUDE.md` | `AGENTS.md`; the kit writes the same rules to both |
 | Event lane in the status line | with `--lane-statusline` | the same |
-| Compact handoff, model menu | yes | no |
+| Compact handoff | written by the model, for the next session | collected by the kit from the session record, for the same session and the next one |
+| Model menu | yes | no |
 
 - Type `codex` in the project as usual; the session can receive Events right away:
 
@@ -527,6 +531,7 @@ In the project only `AGENTS.md` is written; the rest is under your home director
   ```
 
   It takes effect in the next session, in every directory. The kit then draws the whole line: model, directory, session name, context used, and the lane in projects that use the kit. A session that only sees Events shows `lane:只读`. If you chose another provider in `/statusline`, that one stays; to go back for good, use `statusline off`.
+- After a compaction, `/compact` or automatic, the session gets a handoff at its next step: branch and HEAD, uncommitted files, open Events, the plan list if the model keeps one (Codex gives OpenAI models no tool for it), commands that failed and did not work later, documents it used, your latest messages word for word, and the last two replies. If you leave instead, the next session in the project gets it, whether Codex or Claude Code, under the same rules as in [Compact handoff](#compact-handoff). Codex encrypts its own summary and takes no extra instructions for it, so the kit collects facts without calling a model: why something was decided may be missing. Handoffs of sessions that only see Events go to sessions of that kind. `DRSG_COMPACT_HANDOFF=0 codex` turns it off.
 - With several conversations in one Codex window (`/new`, `/fork`, `/resume`), the one you last wrote to handles the Events. Until your first message there, the previous one still does, in the background.
 - In a repository that is not on the list, only the credential file guard and the commit check run. Its own `.drsg/env` and `.claude/hooks/` are ignored.
 - The user-level rules are the ones Claude Code gets, worded for Codex: its tool names and its paths. The two sets do not refer to each other, and each `setup.sh` run updates both.

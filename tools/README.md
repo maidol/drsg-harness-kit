@@ -66,6 +66,11 @@ Code sessions use. `event-poller.py` detaches from the Codex hook, wakes the ses
 keeps running; `event-wake-relay.py` adds the text of the Events when
 that message arrives, or blocks it.
 
+`codex_transcript.py` turns a Codex session record into rows of a Claude Code transcript;
+whatever counts or quotes tool use reads those. When Codex changes its record format, this is
+the file to update. `codex_handoff.py` runs on `PostCompact`, builds the handoff from these rows
+and stores it with `compact_handoff.py`.
+
 `codex-shell.sh` defines the shell function `codex`; `codex_config.py` adds its line to
 `~/.bashrc`. It runs `codex_launch.py`, which works out the arguments and the lane and then
 becomes Codex (`exec`). When it fails, Codex runs as typed. It lists the Codex options that

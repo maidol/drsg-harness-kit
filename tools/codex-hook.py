@@ -25,9 +25,9 @@ SCRIPTS = {
     "PostToolUse": [RELAY],
     "Stop": [POLLER],
     "SessionEnd": [POLLER],
+    "PostCompact": [(os.path.join(HERE, "codex_handoff.py"), True, None)],
     # Registered now, used later: every new event needs the user's trust again.
     "PreCompact": [],
-    "PostCompact": [],
     "PreToolUse": [
         (os.path.join(HERE, "sensitive-file-read-guard.py"), False, ("Bash",)),
         (os.path.join(HOOKS, "pre_tool_use.py"), False, ("Bash",)),

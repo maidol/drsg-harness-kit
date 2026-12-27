@@ -163,6 +163,12 @@ def capture_owner():
         return None
 
 
+def read_only_session():
+    """True in a Codex session without a process of its own: whether it still
+    runs cannot be told, so its handoffs stay among sessions of that kind."""
+    return _common is not None and getattr(_common, "codex_read_only", lambda: False)()
+
+
 def normalize_owner(record):
     """Normalize current and legacy record owner metadata."""
     owner = record.get("owner") if isinstance(record, dict) else None
@@ -250,6 +256,8 @@ def write_record(data):
     }
     if handoff_check is not None:
         record["handoff_check"] = handoff_check
+    if read_only_session():
+        record["read_only"] = True
     record = redact_record(record)
     payload = json.dumps(record, ensure_ascii=False).encode("utf-8")
     sid_hash = hashlib.sha256(record["session_id"].encode("utf-8")).hexdigest()[:16]
@@ -669,6 +677,7 @@ def render_handoff(project, records):
 
 class PendingHandoff:
     def __init__(self, directory, records):
+        self.in_session = False
         self.directory = directory
         self.records = records
         self.lock = DirectoryLock(directory)
@@ -690,9 +699,12 @@ class PendingHandoff:
                             current = json.load(stream)
                         if current.get("compaction_id") != original.get("compaction_id"):
                             continue
-                        current["consumed"] = True
-                        current["consumed_at"] = datetime.datetime.now(
-                            datetime.timezone.utc).isoformat()
+                        if self.in_session:
+                            current["shown"] = True   # still there for the session after this one
+                        else:
+                            current["consumed"] = True
+                            current["consumed_at"] = datetime.datetime.now(
+                                datetime.timezone.utc).isoformat()
                         atomic_write(path, current)
                     except Exception as exc:
                         diagnose("could not mark handoff consumed (%s)" % type(exc).__name__)
@@ -716,6 +728,11 @@ def _ownership_notices(dead_other, live_other):
 
 
 def prepare_handoff(project, source, data):
+    # Claude Code's summary holds the handoff already; Codex's cannot be asked to,
+    # so there a compacted session gets its own, chosen as on resume.
+    in_session = source == "compact" and os.environ.get("DRSG_HARNESS") == "codex"
+    if in_session:
+        source = "resume"
     if source not in ("startup", "clear", "resume") or os.environ.get("DRSG_COMPACT_HANDOFF", "1") != "1":
         return None, None
     if (data.get("is_sidechain") or data.get("is_fork") or data.get("parent_session_id")
@@ -755,12 +772,17 @@ def prepare_handoff(project, source, data):
             selected = [(path, record) for path, record in records
                         if isinstance(session_id, str) and session_id
                         and record.get("session_id") == session_id]
+            if in_session:
+                selected = [(path, record) for path, record in selected if not record.get("shown")]
             if not selected:
                 batch.finish(False)
                 return None, None
             batch.records = selected
-            return None, batch
+            batch.in_session = in_session
+            return render_handoff(project, selected) if in_session else None, batch
 
+        records = [(path, record) for path, record in records
+                   if bool(record.get("read_only")) == read_only_session()]
         own, dead_same_lane, dead_other, live_other = [], [], [], []
         for path, record in records:
             owner = normalize_owner(record)
