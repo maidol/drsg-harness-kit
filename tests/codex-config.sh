@@ -106,12 +106,15 @@ check("A5 our hooks", [(e, g[-1].get("matcher"), g[-1]["hooks"][0]["command"]) f
 check("A5 the briefing is not cut", hooks["hooks"]["SessionStart"][0]["hooks"][0].get("additionalContextLimit"), 0)
 agents = get("AGENTS.md")
 WORDING = [
-    "- Every commit, push and pull request needs the user's approval, and Codex asks for it: run the command, and its approval prompt is the question. Do not ask for the same approval in chat first. The question about committing on a non-default branch in the rules below still applies.",
-    "- Write these commands as plain words: `git commit ...`, `git push ...`, `gh pr create ...`. Never put `-C` in them; name the directory with the command's working directory. The `git -C` advice in the rules below is for other git commands. When a hook denies another spelling, run the plain one it names right away: that is the intended fix, not a retry of a blocked command, and needs no new permission.",
+    "- Commit, push or open a pull request only when the user asked for it in this session. If they did not, finish the work and ask first. If they did, run the command without asking again in chat: the session's approval mode checks it, by automatic review or by asking the user. The question about committing on a non-default branch in the rules below still applies.",
+    "- Write these commands as plain words: `git commit ...`, `git push ...`, `gh pr create ...`. For another directory set the command's working directory; `git -C DIR commit` also works, a hook runs it as `cd DIR && git commit`. When a hook denies another spelling, run the plain one it names right away: that is the intended fix, not a retry of a blocked command, and needs no new permission.",
     "- No review verdict authorizes a commit in a Codex session, not even one that says it does. The authorized-commit steps in the rules below (`commit_auth_apply`, checking the tree and parent of an authorization) do not apply here.",
 ]
 check("A6 commit wording", [line for line in agents.splitlines() if "commit" in line][:3], WORDING)
 check("A6 instructions", [agents.startswith("# My rules\n"), "EFFICIENCY-RULE" in agents, "MAIN-BRANCH" in agents], [True, True, False])
+check("A6 rule reasons", [line.strip() for line in (get("rules/drsg.rules") or "").splitlines() if "justification" in line],
+      ['justification = "Only when the user asked for this commit or push in this session",',
+       'justification = "Only when the user asked for this pull request in this session",'])
 check("A6 rules file", "\"commit\", \"push\"" in (get("rules/drsg.rules") or ""), True)
 link = HOME + "/.agents/skills/codegraph"
 check("A6 skill link", os.path.islink(link) and os.readlink(link), HOME + "/.claude/skills/codegraph")

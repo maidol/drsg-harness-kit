@@ -490,8 +490,10 @@ What is written, all of it under your home directory: `~/.codex/hooks.json`, a f
 |---|---|---|
 | Memory briefing and recall | yes | yes |
 | Events | receives, is woken, closes | sees, posts and replies; is not woken and cannot close or take over |
-| Commit on a review verdict | with your global exception | never; every commit, push and `gh pr create` asks you |
-| `git -C dir commit` and other spellings Codex cannot ask about | asks | denied, with the spelling that works |
+| Commit, push or `gh pr create` that you asked for | the permission mode decides: auto mode checks it without a dialog, otherwise you are asked | the same: “Approve for me” checks it without a dialog, “Ask for approval” asks you; switch with `/permissions` |
+| Commit on a review verdict | with your global exception | not yet |
+| `git -C dir commit` | runs | runs, as `cd dir && git commit` |
+| A commit with variables, redirections or a subshell | the permission mode decides | denied, with the spelling that works, because Codex's rules cannot see it |
 | Project instructions | `CLAUDE.md` | `CLAUDE.md`, unless the project has an `AGENTS.md` |
 | Compact handoff, status line, model menu, to-do poller | yes | no |
 

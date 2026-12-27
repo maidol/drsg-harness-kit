@@ -29,9 +29,10 @@ SCRIPTS = {
 TIMEOUT = {"SessionStart": 14, "UserPromptSubmit": 9, "PreToolUse": 8}
 
 
-def denied(output):
+def judged(output, decision, field):
     try:
-        return json.loads(output)["hookSpecificOutput"]["permissionDecision"] == "deny"
+        verdict = json.loads(output)["hookSpecificOutput"]
+        return verdict["permissionDecision"] == decision and field in verdict
     except (ValueError, KeyError, TypeError):
         return False
 
@@ -55,7 +56,9 @@ def main():
         except subprocess.TimeoutExpired:
             child.kill()
     if event == "PreToolUse":
-        outputs = [output for output in outputs if denied(output)]
+        # One guard may rewrite the command; a denial by any other comes first.
+        outputs = ([output for output in outputs if judged(output, "deny", "permissionDecisionReason")]
+                   or [output for output in outputs if judged(output, "allow", "updatedInput")])
     if outputs:
         sys.stdout.write(outputs[0])
 

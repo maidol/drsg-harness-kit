@@ -58,8 +58,9 @@ server and supplies the memory server's header, and `codex_project.py` reads the
 list of projects that use Codex. Both entry points set `DRSG_HARNESS=codex`; a
 session with it sees Events read-only.
 
-`codex-commit-guard.py` denies commit, push and pull request spellings that Codex
-cannot ask the user about.
+`codex-commit-guard.py` rewrites `git -C DIR commit` and `git -C DIR push` to
+`cd DIR && git ...`, which Codex's approval rules can see, and denies the commit, push
+and pull request spellings they cannot.
 
 `codex_config.py` writes and removes the kit's entries under `CODEX_HOME` (default
 `~/.codex`), and keeps everything else there unchanged.

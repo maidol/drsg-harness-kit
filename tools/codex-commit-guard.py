@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """PreToolUse guard for Codex: commit, push and PR commands stay askable.
 
-A Codex hook cannot ask, only deny. ~/.codex/rules/drsg.rules asks before
-`git commit`, `git push` and `gh pr create`, but it only sees a command that
+A Codex hook cannot ask. ~/.codex/rules/drsg.rules sends `git commit`, `git push`
+and `gh pr create` to the session's approval mode, but it only sees a command that
 starts with exactly those words, in a script made of plain words joined by
-&&, ||, ; or |. Every other spelling is denied here, with the one that works.
+&&, ||, ; or |. `git -C DIR commit` is rewritten to that form; every other
+spelling is denied here, with the one that works.
 
 It stops the usual spellings, not a determined bypass (a script file, an alias).
 """
@@ -19,16 +20,17 @@ SHELLS = ("bash", "sh", "dash", "zsh", "ksh")
 # Commands whose arguments are only text.
 TEXT = ("echo", "printf", "grep", "rg", "cat", "ls")
 SEPARATOR = re.compile(r"[;&|()\n]+")
+# A script cut into blanks, operators and words, quotes kept.
+PIECE = re.compile(r"[ \t]+|\|\||&&|[;|]|(?:[^\s;&|'\"]|'[^']*'|\"[^\"]*\")+")
 LOOKS_LIKE = re.compile(r"\bgit\b[^\n;&|]*\b(?:commit|push)\b|\bgh\b[^\n;&|]*\bpr\b[^\n;&|]*\bcreate\b")
-REASON = ("Commit, push and pull request commands are approved by the user one at a time, and only this form can "
-          "be asked about: `git commit ...`, `git push ...` or `gh pr create ...` as plain words, without -C or "
-          "other options before the subcommand, variables, redirections, subshells or a full path. To act on "
-          "another directory set the command's working directory; put a long message in several -m options. "
-          "Run it in that form now: this is the intended fix, not a bypass, and its approval prompt asks the user.\n"
-          "提交、推送和开 PR 要由用户逐次批准，只有普通写法才能弹出询问：直接写 `git commit …`、`git push …`、"
-          "`gh pr create …`，前面不加 -C 等选项，不用变量、重定向、子 shell 或完整路径。"
-          "要在别的目录执行，就设置这条命令的工作目录。"
-          "现在就按这种写法重新运行：这是正常的改法，不算绕过，随后弹出的询问框会征求用户同意。")
+REASON = ("Commit, push and pull request commands go through the session's approval mode, and only this form reaches it: "
+          "`git commit ...`, `git push ...` or `gh pr create ...` as plain words, without a full path, variables, "
+          "redirections, subshells or options before the subcommand. To act on another directory set the command's working "
+          "directory; put a long message in several -m options. Run it in that form now: this is the intended fix, not a "
+          "bypass.\n"
+          "提交、推送和开 PR 要经过本会话的审批模式，只有普通写法才能送到那里：直接写 `git commit …`、`git push …`、"
+          "`gh pr create …`，不用完整路径、变量、重定向、子 shell，子命令前不加选项。"
+          "要在别的目录执行，就设置这条命令的工作目录。现在就按这种写法重新运行：这是正常的改法，不算绕过。")
 
 
 def split(command):
@@ -97,13 +99,68 @@ def denied(command, depth=0):
     return False
 
 
+def directory(raw):
+    """What `cd` needs to go where `git -C <raw>` goes, or None if that is not certain."""
+    quoted = re.fullmatch(r"'([^']+)'|\"([^\"$`\\]+)\"", raw)
+    if quoted:
+        path = quoted[1] or quoted[2]
+    elif re.fullmatch(r"(?:~(?=/|$))?[\w./@%+=:,-]*", raw):
+        path = os.path.expanduser(raw)
+    else:
+        return None
+    if not os.path.isabs(path):
+        path = "./" + path  # not an option, `-` or a CDPATH entry
+    # git follows links before `..`, a plain cd does not.
+    return ("-P " if ".." in path.split("/") else "") + shlex.quote(path)
+
+
+def anywhere(words):
+    """Whether this command does the same in any directory."""
+    return (words[:2] == ["git", "-C"] and words[2:3] != [] and words[2].lstrip("'\"").startswith("/")
+            or words[:1] in (["true"], ["echo"])
+            or words[:1] in (["head"], ["tail"]) and all(re.fullmatch(r"-\w+|\d+", word) for word in words[1:]))
+
+
+def rewrite(command):
+    """`command` with each `git -C DIR commit|push` as `cd DIR && git commit|push`,
+    which Codex's rules see; None when that could change what it does."""
+    pieces = PIECE.findall(command)
+    if "".join(pieces) != command:
+        return None
+    segments = [("", [])]
+    for at, piece in enumerate(pieces):
+        if piece in ("&&", "||", ";", "|"):
+            segments.append((piece, []))
+        elif piece.strip():
+            segments[-1][1].append(at)
+    moved = False
+    for before, places in segments:
+        words = [pieces[at] for at in places]
+        if words[:2] == ["git", "-C"] and words[3:4] in (["commit"], ["push"]):
+            target = directory(words[2])
+            # `a || cd DIR && git commit` would commit after a succeeded.
+            if target is None or before in ("||", "|") or moved and not anywhere(words):
+                return None
+            pieces[places[0]] = "cd " + target + " && git "
+            for at in range(places[0] + 1, places[3]):
+                pieces[at] = ""
+            moved = True
+        elif moved and words and not anywhere(words):
+            return None
+    result = "".join(pieces)
+    return result if moved and not denied(result) else None
+
+
 def main():
     hook = json.loads(sys.stdin.read())
     command = hook["tool_input"].get("command") if hook.get("tool_name") == "Bash" else None
     if isinstance(command, str) and denied(command):
-        print(json.dumps({"hookSpecificOutput": {
-            "hookEventName": "PreToolUse", "permissionDecision": "deny",
-            "permissionDecisionReason": REASON}}, ensure_ascii=False))
+        plain_form = rewrite(command)
+        verdict = {"permissionDecision": "deny", "permissionDecisionReason": REASON}
+        if plain_form:
+            # "allow" is what a rewrite needs; the rules still judge the new command.
+            verdict = {"permissionDecision": "allow", "updatedInput": dict(hook["tool_input"], command=plain_form)}
+        print(json.dumps({"hookSpecificOutput": dict(verdict, hookEventName="PreToolUse")}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -21,7 +21,7 @@
 `codex-hook.py` 是 Codex 唯一运行的钩子命令；`codex-mcp.py` 启动 Event 服务，并为记忆服务提供请求头；
 `codex_project.py` 读取使用 Codex 的项目名单。两个入口都会设置 `DRSG_HARNESS=codex`，带着它的会话对 Event 只读。
 
-`codex-commit-guard.py` 拒绝 Codex 没法向用户询问的提交、推送和 PR 写法。
+`codex-commit-guard.py` 把 `git -C 目录 commit`、`git -C 目录 push` 改写成 Codex 审批规则看得到的 `cd 目录 && git …`，其余看不到的提交、推送和 PR 写法一律拒绝。
 
 `codex_config.py` 在 `CODEX_HOME`（默认 `~/.codex`）下写入和撤销 kit 的条目，其他内容不动。
 
