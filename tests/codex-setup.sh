@@ -50,14 +50,14 @@ check "S2 after the memory layer" "$(grep -E '^(memory layer|== optional)' "$T/o
   "$(printf 'memory layer: %s\n== optional: Codex on -> %s' "$P" "$P")"
 check "S2 says what is left to do" \
   "$(grep -c '^   next: start codex in that project and trust the hooks it lists; until then no guard runs$' "$T/out")" 1
-check "S2 hooks run the deployed copy" "$(grep -c "python3 $TOOLS/codex-hook.py" "$CX/hooks.json")" 3
+check "S2 hooks run the deployed copy" "$(grep -c "python3 $TOOLS/codex-hook.py" "$CX/hooks.json")" 8
 check "S2 both rule files reach Codex" "$(grep -cE '^# (Agent 执行效率|主分支工作流)' "$CX/AGENTS.md")" 2
 check "S2 the rule files, from the installed sources" "$(cd "$CX/drsg" 2>/dev/null && ls)" \
   "$(printf 'AGENT-EFFICIENCY-OPERATIONS.md\nAGENT-EFFICIENCY-TESTING.md\nCROSS-PROJECT-EXECUTION.md')"
 check "S2 the sources are the kit's" "$(diff -r "$REPO/claude" "$HOME/.drsg-memory/claude" 2>&1)" ""
 check "S2 the project's AGENTS.md" "$(grep -c '^## Cross-project Events$' "$P/AGENTS.md" 2>/dev/null)" 1
-check "S2 the audit line" "$(codex_layer)" "$(printf 'False\nCodex hooks not trusted: SessionStart, UserPromptSubmit, PreToolUse; start codex and trust them (codex exec skips untrusted hooks silently)')"
-for event in session_start user_prompt_submit pre_tool_use; do
+check "S2 the audit line" "$(codex_layer)" "$(printf 'False\nCodex hooks not trusted: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, SessionEnd, PreCompact, PostCompact; start codex and trust them (codex exec skips untrusted hooks silently)')"
+for event in session_start user_prompt_submit pre_tool_use post_tool_use stop session_end pre_compact post_compact; do
   printf '\n[hooks.state."%s/hooks.json:%s:0:0"]\ntrusted_hash = "sha256:x"\n' "$CX" "$event" >>"$CX/config.toml"
 done
 for from in "$TOOLS" "$REPO/tools"; do

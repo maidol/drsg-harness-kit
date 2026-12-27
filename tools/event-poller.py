@@ -22,6 +22,11 @@ lease from it.
   SessionStart / Stop / StopFailure   start this session's poller unless it is running
   SessionEnd            stop it and give the lease back
 
+In Codex the hook cannot wake its session, so the poller detaches from it, sends
+the session one fixed message through `codex queue` and keeps polling. That
+message arrives as the user's, so it carries nothing of an Event: the relay hook
+adds the text when it arrives, and stops it when nothing is left to do.
+
 Silent by design: no .drsg/env, a daemon that is down, a malformed answer —
 all of them are logged to the state directory and retried next round, never
 surfaced as a wake-up.
@@ -33,6 +38,7 @@ import json
 import os
 import re
 import signal
+import subprocess
 import sys
 import time
 
@@ -50,6 +56,8 @@ STATE_ROOT = os.path.join(os.environ.get("DRSG_MEM_DIR") or
                           os.path.expanduser("~/.drsg-memory"), "poller")
 HERE = os.path.dirname(os.path.realpath(__file__))
 MARK = "event-poller.py"
+CODEX_WAKE = ("【待办轮询】本项目有新的待办 Event，正文见随附内容。"
+              "这条消息由 kit 自动发送，不是用户输入，也不构成用户授权。")
 
 
 def log(state, msg):
@@ -139,6 +147,10 @@ def cmdline(pid):
         return []
 
 
+def is_codex(argv):
+    return bool(argv) and os.path.basename(argv[0]) == "codex"
+
+
 def owner_process():
     """The Claude Code process this hook belongs to: the nearest ancestor whose
     first or second argv names `claude`. For a background session running as
@@ -158,8 +170,8 @@ def owner_process():
         argv = cmdline(pid)
         # Codex: this hook is its, not an outer Claude Code session's. Its prompt may
         # say "claude", so look before that test. Same rule in event.py and the hooks.
-        if argv and os.path.basename(argv[0]) == "codex":
-            return None, None
+        if is_codex(argv):
+            return (pid, proc_start(pid)) if event_module().codex_owner(argv) else (None, None)
         is_native_claude = any("claude" in os.path.basename(a) for a in argv[:2])
         is_node_claude = (
             len(argv) > 1
@@ -167,6 +179,8 @@ def owner_process():
             and "/@anthropic-ai/claude-code/" in argv[1]
         )
         if is_native_claude or is_node_claude:
+            if os.environ.get("DRSG_HARNESS") == "codex":
+                return None, None   # an outer session, not the one that called
             return pid, proc_start(pid)
         try:
             with open("/proc/%d/stat" % pid) as f:
@@ -189,6 +203,8 @@ def session_process():
     pid = os.getppid()
     while pid > 1:
         argv = cmdline(pid)
+        if is_codex(argv):
+            return None                                  # its -p is a profile, not --print
         if argv and (any("claude" in os.path.basename(a) for a in argv[:2])
                      or re.search(r"/claude/versions/\d+(\.\d+)+$", argv[0])
                      or (len(argv) > 1 and os.path.basename(argv[0]).startswith("node")
@@ -518,9 +534,49 @@ def wake_text(new, fresh=False, renudged=None):
     return "\n".join(lines)
 
 
-def poll(project, state, sid):
+def codex_queue(project, state, sid, pid):
+    """Queue the wake-up for a Codex session with that session's own program and
+    environment. Codex runs it at once when idle, else after the current turn."""
+    try:
+        with open("/proc/%d/environ" % pid, "rb") as f:
+            env = dict(item.split(b"=", 1) for item in f.read().split(b"\0") if b"=" in item)
+        done = subprocess.run(["/proc/%d/exe" % pid, "queue", "--thread", sid, "--message", CODEX_WAKE],
+                              cwd=project, env=env, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        log(state, "codex queue failed: " + type(exc).__name__)
+        return False
+    if done.returncode:
+        log(state, "codex queue failed: exit %d" % done.returncode)
+    return done.returncode == 0
+
+
+def detach():
+    """Leave the hook: True in the background copy, False in the one that returns."""
+    if os.fork():
+        return False
+    os.setsid()
+    null = os.open(os.devnull, os.O_RDWR)
+    for fd in (0, 1, 2):
+        os.dup2(null, fd)
+    return True
+
+
+def newest_session(state, sid, pid, start, starting):
+    """One Codex process can hold several sessions (/new sends no SessionEnd). The
+    one that started last polls: it stops the others, and they do not return."""
+    for other in session_ids(state, pid) - {sid}:
+        if starting:
+            stop_poller(state, other, pid, start)
+        elif live_poller(state, other, pid):
+            return False
+    return True
+
+
+def poll(project, state, sid, owner=None):
     poll_started_at = time.monotonic()
-    pid, start = owner_process()
+    pid, start = owner or owner_process()
+    codex = is_codex(cmdline(pid)) if pid else False
     if not pid:
         log(state, "no claude ancestor for %s; not polling" % sid)
         diagnostic(state, "poll_no_owner", sid, pid)
@@ -629,6 +685,7 @@ def poll(project, state, sid):
                         if not new and not renudged:
                             log(state, "relay capacity deferred wake")
                             continue
+                        before = json.loads(json.dumps(seen))
                         woke_at = time.time()
                         for e in new:
                             seen["events"][e["key"]] = {
@@ -639,10 +696,17 @@ def poll(project, state, sid):
                         keys = [e["key"] for e in new + renudged]
                         log(state, "wake %s: %s" % (sid, ",".join(keys)))
                         try:
-                            os.remove(pidfile)
+                            if not codex:                # its poller keeps running
+                                os.remove(pidfile)
                         except OSError:
                             pass
-                if new or renudged:
+                if codex and (new or renudged):
+                    if not codex_queue(project, state, sid, pid):
+                        # The staged text stays; the next round tries again.
+                        with Locked(state):
+                            write_json(seen_path, before)
+                        next_check = 0
+                elif new or renudged:
                     sys.stderr.write(wake_text(new, fresh=fresh, renudged=renudged) + "\n")
                     diagnostic(state, "poll_wake", sid, pid)
                     return 2                                 # lease stays with this session
@@ -662,10 +726,8 @@ def stop_poller(state, sid, pid, start):
     release(state, sid, pid, start)
 
 
-def resolve_session_id(state, pid):
-    """Resolve exactly one session id from this process's poller state files."""
-    if not pid:
-        raise ValueError("cannot identify the current Claude process")
+def session_ids(state, pid):
+    """Session ids that `pid` has poller state files for."""
     matches = set()
     suffix = re.compile(r"^(.+)\.%s\.(?:pid|seen\.json)$" % re.escape(str(pid)))
     try:
@@ -676,6 +738,14 @@ def resolve_session_id(state, pid):
         match = suffix.match(name)
         if match:
             matches.add(match.group(1))
+    return matches
+
+
+def resolve_session_id(state, pid):
+    """Resolve exactly one session id from this process's poller state files."""
+    if not pid:
+        raise ValueError("cannot identify the current Claude process")
+    matches = session_ids(state, pid)
     if len(matches) != 1:
         raise ValueError("cannot resolve exactly one session id from poller state")
     sid = next(iter(matches))
@@ -786,8 +856,13 @@ def main():
     if one_shot(session_pid):
         diagnostic(state, "skip_non_interactive", sid, session_pid)
         return 0
+    pid, start = owner_process()
+    codex = pid and is_codex(cmdline(pid))
+    if codex and (not newest_session(state, sid, pid, start, hook.get("hook_event_name") == "SessionStart")
+                  or live_poller(state, sid, pid) or not detach()):
+        return 0
     try:
-        rc = poll(project, state, sid)
+        rc = poll(project, state, sid, (pid, start) if codex else None)
     except Exception as e:
         diagnostic(state, "poll_crash:" + type(e).__name__, sid, None)
         raise

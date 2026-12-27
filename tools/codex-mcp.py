@@ -12,8 +12,10 @@ import sys
 
 import codex_project
 
-# A Codex session is not an Event owner and does not commit on authorization.
 ALLOWED = ("event_list", "event_post", "event_reply")
+# Only for a session that may own Events (codex_owner). None commits on
+# authorization yet.
+OWNER = ("event_done", "event_take")
 
 
 def events():
@@ -24,13 +26,16 @@ def events():
     # Without a registered project nothing may be read from this directory.
     sys.argv = ["mcp_events.py", root or os.path.join(codex_project.memory_dir(), "no-project")]
     import mcp_events
-    allowed = ALLOWED if root else ()
+    owner = bool(mcp_events.ev._claude_process()[0])
+    allowed = (ALLOWED + (OWNER if owner else ())) if root else ()
     mcp_events.TOOLS[:] = [tool for tool in mcp_events.TOOLS if tool["name"] in allowed]
     call = mcp_events.call_tool
 
     def call_allowed(name, args, token):
         if name not in allowed:
-            raise ValueError("%s is not available in a Codex session" % name)
+            raise ValueError("%s is not available in %s" % (
+                name, "this Codex session; it needs one started with codex --no-daemon"
+                if name in OWNER else "a Codex session"))
         return call(name, args, token)
 
     mcp_events.call_tool = call_allowed

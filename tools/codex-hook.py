@@ -15,10 +15,18 @@ import codex_project
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOKS = os.path.join(HERE, "templates", "hooks")
+POLLER = (os.path.join(HERE, "event-poller.py"), True, None)
+RELAY = (os.path.join(HERE, "event-wake-relay.py"), True, None)
 # event -> (script, needs a registered project, tools it judges)
 SCRIPTS = {
-    "SessionStart": [(os.path.join(HOOKS, "session_start.py"), True, None)],
-    "UserPromptSubmit": [(os.path.join(HOOKS, "user_prompt.py"), True, None)],
+    "SessionStart": [(os.path.join(HOOKS, "session_start.py"), True, None), POLLER],
+    "UserPromptSubmit": [RELAY, (os.path.join(HOOKS, "user_prompt.py"), True, None)],
+    "PostToolUse": [RELAY],
+    "Stop": [POLLER],
+    "SessionEnd": [POLLER],
+    # Registered now, used later: every new event needs the user's trust again.
+    "PreCompact": [],
+    "PostCompact": [],
     "PreToolUse": [
         (os.path.join(HERE, "sensitive-file-read-guard.py"), False, ("Bash",)),
         (os.path.join(HOOKS, "pre_tool_use.py"), False, ("Bash",)),
@@ -26,7 +34,7 @@ SCRIPTS = {
         (os.path.join(HOOKS, "superpowers-doc-guard.py"), True, ("Bash", "apply_patch")),
     ],
 }
-TIMEOUT = {"SessionStart": 14, "UserPromptSubmit": 9, "PreToolUse": 8}
+TIMEOUT = {"SessionStart": 14, "UserPromptSubmit": 9}   # others: 8
 
 
 def judged(output, decision, field):
@@ -37,10 +45,32 @@ def judged(output, decision, field):
         return False
 
 
+def joined(outputs):
+    """Codex reads one JSON object: a verdict alone, otherwise all texts in one."""
+    if len(outputs) < 2:
+        return outputs
+    found = [json.loads(output) for output in outputs]
+    for output in found:
+        if "decision" in output:
+            return [json.dumps(output, ensure_ascii=False)]
+    result = {}
+    messages = [output["systemMessage"] for output in found if output.get("systemMessage")]
+    contexts = [output["hookSpecificOutput"] for output in found
+                if output.get("hookSpecificOutput", {}).get("additionalContext")]
+    if messages:
+        result["systemMessage"] = "\n".join(messages)
+    if contexts:
+        result["hookSpecificOutput"] = {
+            "hookEventName": contexts[0]["hookEventName"],
+            "additionalContext": "\n\n".join(context["additionalContext"] for context in contexts)}
+    return [json.dumps(result, ensure_ascii=False)]
+
+
 def main():
     event = sys.argv[1] if len(sys.argv) > 1 else ""
     raw = sys.stdin.buffer.read()
-    tool = json.loads(raw).get("tool_name")
+    payload = json.loads(raw)
+    tool = payload.get("tool_name")
     # This process starts in the session's directory. The payload's cwd may be
     # one command's own working directory, so it does not name the project.
     root = codex_project.find(os.getcwd())
@@ -48,17 +78,21 @@ def main():
     running = [subprocess.Popen([sys.executable, script], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, env=env)
                for script, needs_project, tools in SCRIPTS.get(event, [])
-               if (root or not needs_project) and (tools is None or tool in tools)]
+               if (root or not needs_project) and (tools is None or tool in tools)
+               # A sub-agent carries its parent's session id: Events are not for it.
+               and not (payload.get("agent_id") and (script, needs_project, tools) in (POLLER, RELAY))]
     outputs = []
     for child in running:
         try:
-            outputs.append(child.communicate(raw, timeout=TIMEOUT[event])[0].decode("utf-8", "replace"))
+            outputs.append(child.communicate(raw, timeout=TIMEOUT.get(event, 8))[0].decode("utf-8", "replace"))
         except subprocess.TimeoutExpired:
             child.kill()
     if event == "PreToolUse":
         # One guard may rewrite the command; a denial by any other comes first.
         outputs = ([output for output in outputs if judged(output, "deny", "permissionDecisionReason")]
                    or [output for output in outputs if judged(output, "allow", "updatedInput")])
+    else:
+        outputs = joined([output for output in outputs if output.strip()])
     if outputs:
         sys.stdout.write(outputs[0])
 

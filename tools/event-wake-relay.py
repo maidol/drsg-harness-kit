@@ -3,6 +3,7 @@
 import contextlib
 import fcntl
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,8 @@ MAX_STATE = 65536
 MAX_TEXT = 8192
 PREFIX = '【正文接力】若已在处理，继续，不要重做。'
 OWNER = '本会话持有本次接力 Event 的 owner 租约；只处理下面列出的项目。'
+NOTHING = '没有需要处理的 Event：已经处理或关闭，或者改由别的会话处理。'
+UNREAD = 'Event 正文暂时取不到；请使用 drsg-events 的 event_list 获取本项目 open Event，再按 Event 流程处理。'
 OVERFLOW = '有内容超出接力上限；请使用 drsg-events 的 event_list 获取本项目 open Event。'
 
 
@@ -242,6 +245,19 @@ def deliver(p, hook, project, state, pid, start, fetch=fetch_events, output=None
         atomic(path, value)  # Success only after output and flush.
 
 
+def deliver_wake(p, hook, project, state, pid, start):
+    """The poller's own message has arrived in a Codex session: add the Events'
+    text, or stop the message, which then costs no model call."""
+    output = io.StringIO()
+    try:
+        deliver(p, hook, project, state, pid, start, output=output)
+        payload = output.getvalue() or json.dumps({'decision': 'block', 'reason': NOTHING}, ensure_ascii=False)
+    except Exception:
+        payload = json.dumps({'hookSpecificOutput': {
+            'hookEventName': 'UserPromptSubmit', 'additionalContext': UNREAD}}, ensure_ascii=False)
+    sys.stdout.write(payload.strip() + '\n')
+
+
 def cleanup(p, state, sid, pid, start):
     path = Path(pending_path(p, state, sid, pid, start))
     for candidate in [path] + list(path.parent.glob(path.name + '.tmp-*')):
@@ -291,7 +307,8 @@ def main():
         if not Path(project, '.drsg', 'env').is_file() or not Path(state).is_dir():
             return
         pid, start = p.owner_process()
-        deliver(p, hook, project, state, pid, start)
+        wake = hook.get('hook_event_name') == 'UserPromptSubmit' and hook.get('prompt') == p.CODEX_WAKE
+        (deliver_wake if wake else deliver)(p, hook, project, state, pid, start)
     except Exception:
         pass  # A recovery extra must not block user work or print credentials.
     finally:

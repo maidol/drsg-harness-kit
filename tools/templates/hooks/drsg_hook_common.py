@@ -78,12 +78,20 @@ def telemetry(proj_dir, record):
 
 
 CODEX_EVENTS = ("本会话是 Codex 会话，对 Event 只读：可以看，可以用 event_post / event_reply 发送和回复；"
-                "除非用户明确要求，不要执行这些 Event，也不能关闭它们。")
+                "除非用户明确要求，不要执行这些 Event，也不能关闭它们。"
+                "要接 Event，请用户改用 codex --no-daemon 启动（恢复会话用 codex --no-daemon resume）。")
 
 
-def codex_session():
-    """True when codex-hook.py runs this hook."""
-    return os.environ.get("DRSG_HARNESS") == "codex"
+def codex_read_only():
+    """True in a Codex session that cannot own Events (see codex_owner)."""
+    return os.environ.get("DRSG_HARNESS") == "codex" and _claude_pid() is None
+
+
+def codex_owner(argv):
+    """True for a Codex process that may own Events: one started with --no-daemon,
+    so its sessions share no process with other terminals. `codex exec` runs once.
+    Same rule in tools/event.py and drsg_hook_common.py."""
+    return "--no-daemon" in argv and not {"exec", "e", "review"} & set(argv[1:])
 
 
 def _proc(pid):
@@ -114,13 +122,15 @@ def _claude_pid():
             return None
         # Codex, as in the poller's owner_process(): not an outer Claude Code session's hook.
         if argv and os.path.basename(argv[0]) == "codex":
-            return None
+            return pid if codex_owner(argv) else None
         is_native_claude = any("claude" in os.path.basename(arg) for arg in argv[:2])
         is_node_claude = (
             len(argv) > 1 and os.path.basename(argv[0]).startswith("node")
             and "/@anthropic-ai/claude-code/" in argv[1]
         )
         if is_native_claude or is_node_claude:
+            if os.environ.get("DRSG_HARNESS") == "codex":
+                return None   # an outer session, not the one that called
             return pid
         state = _proc(pid)
         if not state:
@@ -156,6 +166,8 @@ def _hook_lane_source(pid):
             argv = stream.read().split(b"\0")
     except (OSError, TypeError):
         return ["*"], None
+    if os.path.basename(argv[0]) == b"codex" and _environ_value(pid, "CLAUDECODE"):
+        return ["*"], None   # started from a Claude Code session: its lanes, not this one's
     if b"--bg-spare" not in argv and b"--bg-pty-host" not in argv:
         return _lane_list(_environ_value(pid, "DRSG_EVENT_LANES")), None
     if pid != _claude_pid():
@@ -244,7 +256,7 @@ def _lane_owner_line(state, sid, me, lanes, proj_dir):
 
 def event_owner(proj_dir, sid):
     """Describe whether this session owns the project's Event work."""
-    if codex_session():
+    if codex_read_only():
         return CODEX_EVENTS
     try:
         state = os.path.join(os.environ.get("DRSG_MEM_DIR") or os.path.expanduser("~/.drsg-memory"),
@@ -403,7 +415,7 @@ def commit_resume_lane_change(proj_dir, sid, pending):
 
 
 def _owner_context(proj_dir, sid, source):
-    if codex_session():
+    if codex_read_only():
         return CODEX_EVENTS
     try:
         pid = _claude_pid()
@@ -433,7 +445,7 @@ def mark_events_shown(proj_dir, sid, keys):
 
 def ack_events(keys, sid, token, quiet=False):
     # seen_at tells the sender that a session able to act on the Event has it.
-    if not keys or codex_session():
+    if not keys or codex_read_only():
         return
     try:
         res = rpc("plane.cypher", {

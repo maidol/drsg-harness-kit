@@ -922,11 +922,18 @@ def _proc(pid):
         return None
 
 
+def codex_owner(argv):
+    """True for a Codex process that may own Events: one started with --no-daemon,
+    so its sessions share no process with other terminals. `codex exec` runs once.
+    Same rule in tools/event.py and drsg_hook_common.py."""
+    return "--no-daemon" in argv and not {"exec", "e", "review"} & set(argv[1:])
+
+
 def _claude_process():
     """(pid, start) of the Claude Code process this call runs under — the walk
     event-poller.py makes — or (None, None) when there is none, i.e. a person
-    running this from their own shell; (0, None) inside Codex, a session that
-    owns nothing yet. EVENT_POLL_OWNER_PID stands in for it
+    running this from their own shell. Inside Codex it is that process when it
+    may own Events, else (0, None). EVENT_POLL_OWNER_PID stands in for it
     in tests; 0 means "no Claude Code", a non-number is ignored. For a
     background session running as `.../claude/versions/<n>` the walk deliberately
     stops at its `claude bg-pty-host` (one per session, observed 2026-12-05);
@@ -953,7 +960,7 @@ def _claude_process():
         # Codex, as in the poller's owner_process(). Not (None, None): that is a person's
         # shell, which owner_refusal() lets close any Event.
         if argv and os.path.basename(argv[0]) == "codex":
-            return 0, None
+            return (pid, st[0]) if codex_owner(argv) else (0, None)
         is_native_claude = any("claude" in os.path.basename(a) for a in argv[:2])
         is_node_claude = (
             len(argv) > 1
@@ -961,6 +968,8 @@ def _claude_process():
             and "/@anthropic-ai/claude-code/" in argv[1]
         )
         if is_native_claude or is_node_claude:
+            if os.environ.get("DRSG_HARNESS") == "codex":
+                return 0, None   # an outer session, not the one that called
             return pid, st[0]
         pid = st[2]
     return None, None
@@ -1016,6 +1025,8 @@ def process_lanes(pid):
             argv = f.read().split(b"\0")
     except (OSError, TypeError):
         return [DEFAULT_LANE]
+    if os.path.basename(argv[0]) == b"codex" and _environ_value(pid, "CLAUDECODE"):
+        return [DEFAULT_LANE]   # started from a Claude Code session: its lanes, not this one's
     if b"--bg-spare" not in argv and b"--bg-pty-host" not in argv:
         return _lane_list(_environ_value(pid, LANES_ENV))
     if pid != _claude_process()[0]:

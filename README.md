@@ -481,7 +481,7 @@ Codex sessions get the same memory, Event list, code graph and guards. `setup.sh
 
 An agent stays on until you turn it off: later runs of `--project` or `--all-projects` update it without the option. The run ends with a line that lists the project's agents.
 
-Then start `codex` in the project once and choose to trust the 3 hooks it lists. Later kit upgrades do not ask again, because the hook command stays the same and only the scripts behind it change. **Without that step `codex exec` runs with no guards and says nothing.** `install.sh --audit` reports untrusted hooks and missing settings:
+Then start `codex` in the project once and choose to trust the 8 hooks it lists. Later kit upgrades do not ask again, because the hook command stays the same and only the scripts behind it change. If you turned Codex on when there were 3, trust the new ones once: until then the session is not woken for Events. **Without that step `codex exec` runs with no guards and says nothing.** `install.sh --audit` reports untrusted hooks and missing settings:
 
 ```bash
 ~/.drsg-memory/tools/install.sh --audit
@@ -492,14 +492,25 @@ In the project only `AGENTS.md` is written; the rest is under your home director
 | | Claude Code | Codex |
 |---|---|---|
 | Memory briefing and recall | yes | yes |
-| Events | receives, is woken, closes | sees, posts and replies; is not woken and cannot close or take over |
+| Events, event lanes | receives, is woken, closes, takes over | the same when started with `codex --no-daemon`; otherwise sees, posts and replies only |
 | Commit, push or `gh pr create` that you asked for | the permission mode decides: auto mode checks it without a dialog, otherwise you are asked | the same: “Approve for me” checks it without a dialog, “Ask for approval” asks you; switch with `/permissions` |
 | Commit on a review verdict | with your global exception | not yet |
 | `git -C dir commit` | runs | runs, as `cd dir && git commit` |
 | A commit with variables, redirections or a subshell | the permission mode decides | denied, with the spelling that works, because Codex's rules cannot see it |
 | Project instructions | `CLAUDE.md` | `AGENTS.md`; the kit writes the same rules to both |
-| Compact handoff, status line, model menu, to-do poller | yes | no |
+| Compact handoff, status line, model menu | yes | no |
 
+- To have a session receive Events, start it without Codex's shared background process, and send it a first message (`hi` is enough):
+
+  ```bash
+  codex --no-daemon                                  # default lane
+  DRSG_EVENT_LANES=alpha,beta codex --no-daemon      # these lanes
+  codex --no-daemon resume                           # an earlier session
+  ```
+
+  An idle session starts on a new Event within about 70 seconds, a busy one after its current turn. Claude Code and Codex sessions share the lanes: each lane has one owner, and when it exits another session takes over. In the shared process the lanes of several sessions mix and work goes on after the terminal is closed, so those sessions stay read-only.
+- The message that wakes a session, `【待办轮询】…`, shows up as if you had sent it. It is a fixed text from the kit that says it is no permission from you; the Events come next to it. When nothing is left to do, a hook stops it and no model is called.
+- After `/new`, an Event that arrives before your first message is still handled by the previous conversation, in the background.
 - In a repository that is not on the list, only the credential file guard and the commit check run. Its own `.drsg/env` and `.claude/hooks/` are ignored.
 - The user-level rules are the ones Claude Code gets, worded for Codex: its tool names, its paths, and no commits on a review verdict. The two sets do not refer to each other, and each `setup.sh` run updates both.
 - The project's `AGENTS.md` gets the blocks `CLAUDE.md` has: Events, compact handoff, archive paths and code graph, each between markers. Text outside them is yours and stays. A new file is kept out of git (`.git/info/exclude`) when `CLAUDE.md` is ignored; in a tracked file the blocks show up in `git diff`. `--no-compact-instructions` and `--no-superpowers-docs` apply to both files; in `AGENTS.md` the first one takes out the Event block too.

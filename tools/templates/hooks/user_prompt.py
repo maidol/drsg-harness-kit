@@ -104,7 +104,8 @@ SUPPRESS_PCT = 15
 # records them as queue operations rather than user turns, so an injection
 # here can never be judged either. Measured 2026-09-29: ~10% of all logged
 # prompts, 31% in one project. They are logged, not injected.
-MACHINE_PREFIXES = ("<agent-message", "<task-notification", "<cross-session-message")
+MACHINE_PREFIXES = ("<agent-message", "<task-notification", "<cross-session-message",
+                    "【待办轮询】")
 
 
 

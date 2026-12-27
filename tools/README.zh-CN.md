@@ -19,7 +19,11 @@
 由 `setup.sh --project DIR --codex` 安装，用法见根目录 README 的「Codex」一节。
 
 `codex-hook.py` 是 Codex 唯一运行的钩子命令；`codex-mcp.py` 启动 Event 服务，并为记忆服务提供请求头；
-`codex_project.py` 读取使用 Codex 的项目名单。两个入口都会设置 `DRSG_HARNESS=codex`，带着它的会话对 Event 只读。
+`codex_project.py` 读取使用 Codex 的项目名单。两个入口都会设置 `DRSG_HARNESS=codex`。
+
+用 `--no-daemon` 启动、且不是 `exec` 或 `review` 的 Codex 进程才能接 Event（`event.py` 的 `codex_owner`，`drsg_hook_common.py` 里有同样一份），其他会话只读。
+租约文件、车道和 owner 检查与 Claude Code 会话是同一套。`event-poller.py` 会脱离 Codex 的钩子，用 `codex queue` 唤醒会话并继续运行；
+那条消息到达时，由 `event-wake-relay.py` 附上 Event 正文，或者把它拦下。
 
 `codex-commit-guard.py` 把 `git -C 目录 commit`、`git -C 目录 push` 改写成 Codex 审批规则看得到的 `cd 目录 && git …`，其余看不到的提交、推送和 PR 写法一律拒绝。
 

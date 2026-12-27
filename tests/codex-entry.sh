@@ -79,7 +79,8 @@ def acked():
 
 
 ONLY = ("本会话是 Codex 会话，对 Event 只读：可以看，可以用 event_post / event_reply 发送和回复；"
-        "除非用户明确要求，不要执行这些 Event，也不能关闭它们。")
+        "除非用户明确要求，不要执行这些 Event，也不能关闭它们。"
+        "要接 Event，请用户改用 codex --no-daemon 启动（恢复会话用 codex --no-daemon resume）。")
 
 started = hook("SessionStart", PROJ + "/sub", source="startup")
 context = started.get("hookSpecificOutput", {}).get("additionalContext", "").splitlines()
@@ -116,7 +117,7 @@ replies = mcp(PROJ + "/sub", {"method": "tools/list"}, call("event_done", key="e
 tools, done, auth, listed = replies if len(replies) == 4 else [{"tools": [], "isError": None, "content": [{"text": ""}]}] * 4
 check("T5 the tools offered", sorted(t["name"] for t in tools["tools"]), ["event_list", "event_post", "event_reply"])
 check("T5 closing is refused", [done["isError"], done["content"][0]["text"]],
-      [True, "ValueError: event_done is not available in a Codex session"])
+      [True, "ValueError: event_done is not available in this Codex session; it needs one started with codex --no-daemon"])
 check("T5 commit authorization is refused", [auth["isError"], auth["content"][0]["text"]],
       [True, "ValueError: commit_auth_apply is not available in a Codex session"])
 check("T5 listing works from a subdirectory", "SUMMARY-1" in listed["content"][0]["text"], True)

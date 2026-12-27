@@ -55,8 +55,14 @@ Installed by `setup.sh --project DIR --codex`; usage is in the root README's “
 
 `codex-hook.py` is the one hook command Codex runs, `codex-mcp.py` starts the Event
 server and supplies the memory server's header, and `codex_project.py` reads the
-list of projects that use Codex. Both entry points set `DRSG_HARNESS=codex`; a
-session with it sees Events read-only.
+list of projects that use Codex. Both entry points set `DRSG_HARNESS=codex`.
+
+A Codex process may own Events when it was started with `--no-daemon` and is not `exec`
+or `review` (`codex_owner` in `event.py`, repeated in `drsg_hook_common.py`); any other
+session sees them read-only. The lease files, lanes and owner checks are the ones Claude
+Code sessions use. `event-poller.py` detaches from the Codex hook, wakes the session with
+`codex queue` and keeps running; `event-wake-relay.py` adds the text of the Events when
+that message arrives, or blocks it.
 
 `codex-commit-guard.py` rewrites `git -C DIR commit` and `git -C DIR push` to
 `cd DIR && git ...`, which Codex's approval rules can see, and denies the commit, push
