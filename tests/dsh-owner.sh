@@ -33,7 +33,7 @@ function verdict(exec) {
   const next = async () => rest.length ? rest.shift()(exec, next) : { kind: 'allow' }
   return next()
 }
-let review
+let review, route
 const emit = (event, ...args) => Promise.all((on[event] ?? []).map(listener => listener(...args)))
 const text = messages => messages.map(m => [m.source.kind, m.content[0].text])
 function agent(id, cwd, origin, parentSession) {
@@ -89,10 +89,21 @@ const act = {
     for (const name of names) got.push((await verdict({ agent: agents.get(id), name, arguments: {} })).kind)
     out.push(got)
   },
+  // What the page gets for the label of a session. `later`: that many seconds from now on.
+  async label(id, principal = 'owner', later = 0) {
+    const now = Date.now
+    Date.now = () => now() + later * 1000
+    let body
+    try {
+      await route.handler({ url: '/drsg-kit/lane?session=' + id }, { writeHead() {}, end(text) { body = JSON.parse(text) } }, { principal: { kind: principal } })
+    } finally { Date.now = now }
+    out.push(['label', body.text, body.hint])
+  },
   headless() { services.headlessStartup = {} },
   load() {
     apply({ on: (event, listener, options) => listen(event, listener, options, 'drsg-kit'), get: name => services[name], effect: start => { undo.push(start()) },
-      inject: (names, start) => start({ commands: { register: command => { lane = command } } }),
+      inject: (names, start) => start({ commands: { register: command => { lane = command } }, effect: begin => { undo.push(begin()) },
+        webServer: { register: given => { route = given; return () => { route = undefined } } } }),
       agents: { get: id => agents.get(id), list: () => [...agents.values()] } })
     on['internal/config'][0]({ runtime: { name: 'agent-instructions' } }, () => ({}))
   },
@@ -682,6 +693,69 @@ web.do("open", "m8", P)
 web.do("lane", "m8")
 check("O11 dsh started with a lane: nobody is asked", [[row[0] for row in web.did], web.did[-1]], [["start", "lane"], ["lane", "error", "这个 dsh web 启动时已经用 DRSG_EVENT_LANES 定了车道，所有会话都用它。"]])
 until(lambda: owner("fixed") == ("m8", web.pid))
+# O13: the label in the page
+
+
+def label(sid, *more):
+    web.do("label", sid, *more)
+    return web.did[-1][1:]
+
+
+CHANGE = "输入 /lane 更换"
+check("O13 the lane dsh was started with cannot be changed", label("m8"), ["lane:fixed", "启动 dsh web 时用 DRSG_EVENT_LANES 定的，不能在这里更换"])
+web.kill()
+until(lambda: pollers() == [])
+web = Web()
+for sid, answer in (("l1", ["alpha"]), ("l2", ["beta"]), ("l3", ["默认车道"])):
+    asks_next("open", sid, P)
+    web.do("answer", sid, answer)
+until(lambda: owner("alpha") == ("l1", web.pid) and owner("beta") == ("l2", web.pid) and owner() == ("l3", web.pid))
+check("O13 the lane, as the status line of Claude Code says it", [label("l1"), label("l3")], [["lane:alpha", CHANGE], ["lane:default", CHANGE]])
+asks_next("open", "l4", P)
+check("O13 not chosen", label("l4"), ["不接 Event", CHANGE])
+asks_next("answer", "l4", ["alpha"], "gamma")
+web.do("answer", "l4", ["继续"])
+until(lambda: owner("gamma") == ("l4", web.pid))
+check("O13 chosen: the page is told at once, and which lane it waits for", label("l4"), ["lane:alpha,gamma（alpha 排队）", CHANGE])
+asks_next("open", "l5", P)
+asks_next("answer", "l5", ["alpha"])
+web.do("answer", "l5", ["继续"])
+until(lambda: web.do("look") or [row for row in web.did if row[0] == "start"])
+check("O13 it waits for all it has", label("l5"), ["lane:alpha（排队）", CHANGE])
+web.do("close", "l1")
+until(lambda: "l1" not in str(owner("alpha")) and owner("alpha"))
+heir = owner("alpha")[0]
+check("O13 a lane that became free: the label follows within seconds", label(heir, "owner", 11)[0], {"l4": "lane:alpha,gamma", "l5": "lane:alpha"}[heir])
+web.do("open", "child", P, "subagent", "l2")
+check("O13 no label: a sub-agent, no session, a visitor", [label("child"), label("nobody"), label("l2", "viewer")], [[None, None]] * 3)
+os.makedirs(T + "/plain")
+web.do("open", "plain", T + "/plain")
+check("O13 nor a project without the kit", label("plain"), [None, None])
+page = subprocess.run(["node", "--input-type=module", "-e", '''
+import { readFileSync } from 'node:fs'
+const dir = process.argv[1], pack = JSON.parse(readFileSync(dir + '/package.json')), out = []
+const shown = []
+let effect, slot, Lane
+globalThis.document = { hidden: false }
+globalThis.setInterval = (look, every) => { out.push(every); return 0 }
+globalThis.fetch = async url => { out.push(url); return answer }
+let answer = { ok: true, json: async () => ({ text: 'lane:a', hint: 'h' }) }
+const react = { useState: () => [shown.at(-1) ?? null, value => shown.push(value)], useEffect: run => { effect = run }, createElement: (tag, props, text) => [tag, props.title, text] }
+globalThis.window = { __ModuleLoader__: { load: plugin => {
+  out.push(plugin.id === pack.name)
+  plugin.factory(() => react).apply({ slots: { inject: (name, start) => { slot = name; start() }, register: (given, component) => { out.push(given.name === slot && slot); Lane = component } } })
+} } }
+await import(dir + pack.exports['./client'].slice(1))
+await import(dir + pack.exports['.'].slice(1)).then(module => module.apply())
+const look = async () => { Lane({ sessionId: 's 1' }); const stop = effect(); await new Promise(done => setTimeout(done)); out.push(Lane({ sessionId: 's 1' })); stop() }
+await look()
+answer = { ...answer, ok: false }
+await look()
+console.log(JSON.stringify(out))
+''', TOOLS + "/dsh-lane-label"], capture_output=True, text=True)
+ASKS = ["drsg-kit/lane?session=s%201", 3000]
+check("O13 the page's code shows the answer next to the title, and nothing without one", json.loads(page.stdout or "[]") or page.stderr[-300:],
+      [True, "conversation.session.header.actions", *ASKS, ["span", "h", "lane:a"], *ASKS, None])
 web.kill()
 until(lambda: pollers() == [])
 # O7: headless, and failures
@@ -715,6 +789,7 @@ web.do("lane", "n")
 time.sleep(0.3)
 check("O7 the menu cannot be had: no Events, rather than those of the wrong lane", [["本会话不接 Event" in str(row[2]) for row in web.did[:1]], web.did[-1], pollers(), logged()],
       [[True], ["lane", "error", "列不出车道，原因见 ~/.drsg-memory/logs/dsh.log。"], [], ["Lanes: exit 3"] * 2])
+check("O7 nor the label, and that is not tried again at once", [label("n"), label("n", "owner", 50), logged()], [[None, None], [None, None], ["Lanes: exit 3"] * 3])
 web.kill()
 os.remove(P + "/.drsg/lanes")
 shutil.rmtree(MEM + "/logs", True)

@@ -337,6 +337,37 @@ function withoutReview(ctx) {
   }, { global: true })
 }
 
+/** Answers the page's question for the label of a session: dsh-lane-label/client.js asks every few
+ * seconds, so an answer is kept for a while, one that failed for longer. */
+function laneLabel(ctx) {
+  const kept = new WeakMap()   // session -> { lanes, until, label }
+
+  function label(agent) {
+    const lanes = laneOf.get(agent), known = kept.get(agent)
+    if (known && known.lanes === lanes && Date.now() < known.until) return known.label
+    const next = { lanes, until: Date.now() + 10000 }
+    next.label = hook('Lanes', agent, { ...owner(ctx, agent), label: true, declared: declared() !== undefined }).then(answer => {
+      if (answer?.failed) next.until = Date.now() + 60000
+      return answer?.text ? answer : {}
+    })
+    kept.set(agent, next)
+    return next.label
+  }
+
+  ctx.inject(['webServer'], web => {
+    web.effect(() => web.webServer.register({ kind: 'exact', path: '/drsg-kit/lane', async handler(request, response, peer) {
+      let answer = {}
+      try {
+        const agent = ctx.agents.get(new URL(request.url, 'http://dsh').searchParams.get('session'))
+        // A visitor of a shared session is not told.
+        if (agent && !isSubagent(agent) && peer?.principal.kind === 'owner') answer = await label(agent)
+      } catch (error) { log('Lanes', error.code ?? error.name) }
+      response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      response.end(JSON.stringify(answer))
+    } }))
+  })
+}
+
 /** Whether a session, or the one that started this sub-agent, works on an Event and the user has said
  * nothing since. */
 const forEvent = new WeakSet()
@@ -367,6 +398,7 @@ export function apply(ctx) {
   const giveTools = guarded('Events', eventTools)(ctx, polls) ?? (() => {})
   const openSession = guarded('Lanes', laneMenu)(ctx, polls, giveTools, begin) ?? begin
   guarded('Review', withoutReview)(ctx)
+  guarded('Lanes', laneLabel)(ctx)
   let agentsOnly = false
   const noRules = new WeakSet()   // sessions whose project needs none added
 

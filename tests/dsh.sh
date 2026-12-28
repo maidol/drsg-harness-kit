@@ -142,6 +142,8 @@ BLOCK = """# drsg-harness-kit:begin (written by setup.sh --dsh; changes in here 
 - insert:
     - id: "drsg-kit"
       name: "%s/dsh-plugin.mjs"
+    - id: "drsg-kit-lane-label"
+      name: "%s/dsh-lane-label/index.js"
     - id: "drsg-kit-memory"
       name: "@deepseek-ai/dsh-mcp-client"
       config: {"serverName": "drsg", "transport": "streamable-http", "url": "%s"}
@@ -149,7 +151,7 @@ BLOCK = """# drsg-harness-kit:begin (written by setup.sh --dsh; changes in here 
       name: "@deepseek-ai/dsh-mcp-client"
       config: {"serverName": "codegraph", "transport": "stdio", "command": "python3", "args": ["%s/codegraph-router.py"]}
 # drsg-harness-kit:end
-""" % (TOOLS, URL, TOOLS)
+""" % (TOOLS, TOOLS, URL, TOOLS)
 check("C2 the whole file", get(PATCH), BLOCK)
 check("C2 the skills dsh reads", os.readlink(SKILL) if os.path.islink(SKILL) else None, HOME + "/.claude/skills/codegraph")
 check("C2 on again, refresh, check", [config("on", PROJ), config("refresh"), config("uses", PROJ)[0], config("uses", OTHER)[0], config("check")],

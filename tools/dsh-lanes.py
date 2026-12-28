@@ -5,7 +5,8 @@ stdin has the session, `again` when the user typed /lane, and after a question t
 user's `answer` and the `sure` that came with the question. Prints
 {"question": what to ask, "sure": the lanes it is about}, {"lanes": "a,b"} when that is
 settled ("" for the default lane), or {} when nothing changes. With `told` it prints
-{"context": the line that tells the model its lanes}. dsh-plugin.mjs asks and remembers.
+{"context": the line that tells the model its lanes}, with `label` {"text": the label in
+the page, "hint": what it says under the mouse}. dsh-plugin.mjs asks and remembers.
 """
 import importlib.util
 import json
@@ -49,6 +50,24 @@ def answered(answer):
     return names, "默认车道不能和别的车道一起选。" if names and DEFAULT in chosen else ""
 
 
+def others(state, lane):
+    """The lease of another session that has the lane, or None."""
+    lease = event.live_lease(state, lane)
+    return lease if lease and (lease["pid"], lease["session_id"]) != event.dsh_session() else None
+
+
+def label(project, given):
+    """As the status line of Claude Code says it (lane-label.py), and which lanes the session waits for."""
+    hint = "启动 dsh web 时用 DRSG_EVENT_LANES 定的，不能在这里更换" if given.get("declared") else "输入 /lane 更换"
+    if "lanes" not in given:
+        return {"text": "不接 Event", "hint": hint}
+    state = event.poller_state(project)
+    lanes = given["lanes"].split(",") if given["lanes"] else [event.DEFAULT_LANE]
+    waits = [lane for lane in lanes if others(state, lane)]
+    which = "" if waits == lanes else ",".join(waits) + " "
+    return {"text": "lane:" + (given["lanes"] or "default") + ("（%s排队）" % which if waits else ""), "hint": hint}
+
+
 def step(project, given):
     again, answer = given.get("again"), given.get("answer")
     listed = os.path.isfile(os.path.join(project, ".drsg", "lanes"))
@@ -62,8 +81,8 @@ def step(project, given):
 
     def holder(lane):
         """Who has the lane, unless it is nobody or this session."""
-        lease = event.live_lease(state, lane)
-        if not lease or (lease["pid"], lease["session_id"]) == event.dsh_session():
+        lease = others(state, lane)
+        if not lease:
             return ""
         return "会话 %s，pid %s，%s" % (str(lease["session_id"]).replace("session-", "", 1)[:8], lease["pid"],
                                      menu.idle_text(hook, project, lease))
@@ -99,6 +118,8 @@ def main():
         sys.path.insert(0, os.path.join(HERE, "templates", "hooks"))
         import drsg_hook_common as common
         result = {"context": common._owner_context(project, given["session_id"], "/lane")}
+    elif given.get("label"):
+        result = label(project, given)
     else:
         result = step(project, given)
         if "lanes" in result:

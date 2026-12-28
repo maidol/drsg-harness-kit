@@ -67,7 +67,8 @@ def entries(theirs):
     }
     yours = [name for name in servers
              if re.search(r"^[^#\n]*\bserverName[\"']?:\s*[\"']?%s[\"']?\s*(?:[,}#]|$)" % name, theirs, re.M)]
-    return [{"id": "drsg-kit", "name": os.path.join(TOOLS, "dsh-plugin.mjs")}] + [
+    return [{"id": "drsg-kit", "name": os.path.join(TOOLS, "dsh-plugin.mjs")},
+            {"id": "drsg-kit-lane-label", "name": os.path.join(TOOLS, "dsh-lane-label", "index.js")}] + [
         {"id": "drsg-kit-" + short, "name": "@deepseek-ai/dsh-mcp-client", "config": dict({"serverName": name}, **config)}
         for name, (short, config) in servers.items() if name not in yours], yours
 

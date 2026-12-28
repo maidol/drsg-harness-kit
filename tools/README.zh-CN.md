@@ -53,6 +53,7 @@ python3 ~/.drsg-memory/tools/dsh_config.py check
 车道按会话记：启动 `dsh web` 时给了 `DRSG_EVENT_LANES` 就用它，否则读 `~/.drsg-memory/dsh-lanes/<会话 id>`，都没有就是默认车道。
 项目里有 `.drsg/lanes` 时，插件在新会话里问用户，输入 `/lane` 时再问一次；问题由 `dsh-lanes.py` 按 `claude-lane-picker.py` 的车道清单写出，回答也由它检查。
 用户回答之前，或者菜单出错时，这个会话不负责任何车道。
+标题旁的车道标签是 `dsh-lane-label/`，单独算一个插件，因为 dsh 靠 `package.json` 找网页代码：`client.js` 每 3 秒向 `dsh-plugin.mjs` 的 `/drsg-kit/lane` 问一次，文字由 `dsh-lanes.py` 写。
 目录和车道都相同的会话里，插件只为最早打开的那个运行 `event-poller.py`；它以退出码 2 结束时，插件等会话空闲再发一条固定的消息。
 消息到达时由 `event-wake-relay.py` 附上 Event 正文，没有要处理的就由插件丢掉。会话归档或关闭时交还租约，由下一个会话接手。
 
