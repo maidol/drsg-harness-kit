@@ -343,6 +343,24 @@ web.kill()
 check("O4 it is gone: the other takes over, no poller stays", [short(second.turns(1)), owner(), until(lambda: pollers() == ["second"])],
       [[told("second", "evt-5")], ("second", second.pid), True])
 
+second.kill()
+until(lambda: pollers() == [])
+gone = subprocess.Popen(["true"])
+gone.wait()
+late = subprocess.Popen([sys.executable, TOOLS + "/event-poller.py"], cwd=P, stdin=subprocess.PIPE, text=True, env=dict(
+    ENV, CLAUDE_PROJECT_DIR=P, DRSG_HARNESS="dsh", DRSG_DSH_SESSION="%d:late" % gone.pid, DRSG_EVENT_LANES=""))
+late.stdin.write(json.dumps({"session_id": "late", "cwd": P, "hook_event_name": "Poll"}))
+late.stdin.close()
+until(lambda: late.poll() is not None, 5)
+second = Web()
+second.do("open", "second", P)
+check("O4 a poller that starts when its dsh is gone ends, and the lane is free", [late.poll() is not None, until(lambda: owner() == ("second", second.pid))], [True, True])
+late.kill()
+late.wait()
+if (owner() or [""])[0] == "late":   # when the check above is red, it alone
+    os.remove(STATE + "/lease.json")
+    until(lambda: owner() == ("second", second.pid))
+
 
 # O5: who may close an Event
 def asks(program, **env):

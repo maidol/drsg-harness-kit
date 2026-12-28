@@ -121,7 +121,8 @@ def alive(pid, start):
     2026-10-06 a session suspended with Ctrl+Z whose terminal was then closed
     (PPid 1, state T) kept the lease for an hour and swallowed a wake-up that
     nobody would ever read."""
-    return (bool(pid) and proc_start(pid) == start
+    # Without a start time it was gone before anyone looked: None is no match for None.
+    return (bool(pid) and start is not None and proc_start(pid) == start
             and proc_state(pid) not in ("T", "t", "Z", "X"))
 
 
