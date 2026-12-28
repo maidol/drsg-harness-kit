@@ -41,7 +41,7 @@ const text = messages => messages.map(m => [m.source.kind, m.content[0].text])
 function agent(id, cwd, origin, parentSession) {
   const seen = [], tools = new Map()
   const register = tool => { tools.set(tool.name, tool); return () => tools.delete(tool.name) }
-  const self = { status: 'idle', tools, ctx: { tools: { register } }, session: { header: { id, cwd, origin, parentSession }, surface: { nodes: [] }, eventAt: at => seen[at], get seq() { return seen.length } }, seen,
+  const self = { status: 'idle', tools, ctx: { tools: { register } }, session: { header: { id, cwd, origin, parentSession }, surface: { nodes: [] }, eventAt: at => seen[at], ownEvents: () => seen, get seq() { return seen.length } }, seen,
     steer: m => out.push(['steered', id, m.content[0].text, m.source.kind]),
     inject: m => out.push(['start', id, m.content[0].text]),
     // The turn ends by itself, unless it is the user's: that one ends with `idle`.
@@ -127,6 +127,13 @@ const act = {
     if (late) setTimeout(() => stop.abort(), 20)
     await emit('agent/turn-stopping', { agent: one, turn, signal: stop.signal })
   },
+  // What dsh notes while a session works.
+  async work(id, events) {
+    for (const [type, data] of events) {
+      agents.get(id).seen.push({ type, data, time: 1798300000000 })
+      await emit('session/event', agents.get(id).session, { type, data })
+    }
+  },
   named(id, title) { if (title) names.set(agents.get(id).session, { title }); out.push(['name', names.get(agents.get(id).session)?.title]) },
   headless() { services.headlessStartup = {} },
   load() {
@@ -156,7 +163,7 @@ T, TOOLS = os.environ["T"], os.environ["TOOLS"]
 P, OTHER, MEM = T + "/proj", T + "/other", T + "/mem"
 STATE = MEM + "/poller/" + hashlib.sha1(P.encode()).hexdigest()[:12]
 total = good = 0
-events, created, webs = {}, [], []
+events, created, webs, ended = {}, [], [], []
 
 
 class Daemon(BaseHTTPRequestHandler):
@@ -173,6 +180,8 @@ class Daemon(BaseHTTPRequestHandler):
         if request["method"] == "node.update" and "status" in given["set"]:
             result = events[given["key"]]
             result["properties"].update(given["set"])
+        if request["method"] == "node.update" and "ended_at" in given["set"]:
+            ended.append([given["key"], {name: value for name, value in given["set"].items() if name != "ended_at"}])
         if request["method"] == "node.create" and given["labels"] == ["Event"]:
             created.append(given["properties"])
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "result": result}).encode()
@@ -944,6 +953,62 @@ os.rename(T + "/lanes", P + "/.drsg/lanes")
 lines = open(MEM + "/logs/dsh.log").read().splitlines(True)
 check("O15 the stop button is the only thing in the log", [line.split(" ", 1)[1].strip() for line in lines if " Stop" in line or " Name" in line], ["Stop: stopped"])
 open(MEM + "/logs/dsh.log", "w").writelines(line for line in lines if " Stop" not in line)
+# O17: what a session did is written down when it is archived or gone
+def part(text):
+    return [{"type": "text", "text": text}]
+
+
+def used(key, name, output, wrong=False, **given):
+    return [["tool/call", {"callId": key, "name": name, "arguments": json.dumps(given)}],
+            ["tool/result", {"message": {"toolCallId": key, "isError": wrong, "content": [{"type": "image"}] + part(output)}}]]
+
+
+def turn_of(words, *more):
+    return [["turn/start", {"turn": 1}], ["user/message", {"source": {"kind": "user"}, "content": part(words)}],
+            ["assistant/message", {"message": {"id": "m", "content": part("ok " * 700)}, "stream": ["x"]}], *more]
+
+
+def recorded(count):
+    """What reached the memory, once there are `count` records, and none that is too many."""
+    until(lambda: len(ended) >= count)
+    time.sleep(0.4)
+    found = ended[:]
+    ended.clear()
+    return found
+
+
+settings = open(P + "/.drsg/env").read()
+open(P + "/.drsg/env", "a").write("DRSG_L3_CHAT=openai\n")
+os.mkdir(T + "/tmp")
+web = Web(TMPDIR=T + "/tmp")
+for sid, cwd, *more in (("a", P), ("b", P), ("idle", P), ("child", P, "subagent", "a"), ("stranger", OTHER)):
+    web.do("open", sid, cwd, *more)
+WORK = turn_of("do it", *used("1", "bash", "x" * 9000 + "\n[exit code: 2]", command="make all"), *used("2", "write", "ok", file_path="/p/a.md"),
+               *used("3", "bash", 'Error: the user rejected tool "bash"', True, command="git push"))
+web.do("work", "a", WORK + turn_of("long") * 25)
+web.do("work", "idle", turn_of("read only")[1:])
+web.do("work", "child", WORK)
+web.do("work", "stranger", WORK)
+web.do("archive", "a")
+DID = {"files_touched": "a.md×1", "commands_run": "make all×1,git push×1", "tool_calls": 3, "tool_errors": 1, "tool_rejected": 1, "tool_errors_top": "Bash×1"}
+check("O17 archived: files, commands and failures are in the memory", recorded(1), [["a", DID]])
+rows = [json.loads(line) for line in open(P + "/.drsg/recall.jsonl")] if os.path.exists(P + "/.drsg/recall.jsonl") else []
+check("O17 and the counts for each prompt", [[row["session"], row["prompt"], row["calls"], row["errors"], row["rejected"]] for row in rows if row["event"] == "tools"],
+      [["a", hashlib.sha1(b"do it").hexdigest()[:16], 3, 1, 1]])
+for sid in ("a", "idle", "child", "stranger"):
+    web.do("close", sid)
+check("O17 not twice, nor one that did nothing, a sub-agent or another project", recorded(0), [])
+web.do("open", "a", P)
+web.do("work", "a", WORK)
+web.do("close", "a")
+check("O17 one that went on is written down again", recorded(1), [["a", DID]])
+web.do("work", "b", WORK)
+web.do("close", "b")
+web.kill()
+check("O17 dsh ends at the same time: still written down", recorded(1), [["b", DID]])
+check("O17 no copy is left behind, and L3 is not started", [os.listdir(T + "/tmp"), os.path.exists(P + "/.drsg/l3-spawn.log")], [[], False])
+open(P + "/.drsg/env", "w").write(settings)
+until(lambda: pollers() == [])
 # O7: headless, and failures
 web = Web(DRSG_DSH_SESSION="%d:h" % os.getpid())   # inherited from an outer dsh: not used
 web.do("headless")

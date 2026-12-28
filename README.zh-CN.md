@@ -372,6 +372,12 @@ cd /path/to/project && dsh web
 - `/compact` 和自动压缩与 Claude Code 相同：kit 要求 dsh 的摘要多写一节「交接」；你下一次发消息时，这个会话会重新收到会话开头的说明；项目的下一个会话（三种 agent 都算）开头就能看到这份摘要。压缩过的会话还开着时，新会话只会被告知有一份交接；归档那个会话，或者停掉 `dsh web`，才会交给别的会话。`DRSG_COMPACT_HANDOFF=0` 关掉交接。
 - 一轮结束前，kit 和在 Claude Code 里一样做两项提醒：模型把工具调用写成了文字，或者在等审核方却没发请求。每轮最多提醒一次，模型会因此多走一步。
 - 由 Event 开头的会话以它命名：`发件项目：摘要`，摘要取前 40 个字。已经有名字的不改。
+- 会话归档或 `dsh web` 停掉时，它动过的文件、跑过的命令和工具失败次数会写进记忆，和 Claude Code 会话结束时一样。效率复盘也能读 dsh 的记录：
+
+  ```bash
+  python3 ~/.claude/skills/agent-efficiency-retro/retro.py --agent dsh --project /path/to/project --since 2026-12-28T00:00:00Z
+  ```
+
 - 要让 dsh 在审核方授权某棵 tree 时提交一次：把 `~/.claude/CLAUDE.md` 里的提交授权例外（文字见[跨项目审核与验收](#跨项目审核与验收可选)）抄到 `~/.dsh/AGENTS.md`，放在标记小节之外；你对提交身份有规定的，也一起抄。kit 不会代抄。
 - 工具运行前，和 Claude Code 里相同的守卫会拦下：读凭据文件、命令里带密钥、往审核方仓库的归档目录以外写文件。
 - 运行 `git commit`、`git push`、`gh pr create` 和 `graph_cypher` 查询之前怎么处理，看会话的权限模式：

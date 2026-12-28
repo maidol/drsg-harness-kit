@@ -8,7 +8,7 @@ that began with this Event), {"remind": text} before a turn ends, {"deny": reaso
 do, or nothing. `Poll` becomes the poller: exit code 2 when there is an Event.
 `Events` becomes the server of the Event tools, for one request; `Lanes` becomes
 the lane menu, whose answers dsh-lanes.py describes. `Closed` is a session that was
-compacted and is now archived or gone.
+compacted and is now archived or gone, `Ended` one that worked and is now archived or gone.
 Nothing runs outside the projects `setup.sh --dsh` listed, and never a project's
 own scripts.
 """
@@ -32,6 +32,7 @@ SCRIPTS = {"SessionStart": (("templates/hooks/session_start.py",), 14),
            "Wake": (("event-wake-relay.py",), 5),
            "SessionEnd": (("event-poller.py",), 5),
            "Stop": (("textual-tool-call-guard.py", "reviewer-assist-stop-guard.py"), 8),
+           "Ended": (("templates/hooks/session_end.py",), 20),
            "PreCompact": (("templates/hooks/compact_handoff.py",), 8),
            "PostCompact": (("templates/hooks/compact_handoff.py",), 8),
            "Closed": (("templates/hooks/compact_handoff.py",), 8),
@@ -127,7 +128,9 @@ def main():
         found = glob.glob(os.path.join(os.environ.get("DSH_HOME") or os.path.expanduser("~/.dsh"), "sessions", "*",
                                        glob.escape(payload["session_id"]), "session.*.jsonl*"))
         raw = json.dumps(dict(payload, transcript_path=max(found, default=None))).encode()
-    if sys.argv[1] == "Stop":
+    if sys.argv[1] == "Ended":
+        env["DRSG_L3_CHAT"] = ""   # it would read the record after this process is gone
+    if "events" in payload:
         record = tempfile.TemporaryFile("w+", encoding="utf-8")   # open as long as this process, and no name on disk
         record.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in dsh_transcript.rows(payload.pop("events")))
         record.flush()

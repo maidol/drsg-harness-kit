@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
-"""会话效率复盘：从 Claude Code 或 Codex 的会话记录里统计「为什么慢」。
+"""会话效率复盘：从 Claude Code、Codex 或 dsh 的会话记录里统计「为什么慢」。
 
 用法:
   retro.py --project <目录名的 glob> [--since ISO|epoch] [--until ISO|epoch]
-  retro.py --agent codex --project <项目绝对路径> [--since …] [--until …]
+  retro.py --agent codex|dsh --project <项目绝对路径> [--since …] [--until …]
 
   --project 匹配 ~/.claude/projects/ 下的目录名，例如 '-data-projects-sub2api*'
             （项目路径里的 / 和 . 都换成 -；worktree 会带 --claude-worktrees-<名>）。
   主会话 = 目录下的 *.jsonl；子代理 = */subagents/*.jsonl。
   Codex 的记录按日期存放，按记录开头的工作目录挑选，子目录里开的会话也算；
-  先由 codex_transcript.py 换算成同样的行。
+  先由 codex_transcript.py 换算成同样的行。dsh 也这样挑选，由 dsh_transcript.py 换算。
 
 只读 transcript，不写任何东西。口径见同目录 SKILL.md。
 """
 import argparse
 import collections
 import glob
+import importlib
 import json
 import os
 import re
@@ -48,15 +49,26 @@ def parse_time(s):
     return float(s) if re.fullmatch(r'\d+(\.\d+)?', s) else ts(s)
 
 
-def codex_reader():
-    """codex_transcript.py：在仓库里就在旁边的 tools/，安装后在 ~/.drsg-memory/tools。"""
+def reader_of(agent):
+    """<agent>_transcript.py：在仓库里就在旁边的 tools/，安装后在 ~/.drsg-memory/tools。"""
+    name = agent + '_transcript'
     memory = os.environ.get('DRSG_MEM_DIR') or os.path.expanduser('~/.drsg-memory')
     for tools in (os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..', 'tools'), os.path.join(memory, 'tools')):
-        if os.path.exists(os.path.join(tools, 'codex_transcript.py')):
+        if os.path.exists(os.path.join(tools, name + '.py')):
             sys.path.insert(0, tools)
-            import codex_transcript
-            return codex_transcript
-    raise SystemExit('找不到 codex_transcript.py：先运行 kit 的 setup.sh')
+            return importlib.import_module(name)
+    raise SystemExit(f'找不到 {name}.py：先运行 kit 的 setup.sh')
+
+
+def dsh_files(reader, project):
+    """（主会话文件，子代理文件）。"""
+    project = os.path.realpath(os.path.expanduser(project))
+    mains, subs = [], []
+    for path in reader.files():
+        about = reader.about(path)
+        if (os.path.realpath(about.get('cwd') or '/') + '/').startswith(project + '/'):
+            (subs if about.get('origin') == 'subagent' else mains).append(path)
+    return mains, subs
 
 
 def codex_files(reader, project):
@@ -163,7 +175,7 @@ def analyse(rows):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--agent', choices=('claude', 'codex'), default='claude')
+    ap.add_argument('--agent', choices=('claude', 'codex', 'dsh'), default='claude')
     ap.add_argument('--project', required=True)
     ap.add_argument('--since')
     ap.add_argument('--until')
@@ -172,9 +184,13 @@ def main():
     base = os.path.expanduser('~/.claude/projects/')
     read = claude_rows
     if a.agent == 'codex':
-        reader = codex_reader()
+        reader = reader_of('codex')
         base, read = 'Codex 会话，项目 ', lambda path: reader.rows(path, sys.maxsize)
         mains, subs = codex_files(reader, a.project)
+    elif a.agent == 'dsh':
+        reader = reader_of('dsh')
+        base, read = 'dsh 会话，项目 ', reader.read
+        mains, subs = dsh_files(reader, a.project)
     else:
         mains = glob.glob(base + a.project + '/*.jsonl')
         subs = glob.glob(base + a.project + '/*/subagents/*.jsonl')

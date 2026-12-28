@@ -581,6 +581,12 @@ Turn it off with `./setup.sh --project /path/to/project --no-dsh`; the last proj
 - `/compact` and automatic compaction work as in Claude Code: dsh's summary is asked for the kit's handoff section as well, the session gets its briefing again with your next message, and the next session of the project, of any of the three agents, starts with that summary. While the compacted session is open, a new one is only told that a handoff exists; archive the session or end `dsh web` to pass it on. `DRSG_COMPACT_HANDOFF=0` turns the handoff off.
 - Before a turn ends, the kit adds its two reminders as in Claude Code: the model wrote a tool call as text, or it waits for the reviewer without having asked. Each turn gets at most one, and it takes one more step of the model.
 - A session that began with an Event is named after it, `sender: summary` with the first 40 characters of the summary. A name that is there already stays.
+- When a session is archived or `dsh web` ends, its files, commands and tool failures are written to the memory, as at the end of a Claude Code session. The retrospective reads dsh's records, too:
+
+  ```bash
+  python3 ~/.claude/skills/agent-efficiency-retro/retro.py --agent dsh --project /path/to/project --since 2026-12-28T00:00:00Z
+  ```
+
 - To let dsh commit once when the configured reviewer authorizes a tree, copy the commit exception from your `~/.claude/CLAUDE.md` (its text is under [Cross-project review](#cross-project-review-and-acceptance-optional)) into `~/.dsh/AGENTS.md`, outside the marked block, together with any rule of yours about the commit identity. The kit never copies it.
 - Before a tool runs, the same guards as in Claude Code refuse reads of credential files, secrets in a command, and writes to a reviewer's repository outside its archive.
 - Before `git commit`, `git push`, `gh pr create` and a `graph_cypher` query, what happens depends on the session's permission mode:

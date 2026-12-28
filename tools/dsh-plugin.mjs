@@ -5,8 +5,8 @@
 // every listener catches its own.
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -406,6 +406,42 @@ function compaction(ctx) {
   ctx.on('agent/disposed', ({ agent }) => closed(agent))
 }
 
+/** What dsh_transcript.py needs of an event, or nothing: no images, no long results, no copy of the stream. */
+function brief({ type, time, data }) {
+  const texts = content => (content ?? []).filter(part => part.type === 'text')
+  const { message } = data
+  if (type === 'user/message') return [{ type, time, data: { source: { kind: data.source.kind }, content: texts(data.content) } }]
+  if (type === 'tool/call') return [{ type, time, data }]
+  if (type === 'assistant/message') return [{ type, time, data: { message: { id: message.id, content: texts(message.content) } } }]
+  if (type !== 'tool/result') return []
+  const text = texts(message.content).map(part => part.text).join('\n')
+  const short = text.length > 4000 ? text.slice(0, 2000) + '\n…\n' + text.slice(-2000) : text   // a failure shows at either end
+  return [{ type, time, data: { message: { toolCallId: message.toolCallId, isError: message.isError, content: [{ type: 'text', text: short }] } } }]
+}
+
+/** Writes down what a session did when it is archived or gone, as at the end of a Claude Code session. */
+function records(ctx) {
+  const worked = new WeakSet()   // since this plugin was loaded: one opened only to be read has nothing new
+
+  const ended = guarded('Ended', agent => {
+    if (!agent || isSubagent(agent) || !worked.delete(agent.session)) return
+    const { session } = agent, { id, cwd } = session.header
+    const file = join(tmpdir(), 'drsg-' + randomUUID())
+    writeFileSync(file, JSON.stringify({ session_id: id, cwd, hook_event_name: 'SessionEnd', events: session.ownEvents().flatMap(brief) }), { flag: 'wx', mode: 0o600 })
+    const input = openSync(file)
+    unlinkSync(file)
+    // dsh may be ending, too: this process goes on without it, and so does what it reads.
+    const child = spawn('python3', [join(TOOLS, 'dsh-hook.py'), 'Ended'], { cwd, stdio: [input, 'ignore', 'ignore'], detached: true })
+    child.on('error', error => log('Ended', error.code ?? error.name))
+    child.unref()
+    closeSync(input)
+  })
+
+  ctx.on('session/event', (session, { type }) => { if (type === 'turn/start') worked.add(session) }, { global: true })
+  ctx.on('workspace/session-archived', ({ sessionId }) => ended(ctx.agents.get(sessionId)), { global: true })
+  ctx.on('agent/disposed', ({ agent }) => ended(agent))
+}
+
 /** The kit's reminders before a turn ends, once in a turn: one more step then follows. */
 function reminders(ctx) {
   const reminded = new WeakMap()   // session -> the turn
@@ -414,10 +450,9 @@ function reminders(ctx) {
   function events(session) {
     const found = []
     for (let at = session.seq - 1; at >= 0; at--) {
-      const { type, data } = session.eventAt(at)
-      if (type === 'turn/start') break
-      if (type === 'user/message' || type === 'tool/call') found.unshift({ type, data })
-      if (type === 'assistant/message') found.unshift({ type, data: { message: data.message } })   // without its stream
+      const event = session.eventAt(at)
+      if (event.type === 'turn/start') break
+      if (event.type !== 'tool/result') found.unshift(...brief(event))
     }
     return found
   }
@@ -472,6 +507,7 @@ export function apply(ctx) {
   guarded('Lanes', laneLabel)(ctx)
   guarded('PreCompact', compaction)(ctx)
   guarded('Stop', reminders)(ctx)
+  guarded('Ended', records)(ctx)
   let agentsOnly = false
   const noRules = new WeakSet()   // sessions whose project needs none added
 
