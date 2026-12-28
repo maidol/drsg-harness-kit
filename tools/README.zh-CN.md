@@ -26,7 +26,7 @@
 那条消息到达时，由 `event-wake-relay.py` 附上 Event 正文，或者把它拦下。
 
 `codex_transcript.py` 把 Codex 的会话记录换算成 Claude Code 会话记录的行，统计和引用工具调用的代码都读换算后的行（会话结束钩子、L3、请求协助提醒、`agent-efficiency-retro`）；
-Codex 改了记录格式时，改这一个文件。`codex_handoff.py` 在 `PostCompact` 时运行，用这些行整理交接，交给 `compact_handoff.py` 保存。
+Codex 改了记录格式时，改这一个文件。`dsh_transcript.py` 对 dsh 会话的事件做同样的换算，停下前的提醒读它。`codex_handoff.py` 在 `PostCompact` 时运行，用这些行整理交接，交给 `compact_handoff.py` 保存。
 
 `codex-shell.sh` 定义 shell 函数 `codex`，由 `codex_config.py` 在 `~/.bashrc` 里加一行引入。它运行 `codex_launch.py`：
 算出参数和车道，然后自己变成 Codex（`exec`）；出错时按你输入的原样运行。里面列着 Codex 带值的选项和子命令，Codex 新增时要一起更新。

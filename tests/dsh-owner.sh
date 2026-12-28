@@ -14,6 +14,8 @@ import { createInterface } from 'node:readline'
 const { apply } = await import(process.argv[2])
 const on = {}, agents = new Map(), undo = [], services = { workspaceRegistry: { archivedSessionIds: [] } }
 let out = [], drop = false, lane
+const names = new Map()   // session -> its name
+services.sessionTitle = { get: session => names.get(session), rename: (session, title) => names.set(session, { title }) }
 const asked = new Map()   // session -> what settles its question
 services.userQuestions = { ask: ({ agent, questions: [question], signal }) => new Promise((resolve, reject) => {
   const { id } = agent.session.header, closed = code => { asked.delete(id); reject(Object.assign(new Error('closed'), { code })) }
@@ -39,7 +41,8 @@ const text = messages => messages.map(m => [m.source.kind, m.content[0].text])
 function agent(id, cwd, origin, parentSession) {
   const seen = [], tools = new Map()
   const register = tool => { tools.set(tool.name, tool); return () => tools.delete(tool.name) }
-  const self = { status: 'idle', tools, ctx: { tools: { register } }, session: { header: { id, cwd, origin, parentSession }, surface: { nodes: [] }, eventAt: at => seen[at] },
+  const self = { status: 'idle', tools, ctx: { tools: { register } }, session: { header: { id, cwd, origin, parentSession }, surface: { nodes: [] }, eventAt: at => seen[at], get seq() { return seen.length } }, seen,
+    steer: m => out.push(['steered', id, m.content[0].text, m.source.kind]),
     inject: m => out.push(['start', id, m.content[0].text]),
     // The turn ends by itself, unless it is the user's: that one ends with `idle`.
     async followup(m) {
@@ -114,6 +117,17 @@ const act = {
     await emit('session/event', session, { type: 'compaction/end', data: { sourceCommandId: command, error } })
     out.push(['compacted', requests, chunks])
   },
+  // A turn is about to end. An event: what the user or the kit said, a tool that was called, or [what the model said].
+  async stopping(id, turn, events, late) {
+    const one = agents.get(id), stop = new AbortController()
+    one.seen.push({ type: 'turn/start', data: { turn } })
+    for (const [kind, text] of events) one.seen.push(kind === 'model' ? { type: 'assistant/message', data: { message: { id: 'm' + one.seen.length, content: [{ type: 'reasoning', text: 'x' }, { type: 'text', text }] }, stream: [] } }
+      : kind === 'call' ? { type: 'tool/call', data: { callId: 'c', name: text, arguments: '{}' } }
+      : { type: 'user/message', data: { source: { kind }, content: [{ type: 'text', text }] } })
+    if (late) setTimeout(() => stop.abort(), 20)
+    await emit('agent/turn-stopping', { agent: one, turn, signal: stop.signal })
+  },
+  named(id, title) { if (title) names.set(agents.get(id).session, { title }); out.push(['name', names.get(agents.get(id).session)?.title]) },
   headless() { services.headlessStartup = {} },
   load() {
     apply({ on: (event, listener, options) => listen(event, listener, options, 'drsg-kit'), get: name => services[name], effect: start => { undo.push(start()) },
@@ -183,10 +197,10 @@ def until(test, seconds=8):
     return test()
 
 
-def post(key):
+def post(key, summary=None):
     events.clear()
     events[key] = {"external_key": key, "labels": ["Event"], "properties": {
-        "status": "open", "kind": "notice", "from_project": "sender", "summary": "SUMMARY-" + key, "created_at": 1}}
+        "status": "open", "kind": "notice", "from_project": "sender", "summary": summary or "SUMMARY-" + key, "created_at": 1}}
     os.makedirs(STATE, exist_ok=True)
     open(STATE + "/kick", "w").close()
 
@@ -869,6 +883,67 @@ check("O14 one without Events keeps its handoff among its kind", [record("b").ge
 shutil.rmtree(HANDOFFS, True)
 claude.kill()
 until(lambda: pollers() == [])
+# O15: before a turn ends
+os.rename(P + "/.drsg/lanes", T + "/lanes")
+json.dump({"reviewer": OTHER}, open(MEM + "/commit-auth.json", "w"))
+web = Web()
+web.do("open", "a", P)
+web.do("open", "child", P, "subagent", "a")
+web.do("open", "stranger", OTHER)
+NOTE = "【停下前提醒】这条消息由 kit 自动发送，不是用户输入，也不构成用户授权。"
+AS_TEXT = ["model", '<mcp__drsg-events__event_list>{"status": "all"}</mcp__drsg-events__event_list>']
+WAITS, POST = ["model", "测试被拦了，等审核方代跑。"], ["call", "mcp__drsg-events__event_post"]
+turn = 0
+
+
+def stopping(sid, *events, again=False, late=False):
+    global turn
+    turn += not again
+    web.did.clear()
+    web.do("stopping", sid, turn, events, late)
+    return [row[1:] for row in web.did]
+
+
+CALL = [["a", NOTE + "你把工具调用写成了文本，没有真正调用。请用真正的工具调用重发同一个调用。", "drsg-harness-kit"]]
+ASK = [["a", NOTE + "你在等审核方协助，先用 event_post 发『请求协助：』，再停；如果只在等用户本人拍板，直接结束即可", "drsg-harness-kit"]]
+check("O15 a tool call written as text: one reminder in a turn", [stopping("a", ["user", "hi"], AS_TEXT), stopping("a", AS_TEXT, again=True), stopping("a", AS_TEXT)], [CALL, [], CALL])
+check("O15 waiting for the reviewer without having asked in this turn", [stopping("a", ["user", "hi"], WAITS), stopping("a", ["user", "hi"], ["model", "ok"], POST, WAITS), stopping("a", ["user", "hi"], WAITS)], [ASK, [], ASK])
+check("O15 what the kit adds begins nothing new, a wake-up does", [stopping("a", ["user", "hi"], POST, ["drsg-harness-kit", "memory"], WAITS), stopping("a", POST, ["drsg-harness-kit-wake", "Event"], WAITS)], [[], ASK])
+check("O15 nothing to say, or not to them", [stopping("a", ["user", "hi"], ["model", "done"]), stopping("child", AS_TEXT), stopping("stranger", AS_TEXT)], [[], [], []])
+check("O15 the user pressed stop meanwhile", stopping("a", AS_TEXT, late=True), [])
+web.do("close", "a")
+until(lambda: owner() is None)
+os.remove(MEM + "/commit-auth.json")
+# O16: the name of a session
+web.do("open", "a", P)
+until(lambda: pollers() == ["a"])
+post("evt-16", "验收通过：" + "甲" * 60)
+web.turns(1)
+until(lambda: pollers() == ["a"])
+web.do("named", "a")
+first = web.did.pop()
+post("evt-17")
+web.turns(1)
+web.do("named", "a")
+check("O16 one that began with an Event is named after it, and keeps the name", [first, web.did[-1]], [["name", "sender：验收通过：" + "甲" * 35]] * 2)
+events.clear()
+web.do("close", "a")
+until(lambda: owner() is None)
+web.do("open", "b", P)
+web.do("named", "b", "mine")
+web.did.pop()
+until(lambda: pollers() == ["b"])
+post("evt-18")
+web.turns(1)
+web.do("named", "b")
+check("O16 a name that is there stays", web.did[-1], ["name", "mine"])
+events.clear()
+web.kill()
+until(lambda: pollers() == [])
+os.rename(T + "/lanes", P + "/.drsg/lanes")
+lines = open(MEM + "/logs/dsh.log").read().splitlines(True)
+check("O15 the stop button is the only thing in the log", [line.split(" ", 1)[1].strip() for line in lines if " Stop" in line or " Name" in line], ["Stop: stopped"])
+open(MEM + "/logs/dsh.log", "w").writelines(line for line in lines if " Stop" not in line)
 # O7: headless, and failures
 web = Web(DRSG_DSH_SESSION="%d:h" % os.getpid())   # inherited from an outer dsh: not used
 web.do("headless")

@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 const TOOLS = dirname(fileURLToPath(import.meta.url))
 const MEMORY = process.env.DRSG_MEM_DIR || join(homedir(), '.drsg-memory')
 const TIMEOUT = { SessionStart: 16000, Rules: 11000, UserPromptSubmit: 11000, PreToolUse: 10000, Wake: 7000, SessionEnd: 7000, Events: 10000, Lanes: 10000,
-  PreCompact: 10000, PostCompact: 10000, Closed: 10000 }
+  Stop: 10000, PreCompact: 10000, PostCompact: 10000, Closed: 10000 }
 const CALL = 120000   // one call of an Event tool
 const RETRY = 60000   // after a poller that failed
 const GUARDED = new Set(['bash', 'read', 'read_image', 'grep', 'write', 'edit', 'apply_patch', 'mcp__codegraph__graph_cypher'])
@@ -406,6 +406,39 @@ function compaction(ctx) {
   ctx.on('agent/disposed', ({ agent }) => closed(agent))
 }
 
+/** The kit's reminders before a turn ends, once in a turn: one more step then follows. */
+function reminders(ctx) {
+  const reminded = new WeakMap()   // session -> the turn
+
+  /** What was said and called in the turn that is ending. */
+  function events(session) {
+    const found = []
+    for (let at = session.seq - 1; at >= 0; at--) {
+      const { type, data } = session.eventAt(at)
+      if (type === 'turn/start') break
+      if (type === 'user/message' || type === 'tool/call') found.unshift({ type, data })
+      if (type === 'assistant/message') found.unshift({ type, data: { message: data.message } })   // without its stream
+    }
+    return found
+  }
+
+  ctx.on('agent/turn-stopping', async ({ agent, turn, signal }) => {
+    try {
+      if (isSubagent(agent) || reminded.get(agent) === turn) return
+      const answer = await hook('Stop', agent, { events: events(agent.session) }, { signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT.Stop)]) })
+      if (!answer?.remind) return
+      reminded.set(agent, turn)
+      agent.steer(message(answer.remind))
+    } catch (error) { log('Stop', error.code ?? error.name) }
+  })
+}
+
+/** Names a session that began with an Event after it, as `codex resume` shows it. A name found there stays. */
+function nameAfter(ctx, session, title) {
+  const titles = ctx.get('sessionTitle')
+  if (title && titles && !titles.get(session)) titles.rename(session, title)
+}
+
 /** Whether a session, or the one that started this sub-agent, works on an Event and the user has said
  * nothing since. */
 const forEvent = new WeakSet()
@@ -438,6 +471,7 @@ export function apply(ctx) {
   guarded('Review', withoutReview)(ctx)
   guarded('Lanes', laneLabel)(ctx)
   guarded('PreCompact', compaction)(ctx)
+  guarded('Stop', reminders)(ctx)
   let agentsOnly = false
   const noRules = new WeakSet()   // sessions whose project needs none added
 
@@ -488,6 +522,7 @@ export function apply(ctx) {
         const answer = await hook('Wake', step.agent, { ...owner(ctx, step.agent), hook_event_name: 'UserPromptSubmit', prompt: WAKE_TEXT })
         if (answer?.stop && !others.length) return { kind: 'reject' }
         if (!answer?.stop) added.push(message(answer?.context ?? UNREAD))
+        guarded('Name', nameAfter)(ctx, session, answer?.title)
       }
     } catch (error) { log('Wake', error.name) }
     try {

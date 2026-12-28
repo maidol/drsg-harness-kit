@@ -567,11 +567,16 @@ def codex_queue(project, state, sid, pid):
     return done.returncode == 0
 
 
+def session_name(event):
+    """For a session of Codex or dsh that began with this Event."""
+    return "：".join(part for part in (event.get("from_project"), " ".join(event["summary"].split())[:40]) if part)
+
+
 def codex_name(project, state, sid, pid, event):
     """Name a session that our message began after the Event, for `codex resume`.
     Codex makes up a title from the first message some seconds later, but not when there
     is a name, so this runs right after the first wake-up. A name found there stays."""
-    name = "：".join(part for part in (event.get("from_project"), " ".join(event["summary"].split())[:40]) if part)
+    name = session_name(event)
     server = timer = None
     try:
         server = subprocess.Popen(["/proc/%d/exe" % pid, "app-server"], cwd=project, env=codex_env(pid), text=True,

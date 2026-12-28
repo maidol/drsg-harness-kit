@@ -236,6 +236,8 @@ def deliver(p, hook, project, state, pid, start, fetch=fetch_events, output=None
         else:
             payload = {'hookSpecificOutput': {'hookEventName': event_name,
                                               'additionalContext': text}}
+            if selected and os.environ.get('DRSG_HARNESS') == 'dsh':
+                payload['title'] = p.session_name(selected[0][1])
         target = sys.stdout if output is None else output
         serialized = json.dumps(payload, ensure_ascii=False) + '\n'
         if target.write(serialized) != len(serialized):

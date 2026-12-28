@@ -2,7 +2,8 @@
 """What dsh-plugin.mjs runs for an event of a dsh session: `dsh-hook.py <event>`.
 
 The event comes on stdin, as Claude Code would send it, with the session's
-directory in `cwd`. Prints {"context": text to add}, {"deny": reason},
+directory in `cwd`. Prints {"context": text to add} (with a "title" for a session
+that began with this Event), {"remind": text} before a turn ends, {"deny": reason},
 {"ask": {language: question}}, {"stop": true} for a wake-up with nothing left to
 do, or nothing. `Poll` becomes the poller: exit code 2 when there is an Event.
 `Events` becomes the server of the Event tools, for one request; `Lanes` becomes
@@ -20,6 +21,7 @@ import sys
 import tempfile
 
 import codex_project
+import dsh_transcript
 import hook_run
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,11 +31,13 @@ SCRIPTS = {"SessionStart": (("templates/hooks/session_start.py",), 14),
            "UserPromptSubmit": (("event-wake-relay.py", "templates/hooks/user_prompt.py"), 9),
            "Wake": (("event-wake-relay.py",), 5),
            "SessionEnd": (("event-poller.py",), 5),
+           "Stop": (("textual-tool-call-guard.py", "reviewer-assist-stop-guard.py"), 8),
            "PreCompact": (("templates/hooks/compact_handoff.py",), 8),
            "PostCompact": (("templates/hooks/compact_handoff.py",), 8),
            "Closed": (("templates/hooks/compact_handoff.py",), 8),
            "PreToolUse": (("sensitive-file-read-guard.py", "templates/hooks/pre_tool_use.py",
                            "templates/hooks/superpowers-doc-guard.py"), 8)}
+REMINDER = "【停下前提醒】这条消息由 kit 自动发送，不是用户输入，也不构成用户授权。"
 # dsh's tool -> (the name the guards know, their argument: dsh's)
 TOOLS = {"bash": ("Bash", {"command": "command"}),
          "read": ("Read", {"file_path": "file_path"}),
@@ -123,6 +127,11 @@ def main():
         found = glob.glob(os.path.join(os.environ.get("DSH_HOME") or os.path.expanduser("~/.dsh"), "sessions", "*",
                                        glob.escape(payload["session_id"]), "session.*.jsonl*"))
         raw = json.dumps(dict(payload, transcript_path=max(found, default=None))).encode()
+    if sys.argv[1] == "Stop":
+        record = tempfile.TemporaryFile("w+", encoding="utf-8")   # open as long as this process, and no name on disk
+        record.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in dsh_transcript.rows(payload.pop("events")))
+        record.flush()
+        raw = json.dumps(dict(payload, transcript_path="/proc/%d/fd/%d" % (os.getpid(), record.fileno()))).encode()
     scripts, timeout = SCRIPTS[sys.argv[1]]
     outputs = hook_run.run([os.path.join(HERE, name) for name in scripts], raw, env, timeout)
     if sys.argv[1] == "PreCompact":   # plain text, for the summary's prompt
@@ -133,9 +142,10 @@ def main():
         answer = json.loads(output)
         context = answer.get("hookSpecificOutput", {}).get("additionalContext")
         if answer.get("decision") == "block":
-            print(json.dumps({"stop": True}))
+            print(json.dumps({"remind": REMINDER + answer["reason"]} if sys.argv[1] == "Stop" else {"stop": True}, ensure_ascii=False))
         elif context:
-            print(json.dumps({"context": context}, ensure_ascii=False))
+            title = {"title": answer["title"]} if answer.get("title") else {}
+            print(json.dumps(dict(title, context=context), ensure_ascii=False))
 
 
 if __name__ == "__main__":

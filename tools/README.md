@@ -69,7 +69,8 @@ that message arrives, or blocks it.
 `codex_transcript.py` turns a Codex session record into rows of a Claude Code transcript;
 whatever counts or quotes tool use reads those: the session-end hook, L3, the reviewer
 reminder and `agent-efficiency-retro`. When Codex changes its record format, this is
-the file to update. `codex_handoff.py` runs on `PostCompact`, builds the handoff from these rows
+the file to update. `dsh_transcript.py` does the same for the events of a dsh session, which the
+reminders before a turn ends read. `codex_handoff.py` runs on `PostCompact`, builds the handoff from these rows
 and stores it with `compact_handoff.py`.
 
 `codex-shell.sh` defines the shell function `codex`; `codex_config.py` adds its line to
