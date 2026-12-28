@@ -13,7 +13,7 @@ const [plugin, steps] = process.argv.slice(2)
 const { apply } = await import(plugin)
 // As in dsh headless: what a session of dsh web does with Events is in dsh-owner.sh.
 const on = {}, out = [], services = { headlessStartup: true }, sessions = {}
-apply({ on: (event, listener) => { on[event] = listener }, get: name => services[name], effect: () => {}, agents: { list: () => [] } })
+apply({ on: (event, listener) => { on[event] = listener }, get: name => services[name], effect: () => {}, agents: { list: () => [], get: () => {} } })
 const instructions = value => out.push(['instructions', on['internal/config']({ runtime: { name: 'agent-instructions' } }, () => value)])
 if (!steps.includes('"instructions"')) { instructions({}); out.pop() }
 for (const [what, header, value] of JSON.parse(steps)) {
@@ -134,7 +134,7 @@ check("C1 nothing was written", [get(PATCH), get(LIST), os.path.lexists(SKILL), 
 fake("node", "v26.13.1")
 check("C1 no memory layer", config("on", T + "/none"), (1, ERROR + T + "/none has no memory layer yet; run setup.sh --project first"))
 fake("node", "v24.22.3")
-RULES, LONG = HOME + "/.dsh/AGENTS.md", [HOME + "/.dsh/drsg/AGENT-EFFICIENCY-%s.md" % name for name in ("TESTING", "OPERATIONS")]
+RULES, LONG = HOME + "/.dsh/AGENTS.md", [HOME + "/.dsh/drsg/AGENT-EFFICIENCY-%s.md" % name for name in ("TESTING", "OPERATIONS")] + [HOME + "/.dsh/drsg/CROSS-PROJECT-%s.md" % name for name in ("EXECUTION", "COMMIT")]
 MD = PROJ + "/AGENTS.md"
 check("C2 on", config("on", PROJ), (0, "\n   ".join(["updated " + path for path in [PATCH, RULES] + LONG] + ["created %s; git does not ignore it" % MD])))
 URL = "http://127.0.0.1:%d/mcp" % server.server_port
@@ -156,7 +156,7 @@ check("C2 on again, refresh, check", [config("on", PROJ), config("refresh"), con
       [(0, ""), (0, ""), 0, 1, (0, "ok   dsh configuration in place for 1 project(s)")])
 text = get(RULES) or ""
 check("R1 the shared rules, between markers", [text.splitlines()[:1] + text.splitlines()[-1:], re.findall(r"^#+ .*", text, re.M)[:3], "跨项目审核与授权" in text],
-      [["<!-- drsg-harness-kit:dsh:begin -->", "<!-- drsg-harness-kit:dsh:end -->"], ["## drsg-harness-kit in dsh", "# 主分支工作流", "## 在主工作区、当前检出的分支上工作"], False])
+      [["<!-- drsg-harness-kit:dsh:begin -->", "<!-- drsg-harness-kit:dsh:end -->"], ["## drsg-harness-kit in dsh", "# 主分支工作流", "## 在主工作区、当前检出的分支上工作"], True])
 OURS = "Rule files of other tools, such as `CLAUDE.md`, are not yours"
 check("R1 nothing meant for another agent", [line for path in [RULES] + LONG for line in (get(path) or "-").splitlines()
       if re.search(r"[Cc]odex|~/\.claude|CLAUDE|/new", line) and OURS not in line], [])
@@ -276,8 +276,8 @@ def logged():
     return [re.sub(r"^\S+Z ", "", line) for line in text.splitlines()]
 
 
-ONLY = ("本会话是 dsh 会话，对 Event 只读：可以看，还不能发送、回复和关闭；"
-        "除非用户明确要求，不要执行这些 Event。要处理它们，请用户在 Claude Code 或 Codex 里打开这个项目。")
+ONLY = ("本会话是 dsh headless 会话，对 Event 只读：可以看，不能发送、回复和关闭；"
+        "除非用户明确要求，不要执行这些 Event。要处理它们，请用户在 dsh web、Claude Code 或 Codex 里打开这个项目。")
 got = drive(["created", session(PROJ + "/sub"), "startup"])
 lines = (got[0] + [None] * 4)[3]
 lines = lines.splitlines() if lines else []

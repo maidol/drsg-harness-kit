@@ -82,8 +82,8 @@ def telemetry(proj_dir, record):
 CODEX_EVENTS = ("本会话是 Codex 会话，对 Event 只读：可以看，可以用 event_post / event_reply 发送和回复；"
                 "除非用户明确要求，不要执行这些 Event，也不能关闭它们。"
                 "要接 Event，请用户改用 codex --no-daemon 启动（恢复会话用 codex --no-daemon resume）。")
-DSH_EVENTS = ("本会话是 dsh 会话，对 Event 只读：可以看，还不能发送、回复和关闭；"
-              "除非用户明确要求，不要执行这些 Event。要处理它们，请用户在 Claude Code 或 Codex 里打开这个项目。")
+DSH_EVENTS = ("本会话是 dsh headless 会话，对 Event 只读：可以看，不能发送、回复和关闭；"
+              "除非用户明确要求，不要执行这些 Event。要处理它们，请用户在 dsh web、Claude Code 或 Codex 里打开这个项目。")
 READ_ONLY = {"codex": ("Codex", CODEX_EVENTS), "dsh": ("dsh", DSH_EVENTS)}
 
 
@@ -274,7 +274,7 @@ def _lane_owner_line(state, sid, me, lanes, proj_dir):
         if lease and lease.get("session_id") == sid and lease.get("pid") == me:
             mine.append(lane)
         elif lease:
-            taken.append("%s（会话 %s%s）" % (lane, str(lease.get("session_id"))[:8],
+            taken.append("%s（会话 %s%s）" % (lane, str(lease.get("session_id")).replace("session-", "", 1)[:8],
                                            _hook_idle(proj_dir, lease)))
     if mine:
         line = ("本会话是车道 %s 的 Event owner：只执行待办轮询唤醒你处理的 Event；"
@@ -312,7 +312,7 @@ def event_owner(proj_dir, sid):
             return ("Event owner 是会话 %s（pid %s%s），本会话只读：可以看、可以回答用户的问题，"
                     "不要执行这些 Event；本会话调 event_done 会被拒绝，用户明确要求本会话接手时才带 force。"
                     "owner 退出后，本会话的待办轮询会接管并唤醒你，到时再处理。"
-                    % (str(lease.get("session_id"))[:8], holder, _hook_idle(proj_dir, lease)))
+                    % (str(lease.get("session_id")).replace("session-", "", 1)[:8], holder, _hook_idle(proj_dir, lease)))
         return ("现在没有 Event owner（只是当前快照）。轮询器通常会在几秒内取得租约并稍后唤醒本会话；"
                 "收到那次唤醒后，以它为准。在那之前本会话只读，不要执行这些 Event。")
     except Exception:

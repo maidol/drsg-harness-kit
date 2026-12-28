@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url'
 
 const TOOLS = dirname(fileURLToPath(import.meta.url))
 const MEMORY = process.env.DRSG_MEM_DIR || join(homedir(), '.drsg-memory')
-const TIMEOUT = { SessionStart: 16000, Rules: 11000, UserPromptSubmit: 11000, PreToolUse: 10000, Wake: 7000, SessionEnd: 7000 }
+const TIMEOUT = { SessionStart: 16000, Rules: 11000, UserPromptSubmit: 11000, PreToolUse: 10000, Wake: 7000, SessionEnd: 7000, Events: 10000 }
+const CALL = 120000   // one call of an Event tool
 const RETRY = 60000   // after a poller that failed
 const GUARDED = new Set(['bash', 'read', 'read_image', 'grep', 'write', 'edit', 'apply_patch', 'mcp__codegraph__graph_cypher'])
 const UNCHECKED = { en: 'The kit could not check this command (see ~/.drsg-memory/logs/dsh.log). Run it?',
@@ -43,13 +44,13 @@ function start(event, agent, fields, options) {
 }
 
 /** The answer of dsh-hook.py: undefined when it has none, { failed: true } when it fails. */
-function hook(event, agent, fields) {
+function hook(event, agent, fields, options = { signal: AbortSignal.timeout(TIMEOUT[event]) }) {
   return new Promise(resolve => {
-    const child = start(event, agent, fields, { signal: AbortSignal.timeout(TIMEOUT[event]) })
+    const child = start(event, agent, fields, options)
     const parts = []
     child.stdout.on('data', part => parts.push(part))
     let failed
-    child.on('error', error => { failed = error.name === 'AbortError' ? 'timeout' : error.code ?? error.name })
+    child.on('error', error => { failed = error.name !== 'AbortError' ? error.code ?? error.name : options.signal.reason?.name === 'TimeoutError' ? 'timeout' : 'stopped' })
     child.on('close', (code, signal) => {
       if (failed || code !== 0) { log(event, failed ?? `exit ${code ?? signal}`); return resolve({ failed: true }) }
       const text = Buffer.concat(parts).toString()
@@ -97,7 +98,7 @@ const owner = (ctx, agent) => isSubagent(agent) || ctx.get('headlessStartup') ? 
   : { owner: process.pid, lanes: lanes(agent.session.header) }
 
 /** Polls for Events: of the sessions with the same directory and lanes for the one opened first, then
- * for the next. Otherwise the lease decides. Returns what adds a session. */
+ * for the next. Otherwise the lease decides. Returns what adds a session, and what puts it first. */
 function watch(ctx) {
   const places = new Map()   // directory and lanes -> { open: the sessions, child: the poller, woken, closing }
   const key = ({ session: { header } }) => `${header.cwd}\0${lanes(header)}`
@@ -139,7 +140,20 @@ function watch(ctx) {
     const at = place(agent), index = at ? at.open.indexOf(agent) : -1
     if (index < 0) return
     at.open.splice(index, 1)
-    if (index > 0) return
+    if (index === 0) await replaced(at, agent)
+  }
+
+  /** After event_take: its lease is this session's already, any other one of the group follows. */
+  async function first(agent) {
+    const at = place(agent), index = at ? at.open.indexOf(agent) : -1
+    if (index < 1) return
+    const [before] = at.open
+    at.open.unshift(...at.open.splice(index, 1))
+    await replaced(at, before)
+  }
+
+  /** `agent` was the first session of the group. */
+  async function replaced(at, agent) {
     const { child } = at
     at.child = undefined
     at.woken = false
@@ -174,14 +188,56 @@ function watch(ctx) {
     }
   })
   for (const agent of ctx.agents.list()) guarded('Poll', add)(agent)   // open before this plugin was loaded
-  return guarded('Poll', add)
+  return { add: guarded('Poll', add), first }
+}
+
+/** Gives a session the Event tools as mcp_events.py describes them. They are not an MCP server of
+ * dsh's: that would serve every session and not learn which one calls. */
+function eventTools(ctx, polls) {
+  const given = new Map()   // session -> what takes its tools away
+
+  async function call(agent, name, args, signal) {
+    // A commit is not cut off halfway: not by the stop button, not by Ctrl+C in dsh's terminal.
+    const options = name === 'commit_auth_apply' ? { detached: true } : { signal: AbortSignal.any([signal, AbortSignal.timeout(CALL)]) }
+    const answer = await hook('Events', agent, { ...owner(ctx, agent), request: { id: 1, method: 'tools/call', params: { name, arguments: args } } }, options)
+    if (options.signal) signal.throwIfAborted()
+    const text = answer?.result?.content[0].text ?? 'No answer from the Event tools; what was asked for may have happened. Look before you call again (event_list, git log).'
+    if (answer?.result?.isError !== false) throw new Error(text)
+    if (name === 'event_take') await polls.first(agent)
+    return text
+  }
+
+  async function give(agent) {
+    if (!owner(ctx, agent).owner) return
+    const answer = await hook('Events', agent, { request: { id: 1, method: 'tools/list' } })
+    const tools = (answer?.result?.tools ?? []).filter(tool => tool.name !== 'commit_auth_post')   // the reviewer's
+    given.set(agent, tools.map(({ name, description, inputSchema }) => agent.ctx.tools.register({
+      name: 'mcp__drsg-events__' + name, description, parameters: inputSchema, host: 'independent',
+      output: { schema: { type: 'string' }, render: (_args, text) => [{ type: 'text', text }] },
+      execute: (args, { signal }) => call(agent, name, args, signal) })))
+  }
+
+  ctx.on('agent/disposed', ({ agent }) => { given.delete(agent) })
+  ctx.effect(() => () => { for (const tools of given.values()) for (const take of tools) take() })
+  const safely = agent => give(agent).catch(error => log('Events', error.code ?? error.name))
+  for (const agent of ctx.agents.list()) void safely(agent)
+  return safely
+}
+
+/** Whether a session, or the one that started this sub-agent, works on an Event and the user has said
+ * nothing since. */
+const forEvent = new WeakSet()
+function worksOnEvent(ctx, agent) {
+  while (agent && isSubagent(agent)) agent = ctx.agents.get(agent.session.header.parentSession)
+  return forEvent.has(agent)
 }
 
 /** What the kit's question becomes in this session: a dialog, a refusal, or nothing. */
-function asked(ctx, agent, question) {
-  // dsh hands these two on to sub-agents. Auto review has judged the call already.
+function asked(ctx, agent, question, tool) {
+  // dsh hands these two on to sub-agents. Auto review has judged the call already, but it may take
+  // the words of an Event for a reason to commit.
   const mode = ctx.get('permissionPresets')?.current(agent.session)
-  if (mode === 'danger-full-access' || mode === 'auto') return undefined
+  if (mode === 'danger-full-access' || mode === 'auto' && !(tool === 'bash' && worksOnEvent(ctx, agent))) return undefined
   if (isSubagent(agent)) return { kind: 'deny', reason: SUBAGENT }
   if (ctx.get('headlessStartup')) return { kind: 'deny', reason: HEADLESS }
   return { kind: 'ask', reason: question.en, displayReason: question }
@@ -194,7 +250,8 @@ function token() {
 
 export function apply(ctx) {
   // Without it there are no Events; the guards below must still work.
-  const opened = guarded('Poll', watch)(ctx) ?? (() => {})
+  const polls = guarded('Poll', watch)(ctx) ?? { add() {}, async first() {} }
+  const giveTools = guarded('Events', eventTools)(ctx, polls) ?? (() => {})
   let agentsOnly = false
   const noRules = new WeakSet()   // sessions whose project needs none added
 
@@ -216,8 +273,8 @@ export function apply(ctx) {
   ctx.on('agent/created', async ({ agent, source }) => {
     try {
       if (isSubagent(agent)) return
-      opened(agent)
-      const answer = await hook('SessionStart', agent, { source, ...owner(ctx, agent) })
+      polls.add(agent)
+      const [answer] = await Promise.all([hook('SessionStart', agent, { source, ...owner(ctx, agent) }), giveTools(agent)])
       if (answer?.context) agent.inject(message(answer.context))
     } catch (error) { log('SessionStart', error.name) }
   })
@@ -228,6 +285,8 @@ export function apply(ctx) {
     const added = [], { session } = step.agent
     try {
       const others = step.messages.filter(m => m.source?.kind !== WAKE)
+      if (step.messages.some(m => m.source?.kind === 'user')) forEvent.delete(step.agent)
+      else if (others.length < step.messages.length) forEvent.add(step.agent)
       if (others.length < step.messages.length) {
         const answer = await hook('Wake', step.agent, { ...owner(ctx, step.agent), hook_event_name: 'UserPromptSubmit', prompt: WAKE_TEXT })
         if (answer?.stop && !others.length) return { kind: 'reject' }
@@ -260,6 +319,6 @@ export function apply(ctx) {
     } catch (error) { log('PreToolUse', error.name) }
     // Another plugin may still refuse; its answer comes first.
     const rest = await next()
-    return (question && rest.kind === 'allow' && asked(ctx, exec.agent, question)) || rest
+    return (question && rest.kind === 'allow' && asked(ctx, exec.agent, question, exec.name)) || rest
   })
 }

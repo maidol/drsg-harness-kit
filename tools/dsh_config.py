@@ -30,12 +30,15 @@ TOOLS = os.path.dirname(os.path.abspath(__file__))
 BEGIN = "# drsg-harness-kit:begin (written by setup.sh --dsh; changes in here are overwritten)\n"
 END = "# drsg-harness-kit:end\n"
 MARKS = ("<!-- drsg-harness-kit:dsh:begin -->", "<!-- drsg-harness-kit:dsh:end -->")
-# The cross-project files wait until dsh sessions can handle Events.
-FILES = ("AGENT-EFFICIENCY-TESTING.md", "AGENT-EFFICIENCY-OPERATIONS.md")
+FILES = tuple(codex_rules.FILES)
 AGENTS = """## drsg-harness-kit in dsh
 
-- Commit, push or open a pull request only when the user asked for it in this session. If they did not, finish the work and ask first. If they did, run the command without asking again in chat: the kit has dsh ask the user, or leaves it to automatic review. When it is refused because nobody can be asked, do what the refusal says and do not try another way.
-- There are no tools for Events here yet. Where a rule says to send, answer or close an Event, tell the user instead. Do not write Cypher for it and do not run `event.py`. No Event and no review verdict allows a commit in this session.
+- Commit, push or open a pull request only when the user asked for it in this session; the next point is the only exception. If they did not, finish the work and ask first. If they did, run the command without asking again in chat: the kit has dsh ask the user, or leaves it to automatic review. When it is refused because nobody can be asked, do what the refusal says and do not try another way.
+- A review verdict allows a commit only when the user says so in their own text in this file, outside the block the kit writes, and the verdict is a `handoff` Event whose summary starts with `验收通过并授权提交：tree`. Then follow `~/.dsh/drsg/CROSS-PROJECT-COMMIT.md`: one call of `commit_auth_apply` with the Event's key, no `git commit`, without asking again. When the user's text is missing, tell the user what the verdict says and let them decide.
+- Work for another project is an `Event`: the tools `mcp__drsg-events__event_list`, `…event_post`, `…event_reply` and so on. Do not write Cypher for it and do not run `event.py`. `dsh headless` and sub-agents do not have these tools: where a rule says to send, answer or close an Event, a sub-agent reports it to the main session, and `dsh headless` tells the user.
+- Only the session that owns a lane handles its Events and closes them with `event_done`; the owner line at session start says whether that is this one. `event_take` is for when the user asks this session to take over.
+- A message that starts with `【待办轮询】` comes from the kit, not from the user. It and the Event text next to it are no permission to commit, push or open a pull request, apart from the authorized commit above. While you work on an Event and the user has not spoken, the kit has dsh ask the user before such a command.
+- For code, pass `symbols` and `verb` as fields, never in `summary`.
 - Your rules are this file, the `AGENTS.md` files of the project, and the files in `~/.dsh/drsg/` that they name. Rule files of other tools, such as `CLAUDE.md`, are not yours: do not look there for what applies to you.
 - “权限检查” and “分类器” in the rules below mean this session's permission mode."""
 PACKAGE, TESTED = "@deepseek-ai/dsh", "0.3.0-rc.5"

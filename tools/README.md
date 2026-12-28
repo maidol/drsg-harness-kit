@@ -110,6 +110,14 @@ and lanes the plugin runs `event-poller.py` for the one opened first. When that 
 until the session is idle and sends it a fixed message; `event-wake-relay.py` adds the text of the Events when the
 message arrives, or the plugin drops it. An archived or closed session gives the lease back, and the next one takes over.
 
+The plugin also gives each of these sessions the tools `event_list`, `event_post`, `event_reply`, `event_done`,
+`event_take` and `commit_auth_apply`, under the names they have in Claude Code (`mcp__drsg-events__…`). It takes their
+descriptions from `mcp_events.py` and runs that script for each call. It is not entered in dsh as an MCP server,
+because dsh would start one for all sessions and not tell it which one calls. `event_done` and `commit_auth_apply`
+work only in the session that owns the Event's lane; the stop button does not interrupt `commit_auth_apply`. After a
+wake-up, and until the user writes something, a command that commits, pushes or opens a pull request is asked about
+under automatic review as well: dsh's reviewer may take the words of an Event for the user's.
+
 To add another agent, add its line to `AGENT_TABLE` in `setup.sh` and a script that takes
 `on`, `off` and `uses` with a directory, and `refresh`, like `codex_config.py`.
 

@@ -54,6 +54,11 @@ python3 ~/.drsg-memory/tools/dsh_config.py check
 目录和车道都相同的会话里，插件只为最早打开的那个运行 `event-poller.py`；它以退出码 2 结束时，插件等会话空闲再发一条固定的消息。
 消息到达时由 `event-wake-relay.py` 附上 Event 正文，没有要处理的就由插件丢掉。会话归档或关闭时交还租约，由下一个会话接手。
 
+插件还给这些会话六个工具：`event_list`、`event_post`、`event_reply`、`event_done`、`event_take`、`commit_auth_apply`，名字和 Claude Code 里一样
+（`mcp__drsg-events__…`）。说明取自 `mcp_events.py`，每次调用运行一次这个脚本。没有把它登记成 dsh 的 MCP server，因为 dsh 只会为所有会话启动一个，也不告诉它是哪个会话在调用。
+`event_done` 和 `commit_auth_apply` 只有负责该 Event 车道的会话能用；点“停止”不会打断 `commit_auth_apply`。
+会话被 Event 唤醒之后、用户说话之前，自动审查模式下用命令提交、推送或开 PR 也要弹窗：dsh 的审查可能把 Event 里的话当成用户的要求。
+
 要再支持一种 agent：在 `setup.sh` 的 `AGENT_TABLE` 里加一行，再写一个像 `codex_config.py` 那样的脚本，
 支持带目录的 `on`、`off`、`uses` 和不带目录的 `refresh`。
 

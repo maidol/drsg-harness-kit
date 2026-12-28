@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dsh sessions as Event owners: who polls, the wake-up, handing over. The plugin runs under
+# dsh sessions as Event owners: who polls, the wake-up, handing over, the Event tools. The plugin runs under
 # node with a stand-in for dsh, the poller and the hooks are the real ones, the memory daemon
 # is a fake. The last line is "PASS n/n".
 set -u
@@ -9,15 +9,17 @@ trap 'rm -rf "$T"' EXIT
 command -v node >/dev/null || { echo "SKIPPED: node is not installed, nothing was tested"; exit 1; }
 cat >"$T/web.mjs" <<'JS'
 // web.mjs <plugin>: a stand-in for `dsh web`. One command per line; answers what happened since the last one.
+import { existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 const { apply } = await import(process.argv[2])
 const on = {}, agents = new Map(), undo = [], services = { workspaceRegistry: { archivedSessionIds: [] } }
 let out = [], drop = false
 const emit = (event, ...args) => Promise.all((on[event] ?? []).map(listener => listener(...args)))
 const text = messages => messages.map(m => [m.source.kind, m.content[0].text])
-function agent(id, cwd, origin) {
-  const seen = []
-  const self = { status: 'idle', session: { header: { id, cwd, origin }, surface: { nodes: [] }, eventAt: at => seen[at] },
+function agent(id, cwd, origin, parentSession) {
+  const seen = [], tools = new Map()
+  const register = tool => { tools.set(tool.name, tool); return () => tools.delete(tool.name) }
+  const self = { status: 'idle', tools, ctx: { tools: { register } }, session: { header: { id, cwd, origin, parentSession }, surface: { nodes: [] }, eventAt: at => seen[at] },
     inject: m => out.push(['start', id, m.content[0].text]),
     // The turn ends by itself, unless it is the user's: that one ends with `idle`.
     async followup(m) {
@@ -34,13 +36,25 @@ function agent(id, cwd, origin) {
   return self
 }
 const act = {
-  async open(id, cwd, origin) { agents.set(id, agent(id, cwd, origin)); await emit('agent/created', { agent: agents.get(id), source: 'startup' }) },
+  async open(id, cwd, ...child) { agents.set(id, agent(id, cwd, ...child)); await emit('agent/created', { agent: agents.get(id), source: 'startup' }) },
   say: (id, words) => agents.get(id).followup({ role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: words }] }),
   idle: id => agents.get(id).end(),
   async close(id) { const gone = agents.get(id); agents.delete(id); await emit('agent/disposed', { agent: gone }) },
   async archive(...ids) { services.workspaceRegistry.archivedSessionIds.push(...ids); await Promise.all(ids.map(sessionId => emit('workspace/session-archived', { sessionId }))) },
   async unarchive(sessionId) { await emit('workspace/session-unarchiving', { sessionId }); services.workspaceRegistry.archivedSessionIds = [] },
   drop() { drop = true },
+  tools(id) { out.push(['tools', id, [...agents.get(id).tools.values()].map(({ execute, output, ...shown }) => ({ ...shown, renders: output.render({}, 'x') }))]) },
+  // The user presses stop as soon as the file `stopAt` is there.
+  async call(id, name, args, stopAt) {
+    const stop = new AbortController(), tool = agents.get(id).tools.get('mcp__drsg-events__' + name)
+    const watch = stopAt && setInterval(() => { if (existsSync(stopAt)) stop.abort(new Error('STOPPED')) }, 10)
+    try { out.push(['called', await tool.execute(args, { signal: stop.signal })]) } catch (error) { out.push(['refused', error.message]) }
+    clearInterval(watch)
+  },
+  async bash(id, mode, command) {
+    services.permissionPresets = { current: () => mode }
+    out.push([(await on['tools/pre-execute'][0]({ agent: agents.get(id), name: 'bash', arguments: { command } }, async () => ({ kind: 'allow' }))).kind])
+  },
   headless() { services.headlessStartup = {} },
   load() {
     apply({ on: (event, listener) => { (on[event] ??= []).push(listener) }, get: name => services[name], effect: start => { undo.push(start()) },
@@ -67,7 +81,7 @@ T, TOOLS = os.environ["T"], os.environ["TOOLS"]
 P, OTHER, MEM = T + "/proj", T + "/other", T + "/mem"
 STATE = MEM + "/poller/" + hashlib.sha1(P.encode()).hexdigest()[:12]
 total = good = 0
-events, webs = {}, []
+events, created, webs = {}, [], []
 
 
 class Daemon(BaseHTTPRequestHandler):
@@ -76,8 +90,17 @@ class Daemon(BaseHTTPRequestHandler):
 
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        nodes = list(events.values()) if "Event" in str((request.get("params") or {}).get("query")) else []
-        body = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"nodes": nodes, "rows": [], "id": 1, "props_set": 1}}).encode()
+        given = request.get("params") or {}
+        nodes = [node for key, node in events.items() if (given.get("params") or {}).get("key") in (None, key)] if "Event" in str(given.get("query")) else []
+        if given.get("query") == "MATCH (p:Project) RETURN p":
+            nodes = [{"id": 7, "properties": {"path": path}} for path in (P, OTHER)]
+        result = {"nodes": nodes, "rows": [], "id": 1, "props_set": 1}
+        if request["method"] == "node.update" and "status" in given["set"]:
+            result = events[given["key"]]
+            result["properties"].update(given["set"])
+        if request["method"] == "node.create" and given["labels"] == ["Event"]:
+            created.append(given["properties"])
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "result": result}).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -336,12 +359,146 @@ web.do("open", "o", P)
 check("O6 started from `claude -p`: it polls all the same", until(lambda: (owner() or [""])[0]), "o")
 web.do("close", "o")
 web.kill()
+# O8: the Event tools
+web = Web()
+web.do("open", "a", P)
+until(lambda: pollers() == ["a"])
+web.do("open", "b", P)
+web.do("open", "child", P, "subagent", "a")
+web.do("open", "stranger", OTHER)
+web.did.clear()
+for sid in ("a", "b", "child", "stranger"):
+    web.do("tools", sid)
+listed = json.loads(asks("import json, mcp_events; print(json.dumps(mcp_events.TOOLS))"))
+SIX = [{"name": "mcp__drsg-events__" + tool["name"], "description": tool["description"], "parameters": tool["inputSchema"], "host": "independent",
+        "renders": [{"type": "text", "text": "x"}]} for tool in listed if tool["name"] != "commit_auth_post"]
+check("O8 the sessions of the project have the six tools, as Claude Code sees them", [len(SIX), web.did], [6, [["tools", "a", SIX], ["tools", "b", SIX], ["tools", "child", []], ["tools", "stranger", []]]])
+
+
+def call(*command):
+    web.did.clear()
+    web.do("call", *command)
+    return next(row for row in web.did if row[0] in ("called", "refused"))   # a wake-up may come first
+
+
+def event(key, **more):
+    events[key] = {"external_key": key, "labels": ["Event"], "properties": dict(
+        {"status": "open", "kind": "handoff", "from_project": "other", "from_path": OTHER, "summary": "SUMMARY-" + key, "created_at": 1}, **more)}
+
+
+event("evt-8")
+events["evt-8"]["properties"]["seen_at"] = 1
+found = call("b", "event_done", {"key": "evt-8"})
+check("O8 a session that is not the owner cannot close an Event, and learns who is",
+      [found[0], "(owner: session a, pid %d)" % web.pid in found[1], events["evt-8"]["properties"]["status"]], ["refused", True, "open"])
+check("O8 it can list and answer", [call("b", "event_list", {})[0], call("b", "event_reply", {"event_key": "evt-8", "summary": "ok"})[0],
+      [(row["reply_to"], row["from_path"], row["summary"]) for row in created]], ["called", "called", [("evt-8", P, "ok")]])
+check("O8 a wrong call is an error the model can read", call("b", "event_post", {"recipient": P, "summary": "x"})[0], "refused")
+check("O8 the owner closes it", [call("a", "event_done", {"key": "evt-8"}), events["evt-8"]["properties"]["status"]], [["called", "evt-8 done"], "done"])
+events.clear()
+check("O8 the user has another session take over: it polls, the other one stops", [call("b", "event_take", {})[0], owner(), until(lambda: pollers() == ["b"]), owner()],
+      ["called", ("b", web.pid), True, ("b", web.pid)])
+web.did.clear()
+post("evt-9")
+check("O8 and it is woken", short(web.turns(1)), [told("b", "evt-9")])
+events.clear()
+web.do("close", "b")
+web.do("close", "a")
+until(lambda: owner() is None)
+web.do("open", "session-12345678-9", P)   # as dsh names them
+until(lambda: owner() == ("session-12345678-9", web.pid))
+web.do("open", "a", P)
+check("O8 an owner is named by the part of its id that differs", [re.findall(r"会话 (.{9})", web.did[-1][2]), re.findall(r"owner: session (.{9})", call("a", "event_done", {"key": "evt-9"})[1])],
+      [["12345678（"], ["12345678,"]])
+web.do("close", "session-12345678-9")
+web.do("open", "b", P)
+until(lambda: owner() == ("a", web.pid))
+web.do("call", "b", "event_take", {})
+# O9: the one authorized commit
+GIT = dict(ENV, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+
+def git(*args, **env):
+    return subprocess.run(["git", "-C", P, *args], text=True, capture_output=True, env=dict(GIT, **env)).stdout.strip()
+
+
+for args in (("init", "-q", "-b", "main"), ("config", "user.name", "Test"), ("config", "user.email", "test@example.invalid"), ("commit", "-q", "--allow-empty", "-m", "first")):
+    git(*args)
+open(P + "/new.txt", "w").write("new\n")
+parent, first_tree = git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}")
+git("read-tree", "HEAD", GIT_INDEX_FILE=T + "/index")
+git("add", "new.txt", GIT_INDEX_FILE=T + "/index")
+tree = git("write-tree", GIT_INDEX_FILE=T + "/index")
+os.makedirs(T + "/home/.drsg-memory")
+json.dump({"reviewer": OTHER}, open(T + "/home/.drsg-memory/commit-auth.json", "w"))
+event("evt-auth", summary="验收通过并授权提交：tree " + tree[:12], tree=tree, parent=parent, target_branch="main", files=["new.txt"], force_paths=[], message="feat: new")
+found = call("a", "commit_auth_apply", {"event_key": "evt-auth"})
+check("O9 only the owner of the lane applies an authorization", [found[0], "another session owns the lane" in found[1], git("rev-parse", "HEAD") == parent], ["refused", True, True])
+web.do("close", "a")
+web.do("close", "b")
+web.kill()
+os.mkdir(T + "/slow")
+open(T + "/slow/git", "w").write("""#!/bin/sh
+case " $* " in *" commit "*) ps -o pgid= -p $$ >"%s/committing"; sleep 0.7;; esac
+PATH=${PATH#*:}; exec git "$@"
+""" % T)
+os.chmod(T + "/slow/git", 0o755)
+web = Web(PATH=T + "/slow:" + os.environ["PATH"], GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+web.do("open", "a", P)
+until(lambda: owner() == ("a", web.pid))
+found = call("a", "commit_auth_apply", {"event_key": "evt-auth"}, T + "/committing")
+check("O9 the owner does, and stop does not cut it off", [found[0], found[1].splitlines()[0], git("rev-parse", "HEAD^"), git("rev-parse", "HEAD^{tree}"), git("status", "--short", "new.txt")],
+      ["called", "commit_auth_apply completed", parent, tree, ""])
+group = open(T + "/committing").read().strip() if os.path.exists(T + "/committing") else ""
+check("O9 nor does Ctrl+C in the terminal of dsh", group.isdigit() and int(group) != os.getpgid(web.pid), True)
+check("O9 it works once", [call("a", "commit_auth_apply", {"event_key": "evt-auth"})[0], git("rev-list", "--count", "HEAD")], ["refused", "2"])
+open(T + "/stop", "w").close()
+check("O9 any other call ends with stop", call("a", "event_list", {}, T + "/stop"), ["refused", "STOPPED"])
+events.clear()
+# O10: a commit by command while the session works on an Event
+MODES = ("auto", "ask", "danger-full-access")
+
+
+def verdicts(sid, command="git commit -m x"):
+    web.did.clear()
+    for mode in MODES:
+        web.do("bash", sid, mode, command)
+    return [row[0] for row in web.did if row[0] in ("allow", "ask", "deny")]
+
+
+web.do("open", "child", P, "subagent", "a")
+web.do("open", "grandchild", P, "subagent", "child")
+web.do("say", "a", "hi")
+web.do("idle", "a")
+before = verdicts("a")
+until(lambda: pollers() == ["a"])
+web.did.clear()
+post("evt-10")
+web.turns(1)
+check("O10 before and after the wake-up: automatic review alone is not enough then", [before, verdicts("a"), verdicts("a", "ls")],
+      [["allow", "ask", "allow"], ["ask", "ask", "allow"], ["allow"] * 3])
+check("O10 a sub-agent does not get around it", [verdicts("child"), verdicts("grandchild")], [["deny", "deny", "allow"]] * 2)
+events.clear()
+web.do("say", "a", "commit it")
+check("O10 the user has spoken: as before", [verdicts("a"), verdicts("child")], [["allow", "ask", "allow"], ["allow", "deny", "allow"]])
+web.do("idle", "a")
+web.do("unload")
+web.did.clear()
+web.do("tools", "a")
+web.do("load")
+until(lambda: web.do("tools", "a") or len(web.did[-1][2]) == 6)
+check("O10 the plugin is unloaded, and loaded again: the tools go and come back", [len(web.did[0][2]), len(web.did[-1][2])], [0, 6])
+web.do("close", "a")
+until(lambda: owner() is None)
+web.kill()
+shutil.rmtree(P + "/.git")
 # O7: headless, and failures
 web = Web(DRSG_DSH_SESSION="%d:h" % os.getpid())   # inherited from an outer dsh: not used
 web.do("headless")
 web.do("open", "h", P)
 time.sleep(0.5)
-check("O7 dsh headless does not poll, and is told it reads only", [owner(), pollers(), "对 Event 只读" in web.did[0][2]], [None, [], True])
+web.do("tools", "h")
+check("O7 dsh headless does not poll, has no Event tools, and is told it reads only", [owner(), pollers(), "对 Event 只读" in web.did[0][2], web.did[-1]], [None, [], True, ["tools", "h", []]])
 web.kill()
 KIT = T + "/kit"
 shutil.copytree(TOOLS, KIT)
@@ -357,7 +514,8 @@ def logged():
     return [line.split(" ", 1)[1] for line in text.splitlines()]
 
 
-check("O7 nothing was logged so far", logged(), [])
+check("O7 nothing was logged so far, but for the call that was stopped", logged(), ["Events: stopped"])
+shutil.rmtree(MEM + "/logs", True)
 change("dsh-hook.py", "def main():\n", "def main():\n    if sys.argv[1] == 'Wake':\n        sys.exit(3)\n")
 web = Web(KIT + "/dsh-plugin.mjs")
 web.do("open", "w", P)
@@ -369,7 +527,25 @@ web.kill()
 until(lambda: pollers() == [])
 events.clear()
 shutil.rmtree(MEM + "/logs", True)
-change("dsh-hook.py", "== 'Wake'", "== 'Poll'")
+change("dsh-hook.py", "== 'Wake'", "== 'Events'")
+web = Web(KIT + "/dsh-plugin.mjs")
+web.do("open", "e", P)
+web.do("tools", "e")
+check("O7 the tools cannot be had: the session starts without them", [[row[0] for row in web.did], web.did[-1][2], logged()], [["start", "tools"], [], ["Events: exit 3"]])
+web.do("close", "e")
+web.kill()
+until(lambda: pollers() == [])
+shutil.rmtree(MEM + "/logs", True)
+change("dsh-hook.py", "== 'Events'", "== 'Poll'")
+change("mcp_events.py", "                text = call_tool(", "                os._exit(3)\n                text = call_tool(")
+web = Web(KIT + "/dsh-plugin.mjs")
+web.do("open", "e", P)
+check("O7 no answer to a call: the model is told to look first", call("e", "event_list", {}),
+      ["refused", "No answer from the Event tools; what was asked for may have happened. Look before you call again (event_list, git log)."])
+web.do("close", "e")
+web.kill()
+until(lambda: pollers() == [])
+shutil.rmtree(MEM + "/logs", True)
 change("dsh-plugin.mjs", "RETRY = 60000", "RETRY = 100")
 web = Web(KIT + "/dsh-plugin.mjs")
 web.do("open", "p", P)

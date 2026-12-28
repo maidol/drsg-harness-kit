@@ -141,8 +141,7 @@ DSH = {
     "AGENT-EFFICIENCY.md": [
         ("可能带凭据的文件（`~/.codex/config.toml`、", "可能带凭据的文件（`~/.codex/.credentials.yaml`、`~/.codex/cordis.patch.yml`、"),
         ("再提醒用户运行 `/compact` 或 `/new`。", "再提醒用户运行 `/compact` 或新开会话。"),
-        # dsh sessions have no Event tools yet.
-        ("## 跨项目审核与授权", DROP),
+        ("Codex 会话还不支持", "dsh 会话还不支持"),
     ],
     "AGENT-EFFICIENCY-TESTING.md": [
         ("- 报 `apply_patch verification failed`、`Failed to find expected lines` 或 `Failed to find context`，说明",
@@ -151,6 +150,13 @@ DSH = {
     "AGENT-EFFICIENCY-OPERATIONS.md": [
         ("凡是可能带凭据的文件（`~/.codex/config.toml`、", "凡是可能带凭据的文件（`~/.codex/.credentials.yaml`、`~/.codex/cordis.patch.yml`、"),
         ("改 `~/.codex/config.toml` 写成脚本，请用户用 `!` 运行。", "改 `~/.codex/cordis.patch.yml` 写成脚本，请用户自己在终端运行。"),
+    ],
+    "CROSS-PROJECT-EXECUTION.md": [
+        ("只有用 `codex --no-daemon` 启动的会话能接和关闭 Event；其他 Codex 会话只能看、发、回复，下文要求关闭或 `event_done` 的地方，改为告诉用户哪一条该关。",
+         "只有负责这条车道的 `dsh web` 会话处理和关闭它的 Event；`dsh headless` 和子 agent 没有 Event 工具。"),
+    ],
+    "CROSS-PROJECT-COMMIT.md": [
+        ("# 沙箱里 .git 只读，所以索引和新对象都写到临时目录", "# 索引和新对象都写到临时目录，不动仓库"),
     ],
 }
 VERBS = re.compile(r"`(context|impact|trace|describe|snippet|grep|describe_plane|cypher)`")

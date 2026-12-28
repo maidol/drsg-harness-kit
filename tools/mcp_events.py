@@ -655,6 +655,11 @@ def _commit_auth_apply(args, proj, token):
         raise ValueError("commit_auth_apply accepts event_key only")
     reviewer = _configured_reviewer()
     auth = _load_commit_auth(args["event_key"], proj, token, reviewer)
+    # In dsh several sessions of one process have this tool. Never raised when nobody owns the lane.
+    if os.environ.get("DRSG_HARNESS") == "dsh" and ev.owner_refusal(
+            proj, args["event_key"], ev.event_sender(args["event_key"], token)):
+        raise ValueError("another session owns the lane of this Event and has to apply it; if the "
+                         "user asked this session to take over, call event_take first")
     steps = []
     repo = _repo_root(proj, steps)
     _check_paths_stay_in_repo(repo, auth["files"])

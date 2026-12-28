@@ -76,7 +76,7 @@ def log(state, msg):
 def diagnostic(state, branch, sid, pid):
     sid = sid if isinstance(sid, str) and sid else "-"
     log(state, "diag branch=%s sid=%s pid=%s" % (
-        branch, sid[:8], pid or "-"))
+        branch, sid.replace("session-", "", 1)[:8], pid or "-"))
 
 
 def rotate(state):
@@ -806,6 +806,8 @@ def resolve_session_id(state, pid):
     """Resolve exactly one session id from this process's poller state files."""
     if not pid:
         raise ValueError("cannot identify the current Claude process")
+    if os.environ.get("DRSG_HARNESS") == "dsh":
+        return event_module().dsh_session()[1]
     matches = session_ids(state, pid)
     if len(matches) != 1:
         raise ValueError("cannot resolve exactly one session id from poller state")
@@ -849,7 +851,7 @@ def transfer(project, lane, declared_only=False, how="manual user takeover"):
             os.remove(seen_path)
         except OSError:
             pass
-    if live_poller(state, sid, pid):
+    if live_poller(state, sid, pid) or os.environ.get("DRSG_HARNESS") == "dsh":   # its plugin starts one
         first = "Event-owner lease transferred to this process; its poller will observe it on the next TICK."
     else:
         first = "Event-owner lease transferred to this process; no live poller is recorded, so wait for a later Stop hook."

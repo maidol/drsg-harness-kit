@@ -1145,7 +1145,7 @@ def owner_refusal(project, key=None, from_project=None):
             "pid %s). Only the owner closes this project's Events. If the user "
             "explicitly asked this session to take the Event over, retry with "
             "force (event_done force=true)."
-            % (project, where, str(lease.get("session_id"))[:8], holder))
+            % (project, where, str(lease.get("session_id")).replace("session-", "", 1)[:8], holder))
 
 
 def event_sender(key, token):

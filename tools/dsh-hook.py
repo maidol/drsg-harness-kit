@@ -5,6 +5,7 @@ The event comes on stdin, as Claude Code would send it, with the session's
 directory in `cwd`. Prints {"context": text to add}, {"deny": reason},
 {"ask": {language: question}}, {"stop": true} for a wake-up with nothing left to
 do, or nothing. `Poll` becomes the poller: exit code 2 when there is an Event.
+`Events` becomes the server of the Event tools, for one request.
 Nothing runs outside the projects `setup.sh --dsh` listed, and never a project's
 own scripts.
 """
@@ -13,6 +14,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 
 import codex_project
 import hook_run
@@ -80,6 +82,15 @@ def judge(payload, env):
     return {"ask": ask} if ask else None
 
 
+def become(env, stdin, *command):
+    """Run a kit script in place of this process, so that ending one ends the other."""
+    data = tempfile.TemporaryFile(buffering=0)
+    data.write(stdin)
+    data.seek(0)
+    os.dup2(data.fileno(), 0)
+    os.execve(sys.executable, [sys.executable, os.path.join(HERE, command[0]), *command[1:]], env)
+
+
 def main():
     raw = sys.stdin.buffer.read()
     payload = json.loads(raw)
@@ -92,12 +103,9 @@ def main():
         env["DRSG_DSH_SESSION"] = "%d:%s" % (payload["owner"], payload["session_id"])
         env["DRSG_EVENT_LANES"] = payload["lanes"]
     if sys.argv[1] == "Poll":
-        # In place of this process, so that ending it ends the poller.
-        reading, writing = os.pipe()
-        os.write(writing, raw)
-        os.close(writing)
-        os.dup2(reading, 0)
-        os.execve(sys.executable, [sys.executable, os.path.join(HERE, "event-poller.py")], env)
+        become(env, raw, "event-poller.py")
+    if sys.argv[1] == "Events":
+        become(env, json.dumps(payload["request"]).encode() + b"\n", "mcp_events.py", root)
     if sys.argv[1] == "PreToolUse":
         verdict = judge(payload, env)
         if verdict:
