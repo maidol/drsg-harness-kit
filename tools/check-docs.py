@@ -124,6 +124,28 @@ def section(text, heading):
     return "\n".join(lines[start:])
 
 
+def skill_header_problem(text):
+    """What stops a strict YAML reader, such as dsh's, from loading this SKILL.md; "" when nothing does.
+
+    One `key: value` per line is all a skill header needs, so nothing else is accepted."""
+    header = re.match(r"---\n(.*?)\n---\n", text, re.S)
+    if not header:
+        return "no header"
+    values = {}
+    for line in header.group(1).split("\n"):
+        key, _, value = line.partition(":")
+        value = values[key] = value.strip()
+        if value[:1] == "'":
+            valid = re.fullmatch(r"'(?:[^']|'')*'", value)
+        elif value[:1] == '"':
+            valid = re.fullmatch(r'"(?:[^"\\]|\\.)*"', value)
+        else:
+            valid = not re.search(r"^[-?:,\[\]{}#&*!|>%@`]|:(?:\s|$)|\s#", value)
+        if not valid:
+            return f"quote the value of {key}"
+    return next((f"no {key}" for key in ("name", "description") if not values.get(key)), "")
+
+
 def extract_shell_options(content):
     res = set()
     for m in re.finditer(r'^\s*([a-zA-Z0-9_|*?-]*--[a-z0-9_-]+[a-zA-Z0-9_|*?-]*)\)', content, re.MULTILINE):
@@ -449,6 +471,10 @@ def main():
     if not cov2_ok:
         cov2_details = f"{len(cov2_violations)} violation(s): {cov2_violations[0]}"
     check("COV2", cov2_ok, cov2_details)
+
+    problems = [f"{path}: {problem}" for path in docs if re.fullmatch(r"skills/[^/]+/SKILL\.md", path)
+                for problem in [skill_header_problem(body[path])] if problem]
+    check("SKL", not problems, "; ".join(problems) or "skill headers are valid YAML")
 
     # COV3: Symmetric CLI options between English and Chinese docs
     cov3_violations = []

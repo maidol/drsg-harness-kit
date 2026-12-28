@@ -84,6 +84,10 @@ cat > "$REPO/tools/README.zh-CN.md" <<'MD'
 MD
 
 cat > "$REPO/skills/codegraph/SKILL.md" <<'MD'
+---
+name: codegraph
+description: Operate the code graph
+---
 # Codegraph
 It checks six things and has a table:
 | `skill` | desc |
@@ -351,6 +355,43 @@ print("yes" if valid and not missing and not extra else "no")
 PY
 )
 check "cross_project_routes_cover_short_files" "$route_coverage" yes
+
+# Skill headers: dsh drops a skill whose header is not valid YAML, and says nothing.
+cp "$T/execution-valid.md" "$REPO/claude/CROSS-PROJECT-EXECUTION.md"
+cp "$REPO/skills/codegraph/SKILL.md" "$T/skill-valid.md"
+run_check
+check "skill_header_valid_passes" "$(grep '  SKL ' "$T/out.txt")" \
+  "  pass  SKL   skill headers are valid YAML"
+sed -i 's/^description: .*/description: quiet (`not found: plane`)/' "$REPO/skills/codegraph/SKILL.md"
+run_check && skill_rc=0 || skill_rc=$?
+check "skill_header_colon_fails" "$skill_rc $(grep '  SKL ' "$T/out.txt")" \
+  "1   FAIL  SKL   skills/codegraph/SKILL.md: quote the value of description"
+cp "$T/skill-valid.md" "$REPO/skills/codegraph/SKILL.md"
+
+skill_headers=$(python3 - "$CHECK_DOCS" <<'PY'
+import runpy, sys
+problem = runpy.run_path(sys.argv[1]).get("skill_header_problem", lambda text: "not there")
+head = lambda value: "---\nname: x\ndescription: %s\n---\nbody: a: b\n" % value
+quote = "quote the value of description"
+cases = [
+    ("plain", head("a plain one, \"quoted\" inside, http://x and it's fine"), ""),
+    ("single quotes", head("'a: b, isn''t # c'"), ""),
+    ("double quotes", head('"a: b \\"c\\" # d"'), ""),
+    ("colon and space", head("a: b"), quote),
+    ("colon at the end", head("a:"), quote),
+    ("comment", head("a # b"), quote),
+    ("first character", head("`a` b"), quote),
+    ("single quote not doubled", head("'a isn't b'"), quote),
+    ("double quote not escaped", head('"a "b" c"'), quote),
+    ("no description", "---\nname: x\n---\n", "no description"),
+    ("empty description", head(""), "no description"),
+    ("no header", "# x\n", "no header"),
+    ("header not closed", "---\nname: x\ndescription: y\n", "no header"),
+]
+print("; ".join("%s: %r" % (name, problem(text)) for name, text, want in cases if problem(text) != want) or "ok")
+PY
+)
+check "skill_header_forms" "$skill_headers" ok
 
 printf '\nPASS %d/%d\n' "$OK" "$RAN"
 [ "$OK" -eq "$RAN" ]
