@@ -584,7 +584,7 @@ Turn it off with `./setup.sh --project /path/to/project --no-dsh`; the last proj
   | Session | What happens |
   |---|---|
   | `dsh web`, default mode | dsh asks you |
-  | Auto review | its reviewer decides; the kit does not ask again. While the session works on an Event and you have not written since, dsh asks you |
+  | Auto review | its reviewer decides; the kit does not ask again. The kit's own Event tools (send, reply, close, the authorized commit) run without the reviewer, which would stop each of them for want of your words. While the session works on an Event and you have not written since, dsh asks you |
   | Full access | it runs |
   | A sub-agent of a default session | refused; the main session is told to run it |
   | `dsh headless`, default mode | refused, because nobody can be asked |

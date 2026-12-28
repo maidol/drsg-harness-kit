@@ -60,6 +60,8 @@ python3 ~/.drsg-memory/tools/dsh_config.py check
 （`mcp__drsg-events__…`）。说明取自 `mcp_events.py`，每次调用运行一次这个脚本。没有把它登记成 dsh 的 MCP server，因为 dsh 只会为所有会话启动一个，也不告诉它是哪个会话在调用。
 `event_done` 和 `commit_auth_apply` 只有负责该 Event 车道的会话能用；点“停止”不会打断 `commit_auth_apply`。
 会话被 Event 唤醒之后、用户说话之前，自动审查模式下用命令提交、推送或开 PR 也要弹窗：dsh 的审查可能把 Event 里的话当成用户的要求。
+这六个工具本身在自动审查模式下不经过审查，和 Codex 里一样：审查只认用户亲口说的话，否则每次回复 Event 都要等人点一下。工具自己的检查都还在：
+只有负责车道的会话能关单和提交，`commit_auth_apply` 照样核对审核方、分支、父提交、文件和 tree。这个模式下，dsh 实验性的 `hooks-claude-code`、`hooks-codex` 包里的钩子也看不到这几次调用。
 
 要再支持一种 agent：在 `setup.sh` 的 `AGENT_TABLE` 里加一行，再写一个像 `codex_config.py` 那样的脚本，
 支持带目录的 `on`、`off`、`uses` 和不带目录的 `refresh`。

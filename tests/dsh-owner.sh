@@ -21,6 +21,19 @@ services.userQuestions = { ask: ({ agent, questions: [question], signal }) => ne
   signal.addEventListener('abort', () => closed('ASK_ABORTED'))
   asked.set(id, { closed, answer: item => { asked.delete(id); resolve({ answers: [{ id: question.id, ...item }] }) } })
 }) }
+// As in dsh: who registers with `prepend` comes first, and whoever does not call `next` ends it.
+function listen(event, listener, { prepend } = {}, name) {
+  if (event !== 'internal/listener') for (const heard of on['internal/listener'] ?? []) heard.call({ fiber: { runtime: { name } } }, event)
+  on[event] ??= []
+  on[event][prepend ? 'unshift' : 'push'](listener)
+  return () => { on[event] = (on[event] ?? []).filter(other => other !== listener) }
+}
+function verdict(exec) {
+  const [...rest] = on['tools/pre-execute']
+  const next = async () => rest.length ? rest.shift()(exec, next) : { kind: 'allow' }
+  return next()
+}
+let review
 const emit = (event, ...args) => Promise.all((on[event] ?? []).map(listener => listener(...args)))
 const text = messages => messages.map(m => [m.source.kind, m.content[0].text])
 function agent(id, cwd, origin, parentSession) {
@@ -63,16 +76,27 @@ const act = {
   },
   async bash(id, mode, command) {
     services.permissionPresets = { current: () => mode }
-    out.push([(await on['tools/pre-execute'][0]({ agent: agents.get(id), name: 'bash', arguments: { command } }, async () => ({ kind: 'allow' }))).kind])
+    out.push([(await verdict({ agent: agents.get(id), name: 'bash', arguments: { command } })).kind])
+  },
+  // Stands for the plugin of Auto review, which judges every call in its mode, and for any other one that listens.
+  review() {
+    review?.()
+    review = listen('tools/pre-execute', async () => ({ kind: services.permissionPresets.current() === 'auto' ? 'reviewed' : 'seen' }), { prepend: true }, 'experimental-auto-review')
+  },
+  async may(id, mode, ...names) {
+    services.permissionPresets = { current: () => mode }
+    const got = []
+    for (const name of names) got.push((await verdict({ agent: agents.get(id), name, arguments: {} })).kind)
+    out.push(got)
   },
   headless() { services.headlessStartup = {} },
   load() {
-    apply({ on: (event, listener) => { (on[event] ??= []).push(listener) }, get: name => services[name], effect: start => { undo.push(start()) },
+    apply({ on: (event, listener, options) => listen(event, listener, options, 'drsg-kit'), get: name => services[name], effect: start => { undo.push(start()) },
       inject: (names, start) => start({ commands: { register: command => { lane = command } } }),
       agents: { get: id => agents.get(id), list: () => [...agents.values()] } })
     on['internal/config'][0]({ runtime: { name: 'agent-instructions' } }, () => ({}))
   },
-  unload() { for (const event in on) delete on[event]; undo.splice(0).forEach(end => end()) },
+  unload() { for (const event in on) delete on[event]; undo.splice(0).forEach(end => end()); if (review) act.review() },
   look() {},
 }
 act.load()
@@ -493,12 +517,28 @@ events.clear()
 web.do("say", "a", "commit it")
 check("O10 the user has spoken: as before", [verdicts("a"), verdicts("child")], [["allow", "ask", "allow"], ["allow", "deny", "allow"]])
 web.do("idle", "a")
+# O12: automatic review and the Event tools
+SIX = ["mcp__drsg-events__" + name for name in ("event_list", "event_post", "event_reply", "event_done", "event_take", "commit_auth_apply")]
+
+
+def may(sid, mode, *names):
+    web.do("may", sid, mode, *names)
+    return web.did[-1]
+
+
+for when in ("loaded after the kit", "loaded again"):
+    web.do("review")
+    check("O12 the reviewer, %s, does not judge the Event tools" % when, may("a", "auto", *SIX), ["allow"] * 6)
+check("O12 it judges all else, also what only sounds like them", may("a", "auto", "write", "mcp__drsg-events__commit_auth_post", "mcp__other__event_post"), ["reviewed"] * 3)
+check("O12 and tools of that name which the kit did not give", may("child", "auto", *SIX), ["reviewed"] * 6)
+check("O12 in the other modes nothing is passed over", [may("a", mode, SIX[1]) for mode in ("ask", "danger-full-access")], [["seen"]] * 2)
 web.do("unload")
 web.did.clear()
 web.do("tools", "a")
 web.do("load")
 until(lambda: web.do("tools", "a") or len(web.did[-1][2]) == 6)
 check("O10 the plugin is unloaded, and loaded again: the tools go and come back", [len(web.did[0][2]), len(web.did[-1][2])], [0, 6])
+check("O12 the kit loaded after the reviewer", [may("a", "auto", *SIX), may("a", "auto", "write")], [["allow"] * 6, ["reviewed"]])
 web.do("close", "a")
 until(lambda: owner() is None)
 web.kill()

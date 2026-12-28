@@ -119,6 +119,10 @@ because dsh would start one for all sessions and not tell it which one calls. `e
 work only in the session that owns the Event's lane; the stop button does not interrupt `commit_auth_apply`. After a
 wake-up, and until the user writes something, a command that commits, pushes or opens a pull request is asked about
 under automatic review as well: dsh's reviewer may take the words of an Event for the user's.
+The six tools themselves run in Auto review without the reviewer, as they do in Codex: it takes only the user's own words
+for consent, so every reply to an Event would wait for a click. The checks of the tools stay: only the session that owns the lane
+closes and commits, and `commit_auth_apply` compares reviewer, branch, parent, files and tree. In that mode a hook of the
+experimental `hooks-claude-code` or `hooks-codex` package does not see these calls either.
 
 To add another agent, add its line to `AGENT_TABLE` in `setup.sh` and a script that takes
 `on`, `off` and `uses` with a directory, and `refresh`, like `codex_config.py`.
