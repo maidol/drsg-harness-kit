@@ -344,7 +344,7 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。`setu
 
 ## dsh（可选，按项目开启）
 
-[dsh](https://github.com/deepseek-ai/deepseek-harness)（deepseek-harness）是 DeepSeek 官方的 agent，目前是开发者预览版。kit 支持它的网页版 `dsh web` 和 `dsh headless`。会话能用上记忆、代码图、kit 的守卫和规则。**Event 处理还没有接上。**
+[dsh](https://github.com/deepseek-ai/deepseek-harness)（deepseek-harness）是 DeepSeek 官方的 agent，目前是开发者预览版。kit 支持它的网页版 `dsh web` 和 `dsh headless`。会话能用上记忆、代码图、kit 的守卫和规则，`dsh web` 的会话还能接 Event。
 
 需要 Node 24.22.3 以上的 24 版，或 26.13.1 以上，还要装 dsh 本身。kit 用 0.3.0-rc.5 测过；其他版本只在检查时提示，不拒绝：
 
@@ -356,14 +356,26 @@ cd /path/to/project && dsh web
 
 关闭用 `./setup.sh --project /path/to/project --no-dsh`，最后一个项目关闭时全部移除。`~/.drsg-memory/tools/install.sh --audit` 能看出配置是不是最新的。
 
-- 会话开始时收到记忆摘要和没关的 Event，提问时召回相关记忆，和 Claude Code 一样。Event 只能看，要处理请到 Claude Code 或 Codex 里。
+- 会话开始时收到记忆摘要和没关的 Event，提问时召回相关记忆，和 Claude Code 一样。
+- `dsh web` 的会话能接 Event：空闲时约 70 秒内开始处理新的 Event，正忙就等这一轮结束。Claude Code、Codex 和 dsh 的会话共用车道，每条车道只有一个会话负责。同一个 `dsh web` 里目录和车道都相同的会话，由最早打开的那个负责；把它归档，或者 `dsh web` 停掉，就由别的会话接管。想自己换，就让某个会话接管 Event。
+- 关掉浏览器后仍会继续处理，停掉 `dsh web` 才停。点开旧会话看一眼，也可能让它开始处理积压的 Event。`dsh headless` 和子 agent 不接 Event。
+- 项目里有 `.drsg/lanes`（每行一个[车道名](#启动前选模型可选)）时，新会话先问用哪条 Event 车道，和 `claude`、`codex` 的菜单一样：
+
+  ```bash
+  printf 'alpha\nbeta\n' > .drsg/lanes     # 开启提问
+  dsh web                                  # 每个新会话都会问
+  DRSG_EVENT_LANES=alpha,beta dsh web      # 所有会话都用这几条，不问
+  ```
+
+  可以选几条，也可以填新的名字。跳过就是默认车道；直接关掉提问，会话照常能用，但不接 Event，下次打开时再问。重新打开会话或重启 `dsh web` 后沿用上次的选择；要改，在会话里输入 `/lane`。
+- 要让 dsh 在审核方授权某棵 tree 时提交一次：把 `~/.claude/CLAUDE.md` 里的提交授权例外（文字见[跨项目审核与验收](#跨项目审核与验收可选)）抄到 `~/.dsh/AGENTS.md`，放在标记小节之外；你对提交身份有规定的，也一起抄。kit 不会代抄。
 - 工具运行前，和 Claude Code 里相同的守卫会拦下：读凭据文件、命令里带密钥、往审核方仓库的归档目录以外写文件。
 - 运行 `git commit`、`git push`、`gh pr create` 和 `graph_cypher` 查询之前怎么处理，看会话的权限模式：
 
   | 会话 | 结果 |
   |---|---|
   | `dsh web`，默认模式 | 弹窗问你 |
-  | 自动审核 | 由它判断，kit 不再问一次 |
+  | 自动审核 | 由它判断，kit 不再问一次。会话在处理 Event、你还没说过话时，仍会弹窗问你 |
   | 完全访问 | 直接执行 |
   | 默认模式会话的子 agent | 拒绝，并让它交回主会话执行 |
   | `dsh headless`，默认模式 | 拒绝，因为没有人可以问 |

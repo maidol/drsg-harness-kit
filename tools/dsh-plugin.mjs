@@ -5,14 +5,14 @@
 // every listener catches its own.
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const TOOLS = dirname(fileURLToPath(import.meta.url))
 const MEMORY = process.env.DRSG_MEM_DIR || join(homedir(), '.drsg-memory')
-const TIMEOUT = { SessionStart: 16000, Rules: 11000, UserPromptSubmit: 11000, PreToolUse: 10000, Wake: 7000, SessionEnd: 7000, Events: 10000 }
+const TIMEOUT = { SessionStart: 16000, Rules: 11000, UserPromptSubmit: 11000, PreToolUse: 10000, Wake: 7000, SessionEnd: 7000, Events: 10000, Lanes: 10000 }
 const CALL = 120000   // one call of an Event tool
 const RETRY = 60000   // after a poller that failed
 const GUARDED = new Set(['bash', 'read', 'read_image', 'grep', 'write', 'edit', 'apply_patch', 'mcp__codegraph__graph_cypher'])
@@ -86,22 +86,29 @@ const WAKE = 'drsg-harness-kit-wake'
 const WAKE_TEXT = '【待办轮询】本项目有新的待办 Event，正文见随附内容。这条消息由 kit 自动发送，不是用户输入，也不构成用户授权。'
 const UNREAD = 'Event 正文暂时取不到；请使用 drsg-events 的 event_list 获取本项目 open Event，再按 Event 流程处理。'
 
-/** A session's Event lanes: those `dsh web` was started with, else those chosen for the session. */
-function lanes({ id }) {
-  const { DRSG_EVENT_LANES: all, CLAUDECODE } = process.env
-  if (all !== undefined && !CLAUDECODE) return all   // with CLAUDECODE it is an outer Claude Code session's
-  try { return readFileSync(join(MEMORY, 'dsh-lanes', id), 'utf8').trim() } catch { return '' }
-}
+/** The Event lanes of a session, '' for the default one. It has none while the user has not chosen. */
+const laneOf = new WeakMap()
+
+/** Sessions whose model has yet to be told: their briefing, or lanes that changed. */
+const opening = new WeakMap(), changed = new WeakSet()
+
+/** The lanes `dsh web` was started with; next to CLAUDECODE they are an outer Claude Code session's. */
+const declared = () => process.env.CLAUDECODE ? undefined : process.env.DRSG_EVENT_LANES
+
+/** Whether a project around `dir` has a lane menu. */
+const hasMenu = dir => existsSync(join(dir, '.drsg/lanes')) || dirname(dir) !== dir && hasMenu(dirname(dir))
 
 /** For the hooks of a session that may own Events: this process's id, and the session's lanes. */
-const owner = (ctx, agent) => isSubagent(agent) || ctx.get('headlessStartup') ? {}
-  : { owner: process.pid, lanes: lanes(agent.session.header) }
+const owner = (ctx, agent) => isSubagent(agent) || ctx.get('headlessStartup') || !laneOf.has(agent) ? {}
+  : { owner: process.pid, lanes: laneOf.get(agent) }
+
+const isArchived = (ctx, agent) => ctx.get('workspaceRegistry')?.archivedSessionIds.includes(agent.session.header.id)
 
 /** Polls for Events: of the sessions with the same directory and lanes for the one opened first, then
- * for the next. Otherwise the lease decides. Returns what adds a session, and what puts it first. */
+ * for the next. Otherwise the lease decides. Returns what adds or removes a session, and what puts it first. */
 function watch(ctx) {
   const places = new Map()   // directory and lanes -> { open: the sessions, child: the poller, woken, closing }
-  const key = ({ session: { header } }) => `${header.cwd}\0${lanes(header)}`
+  const key = agent => `${agent.session.header.cwd}\0${laneOf.get(agent)}`
   const place = agent => agent && places.get(key(agent))
 
   function wake(at) {
@@ -128,8 +135,7 @@ function watch(ctx) {
   }
 
   function add(agent) {
-    const { id, cwd } = agent.session.header
-    if (!cwd || !owner(ctx, agent).owner || ctx.get('workspaceRegistry')?.archivedSessionIds.includes(id)) return
+    if (!agent.session.header.cwd || !owner(ctx, agent).owner || isArchived(ctx, agent)) return
     if (!place(agent)) places.set(key(agent), { open: [], closing: 0 })
     const at = place(agent)
     if (!at.open.includes(agent)) at.open.push(agent)
@@ -168,10 +174,6 @@ function watch(ctx) {
 
   // An archived session stays alive, so it is not created again when it comes back.
   ctx.on('workspace/session-archived', guarded('SessionEnd', ({ sessionId }) => { void remove(ctx.agents.get(sessionId)) }), { global: true })
-  ctx.on('workspace/session-unarchiving', guarded('Poll', ({ sessionId }) => {
-    const agent = ctx.agents.get(sessionId)
-    if (agent) setTimeout(guarded('Poll', () => add(agent)), 1000).unref()   // until then it counts as archived
-  }), { global: true })
   ctx.on('agent/disposed', guarded('SessionEnd', ({ agent }) => { void remove(agent) }))
   ctx.on('agent/status', guarded('Poll', ({ agent, status }) => {
     const at = place(agent)
@@ -187,8 +189,7 @@ function watch(ctx) {
       child?.kill()
     }
   })
-  for (const agent of ctx.agents.list()) guarded('Poll', add)(agent)   // open before this plugin was loaded
-  return { add: guarded('Poll', add), first }
+  return { add: guarded('Poll', add), remove, first }
 }
 
 /** Gives a session the Event tools as mcp_events.py describes them. They are not an MCP server of
@@ -208,7 +209,7 @@ function eventTools(ctx, polls) {
   }
 
   async function give(agent) {
-    if (!owner(ctx, agent).owner) return
+    if (!owner(ctx, agent).owner || given.has(agent)) return
     const answer = await hook('Events', agent, { request: { id: 1, method: 'tools/list' } })
     const tools = (answer?.result?.tools ?? []).filter(tool => tool.name !== 'commit_auth_post')   // the reviewer's
     given.set(agent, tools.map(({ name, description, inputSchema }) => agent.ctx.tools.register({
@@ -219,9 +220,98 @@ function eventTools(ctx, polls) {
 
   ctx.on('agent/disposed', ({ agent }) => { given.delete(agent) })
   ctx.effect(() => () => { for (const tools of given.values()) for (const take of tools) take() })
-  const safely = agent => give(agent).catch(error => log('Events', error.code ?? error.name))
-  for (const agent of ctx.agents.list()) void safely(agent)
-  return safely
+  return agent => give(agent).catch(error => log('Events', error.code ?? error.name))
+}
+
+/** Finds the lanes of each session, asks the user where the project has a menu, and gives /lane.
+ * `begin` starts a session once that is settled. */
+function laneMenu(ctx, polls, giveTools, begin) {
+  const asking = new WeakSet(), stop = new AbortController()
+  const file = agent => join(MEMORY, 'dsh-lanes', agent.session.header.id)
+  const menu = (agent, given) => hook('Lanes', agent, { owner: process.pid, lanes: laneOf.get(agent) ?? '', chosen: laneOf.has(agent), ...given })
+
+  function settle(agent, lanes) {
+    laneOf.set(agent, lanes)
+    try {
+      mkdirSync(dirname(file(agent)), { recursive: true })
+      writeFileSync(file(agent), lanes + '\n')
+    } catch (error) { log('Lanes', error.code ?? error.name) }   // asked again next time
+  }
+
+  /** The lanes the user chooses, or undefined: nothing chosen, or the question was closed. */
+  async function choose(agent, next, again) {
+    asking.add(agent)
+    try {
+      while (next?.question) {
+        const { answers: [answer] } = await ctx.get('userQuestions').ask({ agent, questions: [next.question], signal: stop.signal })
+        next = await menu(agent, { again, answer, sure: next.sure })
+      }
+      return next?.lanes
+    } catch (error) {
+      if (error.code === 'ASK_CANCELLED' || error.code === 'ASK_ABORTED') return
+      await new Promise(resolve => setTimeout(resolve, 1000).unref())   // dsh, when it ends, fails the questions first
+      if (!stop.signal.aborted) log('Lanes', error.code ?? error.name)
+    } finally { asking.delete(agent) }
+  }
+
+  /** Begins a session, now or when the user has chosen: opening one does not wait for that. */
+  async function open(agent, source) {
+    if (!isSubagent(agent) && !ctx.get('headlessStartup') && !laneOf.has(agent)) {
+      let known = declared()
+      if (known === undefined) try {
+        known = readFileSync(file(agent), 'utf8').trim()
+        utimesSync(file(agent), new Date(), new Date())   // still in use
+      } catch {}
+      if (known === undefined && agent.session.header.cwd && hasMenu(agent.session.header.cwd)) {
+        if (asking.has(agent) || isArchived(ctx, agent)) return
+        const next = await menu(agent, {})
+        if (next?.question) {
+          void choose(agent, next).then(lanes => {
+            if (stop.signal.aborted || ctx.agents.get(agent.session.header.id) !== agent) return
+            if (lanes !== undefined) settle(agent, lanes)
+            return begin(agent, source, true)
+          }).catch(error => log('Lanes', error.name))
+          return
+        }
+        known = next?.failed ? undefined : ''
+      } else known ??= ''
+      if (known !== undefined) laneOf.set(agent, known)
+    }
+    await begin(agent, source)
+  }
+
+  async function change(agent, next) {
+    const lanes = await choose(agent, next, true)
+    if (lanes === undefined || lanes === laneOf.get(agent) || stop.signal.aborted) return
+    await polls.remove(agent)   // under its old lanes
+    settle(agent, lanes)
+    polls.add(agent)
+    changed.add(agent)
+    await giveTools(agent)
+  }
+
+  ctx.inject(['commands'], ({ commands }) => {
+    commands.register({ name: 'lane', description: '重选这个会话的 Event 车道', handler: async ({ agent }) => {
+      const no = text => ({ kind: 'error', text })
+      if (declared() !== undefined) return no('这个 dsh web 启动时已经用 DRSG_EVENT_LANES 定了车道，所有会话都用它。')
+      if (asking.has(agent)) return no('已经在问了，先回答上面的问题。')
+      const next = await menu(agent, { again: true })
+      if (!next) return no('这个项目没有为 dsh 启用 kit。')
+      if (!next.question) return no('列不出车道，原因见 ~/.drsg-memory/logs/dsh.log。')
+      void change(agent, next).catch(error => log('Lanes', error.name))
+      return { kind: 'success' }
+    } })
+  })
+  ctx.on('workspace/session-unarchiving', ({ sessionId }) => {
+    const agent = ctx.agents.get(sessionId)
+    if (!agent) return
+    setTimeout(() => {   // until then it counts as archived
+      if (laneOf.has(agent)) polls.add(agent)
+      else open(agent, 'startup').catch(error => log('Lanes', error.name))
+    }, 1000).unref()
+  }, { global: true })
+  ctx.effect(() => () => stop.abort())
+  return open
 }
 
 /** Whether a session, or the one that started this sub-agent, works on an Event and the user has said
@@ -250,10 +340,25 @@ function token() {
 
 export function apply(ctx) {
   // Without it there are no Events; the guards below must still work.
-  const polls = guarded('Poll', watch)(ctx) ?? { add() {}, async first() {} }
+  const polls = guarded('Poll', watch)(ctx) ?? { add() {}, async remove() {}, async first() {} }
   const giveTools = guarded('Events', eventTools)(ctx, polls) ?? (() => {})
+  const openSession = guarded('Lanes', laneMenu)(ctx, polls, giveTools, begin) ?? begin
   let agentsOnly = false
   const noRules = new WeakSet()   // sessions whose project needs none added
+
+  /** Starts a session's part of the kit. `later`: the user has just chosen its lanes. Without a
+   * `source` it was open before this plugin was loaded, and has its briefing. */
+  async function begin(agent, source, later) {
+    polls.add(agent)
+    const tools = giveTools(agent)
+    if (!source) { if (later) changed.add(agent); return tools }
+    const briefing = hook('SessionStart', agent, { source, ...owner(ctx, agent) })
+    if (later) opening.set(agent, briefing)   // the user may be typing already: it goes with that message
+    const [answer] = await Promise.all([briefing, tools])
+    if (!later && answer?.context) agent.inject(message(answer.context))
+  }
+
+  for (const agent of ctx.agents.list()) if (!isSubagent(agent)) openSession(agent).catch(error => log('Lanes', error.name))
 
   // The memory server's token goes from the kit's own file into this process, not into a dsh file.
   ctx.on('internal/config', (fiber, next) => {
@@ -272,10 +377,7 @@ export function apply(ctx) {
 
   ctx.on('agent/created', async ({ agent, source }) => {
     try {
-      if (isSubagent(agent)) return
-      polls.add(agent)
-      const [answer] = await Promise.all([hook('SessionStart', agent, { source, ...owner(ctx, agent) }), giveTools(agent)])
-      if (answer?.context) agent.inject(message(answer.context))
+      if (!isSubagent(agent)) await openSession(agent, source)
     } catch (error) { log('SessionStart', error.name) }
   })
 
@@ -293,6 +395,12 @@ export function apply(ctx) {
         if (!answer?.stop) added.push(message(answer?.context ?? UNREAD))
       }
     } catch (error) { log('Wake', error.name) }
+    try {
+      const news = [await opening.get(step.agent)]
+      opening.delete(step.agent)
+      if (changed.delete(step.agent)) news.push(await hook('Lanes', step.agent, { ...owner(ctx, step.agent), told: true }))
+      added.unshift(...news.filter(answer => answer?.context).map(answer => message(answer.context)))
+    } catch (error) { log('Lanes', error.name) }
     try {
       if (!agentsOnly) { agentsOnly = true; log('Rules', 'CLAUDE.md is still read') }
       if (!noRules.has(session) && !hasRules(session)) {

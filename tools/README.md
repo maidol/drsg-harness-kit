@@ -105,7 +105,9 @@ Any session of `dsh web` may own Events; `dsh headless`, sub-agents and commands
 process holds many sessions, so `dsh-hook.py` names the process and the session to the scripts it runs, in
 `DRSG_DSH_SESSION=<pid>:<session id>` (`dsh_session` in `event.py`); leases, lanes and owner checks are the ones Claude
 Code sessions use. Each session has lanes of its own: those in `DRSG_EVENT_LANES` when `dsh web` was started with it,
-else those in `~/.drsg-memory/dsh-lanes/<session id>`, else the default lane. Of the sessions with the same directory
+else those in `~/.drsg-memory/dsh-lanes/<session id>`, else the default lane. In a project with `.drsg/lanes` the plugin
+asks the user of a new session, and again for `/lane`; `dsh-lanes.py` words the question from the list `claude-lane-picker.py`
+makes and checks the answer. Until there is one, or when the menu fails, the session owns nothing. Of the sessions with the same directory
 and lanes the plugin runs `event-poller.py` for the one opened first. When that exits with code 2, the plugin waits
 until the session is idle and sends it a fixed message; `event-wake-relay.py` adds the text of the Events when the
 message arrives, or the plugin drops it. An archived or closed session gives the lease back, and the next one takes over.

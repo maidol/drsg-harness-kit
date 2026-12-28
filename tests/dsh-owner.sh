@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dsh sessions as Event owners: who polls, the wake-up, handing over, the Event tools. The plugin runs under
+# dsh sessions as Event owners: who polls, the wake-up, handing over, the Event tools, the lane menu. The plugin runs under
 # node with a stand-in for dsh, the poller and the hooks are the real ones, the memory daemon
 # is a fake. The last line is "PASS n/n".
 set -u
@@ -13,7 +13,14 @@ import { existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 const { apply } = await import(process.argv[2])
 const on = {}, agents = new Map(), undo = [], services = { workspaceRegistry: { archivedSessionIds: [] } }
-let out = [], drop = false
+let out = [], drop = false, lane
+const asked = new Map()   // session -> what settles its question
+services.userQuestions = { ask: ({ agent, questions: [question], signal }) => new Promise((resolve, reject) => {
+  const { id } = agent.session.header, closed = code => { asked.delete(id); reject(Object.assign(new Error('closed'), { code })) }
+  out.push(['asked', id, question])
+  signal.addEventListener('abort', () => closed('ASK_ABORTED'))
+  asked.set(id, { closed, answer: item => { asked.delete(id); resolve({ answers: [{ id: question.id, ...item }] }) } })
+}) }
 const emit = (event, ...args) => Promise.all((on[event] ?? []).map(listener => listener(...args)))
 const text = messages => messages.map(m => [m.source.kind, m.content[0].text])
 function agent(id, cwd, origin, parentSession) {
@@ -43,6 +50,9 @@ const act = {
   async archive(...ids) { services.workspaceRegistry.archivedSessionIds.push(...ids); await Promise.all(ids.map(sessionId => emit('workspace/session-archived', { sessionId }))) },
   async unarchive(sessionId) { await emit('workspace/session-unarchiving', { sessionId }); services.workspaceRegistry.archivedSessionIds = [] },
   drop() { drop = true },
+  answer: (id, selected, custom) => asked.get(id).answer({ selected, ...custom && { custom } }),
+  dismiss: (id, code = 'ASK_CANCELLED') => asked.get(id).closed(code),
+  async lane(id) { const { kind, text } = await lane.handler({ agent: agents.get(id) }); out.push(['lane', kind, text]) },
   tools(id) { out.push(['tools', id, [...agents.get(id).tools.values()].map(({ execute, output, ...shown }) => ({ ...shown, renders: output.render({}, 'x') }))]) },
   // The user presses stop as soon as the file `stopAt` is there.
   async call(id, name, args, stopAt) {
@@ -58,6 +68,7 @@ const act = {
   headless() { services.headlessStartup = {} },
   load() {
     apply({ on: (event, listener) => { (on[event] ??= []).push(listener) }, get: name => services[name], effect: start => { undo.push(start()) },
+      inject: (names, start) => start({ commands: { register: command => { lane = command } } }),
       agents: { get: id => agents.get(id), list: () => [...agents.values()] } })
     on['internal/config'][0]({ runtime: { name: 'agent-instructions' } }, () => ({}))
   },
@@ -362,7 +373,7 @@ web.kill()
 # O8: the Event tools
 web = Web()
 web.do("open", "a", P)
-until(lambda: pollers() == ["a"])
+until(lambda: owner() == ("a", web.pid))   # a poller that runs may still wait for the lease
 web.do("open", "b", P)
 web.do("open", "child", P, "subagent", "a")
 web.do("open", "stranger", OTHER)
@@ -492,13 +503,154 @@ web.do("close", "a")
 until(lambda: owner() is None)
 web.kill()
 shutil.rmtree(P + "/.git")
+# O11: the lane menu
+def lanes_file(text, project=P):
+    open(project + "/.drsg/lanes", "w").write(text)
+
+
+def asks_next(*command):
+    """The question that follows the command."""
+    web.did.clear()
+    web.do(*command)
+    until(lambda: web.do("look") or [row for row in web.did if row[0] == "asked"])
+    return next((row[2] for row in web.did if row[0] == "asked"), {})
+
+
+def menu(question, *lanes, problem=""):
+    return {"id": "lane", "header": "Event", "question": question, "detail": problem + "可以选几条，也可以填新的名字，多个用逗号隔开。", "multiSelect": True,
+            "options": [{"label": label, "description": who} for label, who in lanes]}
+
+
+def chosen(sid):
+    path = MEM + "/dsh-lanes/" + sid
+    return open(path).read() if os.path.exists(path) else None
+
+
+def age(sid):
+    """As if nobody had opened that session for years."""
+    if chosen(sid) is not None:
+        os.utime(MEM + "/dsh-lanes/" + sid, (1, 1))
+
+
+def said(sid):
+    """The lane lines the model gets with the user's next message."""
+    web.did.clear()
+    web.do("say", sid, "hi")
+    row = next((row for row in web.did if row[0] == "turn"), ["", "", ""])
+    web.do("idle", sid)
+    return [re.findall("声明车道 .*?；|来源 .*?；|本会话不接 Event", part[1]) for part in row[2] if part[0] == "drsg-harness-kit" and "Event" in part[1]]
+
+
+FIRST, FREE = "这个会话用哪条 Event 车道？跳过就用默认车道。", "空闲可用"
+ALL = (("默认车道", FREE), ("alpha", FREE), ("beta", FREE))
+lanes_file("beta\n# old\nalpha\n")
+lanes_file("alpha\n", OTHER)
+os.makedirs(P + "/sub")
+until(lambda: pollers() == [])
+for name in os.listdir(STATE):   # of the lanes above
+    if name.startswith("lease.") and name.endswith(".json"):
+        os.remove(STATE + "/" + name)
+web = Web()
+for sid, where, more in (("child", P, ("subagent",)), ("stranger", OTHER, ())):
+    web.do("open", sid, where, *more)
+check("O11 a sub-agent and another project are not asked", [row for row in web.did if row[0] == "asked"], [])
+check("O11 a new session is asked for its lanes, also below the project", asks_next("open", "session-m1-long-id", P + "/sub"), menu(FIRST, *ALL))
+web.do("tools", "session-m1-long-id")
+check("O11 until then it owns nothing", [owner(), web.did[-1][2], [row[0] for row in web.did]], [None, [], ["asked", "tools"]])
+check("O11 the default lane goes with no other", asks_next("answer", "session-m1-long-id", ["默认车道", "alpha"]), menu(FIRST, *ALL, problem="默认车道不能和别的车道一起选。"))
+check("O11 nor does any name", asks_next("answer", "session-m1-long-id", ["alpha"], "a/b, c"), menu(FIRST, *ALL, problem="车道名只能用字母、数字、点、下划线和连字符：a/b。"))
+web.do("answer", "session-m1-long-id", ["beta"], "new1，alpha")
+until(lambda: chosen("session-m1-long-id"))
+check("O11 its model is told with the first message, once", [said("session-m1-long-id"), said("session-m1-long-id")],
+      [[["声明车道 alpha、beta、new1；", "来源 startup；"]], []])
+check("O11 it has the lanes chosen, and the tools", [until(lambda: [owner(lane) for lane in ("alpha", "beta", "new1")] == [("session-m1-long-id", web.pid)] * 3), owner(), chosen("session-m1-long-id")],
+      [True, None, "alpha,beta,new1\n"])
+until(lambda: web.do("tools", "session-m1-long-id") or len(web.did[-1][2]) == 6)
+check("O11 and the Event tools", len(web.did[-1][2]), 6)
+HELD = "会话 m1-long-，pid %d，空闲时长未知" % web.pid
+TAKEN = (("默认车道", FREE), ("alpha", HELD), ("beta", HELD), ("new1", HELD))
+check("O11 the next one sees who has them", asks_next("open", "m2", P), menu(FIRST, *TAKEN))
+sure = {"id": "lane", "header": "Event", "question": "车道 alpha（%s）有别的会话负责，这个会话会只读排队。继续？" % HELD, "options": [{"label": "继续"}, {"label": "重新选"}]}
+check("O11 and is asked once more before it queues", [asks_next("answer", "m2", ["alpha"]), asks_next("answer", "m2", ["重新选"]), asks_next("answer", "m2", ["alpha"])],
+      [sure, menu(FIRST, *TAKEN), sure])
+web.do("answer", "m2", ["继续"])
+check("O11 it queues", [until(lambda: "m2" in pollers()), owner("alpha")], [True, ("session-m1-long-id", web.pid)])
+asks_next("open", "m3", P)
+web.do("answer", "m3", [])
+check("O11 skipped: the default lane", [until(lambda: owner() == ("m3", web.pid)), chosen("m3")], [True, "\n"])
+AGAIN = "这个会话改用哪条 Event 车道？现在是 默认车道，跳过就不换。"
+said("m3")
+check("O11 /lane asks again", [asks_next("lane", "m3"), web.did[-1]], [menu(AGAIN, *TAKEN), ["lane", "success", None]])
+web.do("lane", "m3")
+check("O11 but not twice", web.did[-1], ["lane", "error", "已经在问了，先回答上面的问题。"])
+age("x")
+web.do("answer", "m3", [], "gamma")
+check("O11 a new lane: the old one is free, the model is told once", [until(lambda: owner("gamma") == ("m3", web.pid)), owner(), said("m3"), said("m3")],
+      [True, None, [["声明车道 gamma；", "来源 /lane；"]], []])
+asks_next("lane", "m3")
+web.do("answer", "m3", [])
+until(lambda: chosen("m3") != "gamma\n", 3)
+check("O11 skipped there: nothing changes", [owner("gamma"), chosen("m3"), said("m3")], [("m3", web.pid), "gamma\n", []])
+check("O11 choices nobody used for long are forgotten", [chosen("x"), chosen("y")], [None, "other\n"])
+web.do("close", "m3")
+until(lambda: owner("gamma") is None)
+age("m3")
+web.did.clear()
+web.do("open", "m3", P)
+check("O11 opened again: not asked, the same lane", [until(lambda: owner("gamma") == ("m3", web.pid)), [row[0] for row in web.did], chosen("m3") and os.path.getmtime(MEM + "/dsh-lanes/m3") > 1], [True, ["start"], True])
+asks_next("open", "m4", P)
+web.do("dismiss", "m4")
+check("O11 the question is closed: a session without Events", [said("m4"), "m4" in pollers(), chosen("m4")], [[["本会话不接 Event"]], False, None])
+check("O11 /lane gives it a lane", asks_next("lane", "m4").get("question"), "这个会话改用哪条 Event 车道？现在没选，不接 Event，跳过就不换。")
+web.do("answer", "m4", ["默认车道"])
+until(lambda: owner() == ("m4", web.pid))
+until(lambda: web.do("tools", "m4") or len(web.did[-1][2]) == 6)
+check("O11 and the tools", [owner(), len(web.did[-1][2]), said("m4")], [("m4", web.pid), 6, [["声明车道 默认车道；", "来源 /lane；"]]])
+web.do("archive", "m5")
+web.did.clear()
+web.do("open", "m5", P)
+check("O11 an archived session is asked when it comes back", [web.did[:], asks_next("unarchive", "m5").get("question")], [[], FIRST])
+web.do("unload")
+check("O11 the plugin is loaded again: the question is, too", asks_next("load").get("question"), FIRST)
+web.do("answer", "m5", [], "late")
+check("O11 and counts", until(lambda: owner("late") == ("m5", web.pid)), True)
+asks_next("open", "m6", P)
+web.do("close", "m6")
+web.do("answer", "m6", [], "ghost")
+until(lambda: chosen("m6"), 3)
+check("O11 a session closed meanwhile gets nothing", [owner("ghost"), chosen("m6")], [None, None])
+asks_next("open", "m9", P)
+asks_next("open", "m10", P)
+web.do("dismiss", "m9", "PROVIDER_ERROR")
+web.do("answer", "m10", [], "ended")
+web.do("unload")
+time.sleep(1.2)
+until(lambda: chosen("m10"), 2)
+check("O11 dsh ends while it asks: nothing begins", [chosen("m10"), owner("ended"), pollers()], [None, None, []])
+web.do("close", "m9")
+web.do("close", "m10")
+web.do("load")
+lanes_file("alpha\nbad name\n")
+check("O11 a name in the file that cannot be one", asks_next("open", "m7", P).get("detail"), "invalid lane name on %s/.drsg/lanes:2可以选几条，也可以填新的名字，多个用逗号隔开。" % P)
+web.do("lane", "stranger")
+check("O11 /lane in another project", web.did[-1], ["lane", "error", "这个项目没有为 dsh 启用 kit。"])
+until(lambda: {"m3", "m4", "m5"} <= set(pollers()))   # one that starts later would outlive the check below
+web.kill()
+until(lambda: pollers() == [])
+web = Web(DRSG_EVENT_LANES="fixed")
+web.do("open", "m8", P)
+web.do("lane", "m8")
+check("O11 dsh started with a lane: nobody is asked", [[row[0] for row in web.did], web.did[-1]], [["start", "lane"], ["lane", "error", "这个 dsh web 启动时已经用 DRSG_EVENT_LANES 定了车道，所有会话都用它。"]])
+until(lambda: owner("fixed") == ("m8", web.pid))
+web.kill()
+until(lambda: pollers() == [])
 # O7: headless, and failures
 web = Web(DRSG_DSH_SESSION="%d:h" % os.getpid())   # inherited from an outer dsh: not used
 web.do("headless")
 web.do("open", "h", P)
 time.sleep(0.5)
 web.do("tools", "h")
-check("O7 dsh headless does not poll, has no Event tools, and is told it reads only", [owner(), pollers(), "对 Event 只读" in web.did[0][2], web.did[-1]], [None, [], True, ["tools", "h", []]])
+check("O7 dsh headless does not poll, has no Event tools, and is told it reads only", [owner(), pollers(), "本会话不接 Event" in web.did[0][2], web.did[-1]], [None, [], True, ["tools", "h", []]])
 web.kill()
 KIT = T + "/kit"
 shutil.copytree(TOOLS, KIT)
@@ -516,6 +668,17 @@ def logged():
 
 check("O7 nothing was logged so far, but for the call that was stopped", logged(), ["Events: stopped"])
 shutil.rmtree(MEM + "/logs", True)
+change("dsh-hook.py", "def main():\n", "def main():\n    if sys.argv[1] == 'Lanes':\n        sys.exit(3)\n")
+web = Web(KIT + "/dsh-plugin.mjs")
+web.do("open", "n", P)
+web.do("lane", "n")
+time.sleep(0.3)
+check("O7 the menu cannot be had: no Events, rather than those of the wrong lane", [["本会话不接 Event" in str(row[2]) for row in web.did[:1]], web.did[-1], pollers(), logged()],
+      [[True], ["lane", "error", "列不出车道，原因见 ~/.drsg-memory/logs/dsh.log。"], [], ["Lanes: exit 3"] * 2])
+web.kill()
+os.remove(P + "/.drsg/lanes")
+shutil.rmtree(MEM + "/logs", True)
+shutil.copy(TOOLS + "/dsh-hook.py", KIT)
 change("dsh-hook.py", "def main():\n", "def main():\n    if sys.argv[1] == 'Wake':\n        sys.exit(3)\n")
 web = Web(KIT + "/dsh-plugin.mjs")
 web.do("open", "w", P)

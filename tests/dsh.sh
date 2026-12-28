@@ -13,7 +13,7 @@ const [plugin, steps] = process.argv.slice(2)
 const { apply } = await import(plugin)
 // As in dsh headless: what a session of dsh web does with Events is in dsh-owner.sh.
 const on = {}, out = [], services = { headlessStartup: true }, sessions = {}
-apply({ on: (event, listener) => { on[event] = listener }, get: name => services[name], effect: () => {}, agents: { list: () => [], get: () => {} } })
+apply({ on: (event, listener) => { on[event] = listener }, get: name => services[name], effect: () => {}, inject: () => {}, agents: { list: () => [], get: () => {} } })
 const instructions = value => out.push(['instructions', on['internal/config']({ runtime: { name: 'agent-instructions' } }, () => value)])
 if (!steps.includes('"instructions"')) { instructions({}); out.pop() }
 for (const [what, header, value] of JSON.parse(steps)) {
@@ -276,8 +276,8 @@ def logged():
     return [re.sub(r"^\S+Z ", "", line) for line in text.splitlines()]
 
 
-ONLY = ("本会话是 dsh headless 会话，对 Event 只读：可以看，不能发送、回复和关闭；"
-        "除非用户明确要求，不要执行这些 Event。要处理它们，请用户在 dsh web、Claude Code 或 Codex 里打开这个项目。")
+ONLY = ("本会话不接 Event，只读：可以看，不能发送、回复和关闭；除非用户明确要求，不要执行这些 Event。"
+        "要处理它们，请用户打开 dsh web（会话还没选车道的，输入 /lane 选一条）、Claude Code 或 Codex。")
 got = drive(["created", session(PROJ + "/sub"), "startup"])
 lines = (got[0] + [None] * 4)[3]
 lines = lines.splitlines() if lines else []

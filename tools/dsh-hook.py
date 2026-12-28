@@ -5,7 +5,8 @@ The event comes on stdin, as Claude Code would send it, with the session's
 directory in `cwd`. Prints {"context": text to add}, {"deny": reason},
 {"ask": {language: question}}, {"stop": true} for a wake-up with nothing left to
 do, or nothing. `Poll` becomes the poller: exit code 2 when there is an Event.
-`Events` becomes the server of the Event tools, for one request.
+`Events` becomes the server of the Event tools, for one request; `Lanes` becomes
+the lane menu, whose answers dsh-lanes.py describes.
 Nothing runs outside the projects `setup.sh --dsh` listed, and never a project's
 own scripts.
 """
@@ -104,6 +105,8 @@ def main():
         env["DRSG_EVENT_LANES"] = payload["lanes"]
     if sys.argv[1] == "Poll":
         become(env, raw, "event-poller.py")
+    if sys.argv[1] == "Lanes":
+        become(env, raw, "dsh-lanes.py", root)
     if sys.argv[1] == "Events":
         become(env, json.dumps(payload["request"]).encode() + b"\n", "mcp_events.py", root)
     if sys.argv[1] == "PreToolUse":

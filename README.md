@@ -553,7 +553,7 @@ In the project only `AGENTS.md` is written; the rest is under your home director
 
 ## dsh (opt-in, per project)
 
-[dsh](https://github.com/deepseek-ai/deepseek-harness) (deepseek-harness) is DeepSeek's own agent, a developer preview. The kit supports its web page, `dsh web`, and `dsh headless`. A session gets the memory, the code graph, the kit's guards and its rules. **Event handling is not there yet.**
+[dsh](https://github.com/deepseek-ai/deepseek-harness) (deepseek-harness) is DeepSeek's own agent, a developer preview. The kit supports its web page, `dsh web`, and `dsh headless`. A session gets the memory, the code graph, the kit's guards and its rules, and in `dsh web` it receives Events.
 
 It needs Node 24.22.3 or later in 24, or 26.13.1 or later, and dsh itself. The kit was tested with 0.3.0-rc.5; another version is reported by the audit, not refused:
 
@@ -565,14 +565,26 @@ cd /path/to/project && dsh web
 
 Turn it off with `./setup.sh --project /path/to/project --no-dsh`; the last project removes everything. `~/.drsg-memory/tools/install.sh --audit` shows whether it is current.
 
-- At the start of a session it gets the memory briefing and the list of open Events, and a prompt recalls related memories, as in Claude Code. The Events are for reading only: handle them in Claude Code or Codex.
+- At the start of a session it gets the memory briefing and the list of open Events, and a prompt recalls related memories, as in Claude Code.
+- A session of `dsh web` receives Events: an idle one starts on a new Event within about 70 seconds, a busy one after its current turn. Claude Code, Codex and dsh sessions share the lanes, and each lane has one owner. Among the sessions of one `dsh web` with the same directory and lanes it is the one opened first; when you archive it, or `dsh web` ends, another one takes over. To move the work yourself, tell a session to take the Events over.
+- This goes on after you close the browser, until `dsh web` ends. Opening an old session to read it can also start it on Events that were waiting. `dsh headless` and sub-agents receive none.
+- With `.drsg/lanes` in the project (one [lane name](#model-picker-at-startup-opt-in) per line) a new session first asks which Event lanes it takes, like the menu of `claude` and `codex`:
+
+  ```bash
+  printf 'alpha\nbeta\n' > .drsg/lanes     # turns the question on
+  dsh web                                  # each new session asks
+  DRSG_EVENT_LANES=alpha,beta dsh web      # these lanes for all sessions, no question
+  ```
+
+  Choose one or more, or type new names. Skip means the default lane. Close the question and the session works without Events; it asks again the next time you open the session. The choice is kept when you open the session again or restart `dsh web`; type `/lane` in the session to change it.
+- To let dsh commit once when the configured reviewer authorizes a tree, copy the commit exception from your `~/.claude/CLAUDE.md` (its text is under [Cross-project review](#cross-project-review-and-acceptance-optional)) into `~/.dsh/AGENTS.md`, outside the marked block, together with any rule of yours about the commit identity. The kit never copies it.
 - Before a tool runs, the same guards as in Claude Code refuse reads of credential files, secrets in a command, and writes to a reviewer's repository outside its archive.
 - Before `git commit`, `git push`, `gh pr create` and a `graph_cypher` query, what happens depends on the session's permission mode:
 
   | Session | What happens |
   |---|---|
   | `dsh web`, default mode | dsh asks you |
-  | Auto review | its reviewer decides; the kit does not ask again |
+  | Auto review | its reviewer decides; the kit does not ask again. While the session works on an Event and you have not written since, dsh asks you |
   | Full access | it runs |
   | A sub-agent of a default session | refused; the main session is told to run it |
   | `dsh headless`, default mode | refused, because nobody can be asked |
