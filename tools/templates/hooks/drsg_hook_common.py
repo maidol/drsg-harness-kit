@@ -102,7 +102,8 @@ def open_transcript(path):
 
 
 def codex_read_only():
-    """True in a Codex session that cannot own Events (see codex_owner), and in every dsh session."""
+    """True in a Codex session that cannot own Events (see codex_owner), and in a dsh
+    session that dsh-hook.py named no identity for (headless, sub-agents)."""
     return os.environ.get("DRSG_HARNESS") in READ_ONLY and _claude_pid() is None
 
 
@@ -111,6 +112,12 @@ def codex_owner(argv):
     so its sessions share no process with other terminals. `codex exec` runs once.
     Same rule in tools/event.py and drsg_hook_common.py."""
     return "--no-daemon" in argv and not {"exec", "e", "review"} & set(argv[1:])
+
+
+def is_dsh(argv):
+    """The process of dsh, which many sessions share. Same rule in tools/event.py."""
+    script = next((arg for arg in argv[1:] if not arg.startswith("-")), "")
+    return bool(argv) and os.path.basename(argv[0]).startswith("node") and os.path.basename(script) == "dsh"
 
 
 def _proc(pid):
@@ -127,7 +134,9 @@ def _claude_pid():
     # at its `claude bg-pty-host` (one per session, observed 2026-12-05), as the poller's
     # owner_process() does; only the poller's session_process() looks at the session itself.
     if os.environ.get("DRSG_HARNESS") == "dsh":
-        return None   # many sessions in one process, and the processes above are not the caller
+        # Many sessions in one process: dsh-hook.py names it and the session, as in tools/event.py.
+        pid, _, sid = os.environ.get("DRSG_DSH_SESSION", "").partition(":")
+        return int(pid) if pid.isdigit() and sid else None
     override = os.environ.get("EVENT_POLL_OWNER_PID")   # tests only
     if override:
         try:
@@ -144,6 +153,8 @@ def _claude_pid():
         # Codex, as in the poller's owner_process(): not an outer Claude Code session's hook.
         if argv and os.path.basename(argv[0]) == "codex":
             return pid if codex_owner(argv) else None
+        if is_dsh(argv):
+            return None
         is_native_claude = any("claude" in os.path.basename(arg) for arg in argv[:2])
         is_node_claude = (
             len(argv) > 1 and os.path.basename(argv[0]).startswith("node")
@@ -182,6 +193,8 @@ def _lane_list(value):
 def _hook_lane_source(pid):
     """(lanes, source note) by the rules of event.py process_lanes(); `pid` must
     be this hook's own identity process. The note is None for a foreground one."""
+    if os.environ.get("DRSG_HARNESS") == "dsh":
+        return _lane_list(os.environ.get("DRSG_EVENT_LANES")), None
     try:
         with open("/proc/%d/cmdline" % pid, "rb") as stream:
             argv = stream.read().split(b"\0")

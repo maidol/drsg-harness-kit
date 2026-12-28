@@ -165,8 +165,9 @@ def capture_owner():
 
 def read_only_session():
     """True in a Codex session without a process of its own: whether it still
-    runs cannot be told, so its handoffs stay among sessions of that kind."""
-    return _common is not None and getattr(_common, "codex_read_only", lambda: False)()
+    runs cannot be told, so its handoffs stay among sessions of that kind. Also in
+    every dsh session: those write no handoffs yet and must not use up another's."""
+    return os.environ.get("DRSG_HARNESS") == "dsh" or _common is not None and getattr(_common, "codex_read_only", lambda: False)()
 
 
 def normalize_owner(record):

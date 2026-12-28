@@ -3,8 +3,10 @@
 
 The event comes on stdin, as Claude Code would send it, with the session's
 directory in `cwd`. Prints {"context": text to add}, {"deny": reason},
-{"ask": {language: question}} or nothing. Nothing runs outside the projects
-`setup.sh --dsh` listed, and never a project's own scripts.
+{"ask": {language: question}}, {"stop": true} for a wake-up with nothing left to
+do, or nothing. `Poll` becomes the poller: exit code 2 when there is an Event.
+Nothing runs outside the projects `setup.sh --dsh` listed, and never a project's
+own scripts.
 """
 import importlib.util
 import json
@@ -19,7 +21,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # event -> (scripts, seconds each may take); dsh-plugin.mjs waits a little longer
 SCRIPTS = {"SessionStart": (("templates/hooks/session_start.py",), 14),
            "Rules": (("codex_agents.py",), 9),
-           "UserPromptSubmit": (("templates/hooks/user_prompt.py",), 9),
+           "UserPromptSubmit": (("event-wake-relay.py", "templates/hooks/user_prompt.py"), 9),
+           "Wake": (("event-wake-relay.py",), 5),
+           "SessionEnd": (("event-poller.py",), 5),
            "PreToolUse": (("sensitive-file-read-guard.py", "templates/hooks/pre_tool_use.py",
                            "templates/hooks/superpowers-doc-guard.py"), 8)}
 # dsh's tool -> (the name the guards know, their argument: dsh's)
@@ -84,6 +88,16 @@ def main():
     if not root:
         return
     env = codex_project.session_env(root, "dsh")
+    if payload.get("owner"):   # dsh's pid, for a session that may own Events
+        env["DRSG_DSH_SESSION"] = "%d:%s" % (payload["owner"], payload["session_id"])
+        env["DRSG_EVENT_LANES"] = payload["lanes"]
+    if sys.argv[1] == "Poll":
+        # In place of this process, so that ending it ends the poller.
+        reading, writing = os.pipe()
+        os.write(writing, raw)
+        os.close(writing)
+        os.dup2(reading, 0)
+        os.execve(sys.executable, [sys.executable, os.path.join(HERE, "event-poller.py")], env)
     if sys.argv[1] == "PreToolUse":
         verdict = judge(payload, env)
         if verdict:
@@ -92,8 +106,11 @@ def main():
     scripts, timeout = SCRIPTS[sys.argv[1]]
     outputs = hook_run.run([os.path.join(HERE, name) for name in scripts], raw, env, timeout)
     for output in hook_run.joined([output for output in outputs if output.strip()]):
-        context = json.loads(output).get("hookSpecificOutput", {}).get("additionalContext")
-        if context:
+        answer = json.loads(output)
+        context = answer.get("hookSpecificOutput", {}).get("additionalContext")
+        if answer.get("decision") == "block":
+            print(json.dumps({"stop": True}))
+        elif context:
             print(json.dumps({"context": context}, ensure_ascii=False))
 
 

@@ -11,8 +11,9 @@ cat >"$T/drive.mjs" <<'JS'
 // drive.mjs <plugin> <steps as JSON>: a stand-in for dsh; prints what the plugin did.
 const [plugin, steps] = process.argv.slice(2)
 const { apply } = await import(plugin)
-const on = {}, out = [], services = {}, sessions = {}
-apply({ on: (event, listener) => { on[event] = listener }, get: name => services[name] })
+// As in dsh headless: what a session of dsh web does with Events is in dsh-owner.sh.
+const on = {}, out = [], services = { headlessStartup: true }, sessions = {}
+apply({ on: (event, listener) => { on[event] = listener }, get: name => services[name], effect: () => {}, agents: { list: () => [] } })
 const instructions = value => out.push(['instructions', on['internal/config']({ runtime: { name: 'agent-instructions' } }, () => value)])
 if (!steps.includes('"instructions"')) { instructions({}); out.pop() }
 for (const [what, header, value] of JSON.parse(steps)) {

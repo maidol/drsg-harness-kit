@@ -27,6 +27,9 @@ the session one fixed message through `codex queue` and keeps polling. That
 message arrives as the user's, so it carries nothing of an Event: the relay hook
 adds the text when it arrives, and stops it when nothing is left to do.
 
+In dsh its plugin (dsh-plugin.mjs) runs this file for one session per directory
+and set of lanes, takes exit code 2 as the wake-up, and sends that same fixed message.
+
 Silent by design: no .drsg/env, a daemon that is down, a malformed answer —
 all of them are logged to the state directory and retried next round, never
 surfaced as a wake-up.
@@ -158,7 +161,10 @@ def owner_process():
     first or second argv names `claude`. For a background session running as
     `.../claude/versions/<n>` it deliberately stops one level up, at that session's
     `claude bg-pty-host` (one per session, observed 2026-12-05); session_process()
-    is the exception."""
+    is the exception. In dsh it is the process its plugin named."""
+    if os.environ.get("DRSG_HARNESS") == "dsh":
+        pid = event_module().dsh_session()[0]
+        return (pid, proc_start(pid)) if pid else (None, None)
     override = os.environ.get("EVENT_POLL_OWNER_PID")   # tests only
     if override:
         try:
@@ -174,6 +180,8 @@ def owner_process():
         # say "claude", so look before that test. Same rule in event.py and the hooks.
         if is_codex(argv):
             return (pid, proc_start(pid)) if event_module().codex_owner(argv) else (None, None)
+        if event_module().is_dsh(argv):
+            return None, None
         is_native_claude = any("claude" in os.path.basename(a) for a in argv[:2])
         is_node_claude = (
             len(argv) > 1
@@ -196,6 +204,8 @@ def session_process():
     """The session's own Claude Code process, for the one-shot check only. Unlike
     owner_process() it also stops at `.../claude/versions/<n>` (a background session
     started without a spare); lease ownership stays with owner_process()."""
+    if os.environ.get("DRSG_HARNESS") == "dsh":
+        return None                                      # not a Claude Code session above it
     override = os.environ.get("EVENT_POLL_OWNER_PID")   # tests only
     if override:
         try:

@@ -48,6 +48,12 @@ dsh 没有钩子命令，只有运行在它自己进程里的插件：`dsh-plugi
 python3 ~/.drsg-memory/tools/dsh_config.py check
 ```
 
+`dsh web` 的会话都可以接 Event；`dsh headless`、子 agent 和在 dsh 里运行的命令不行。一个 dsh 进程里有很多会话，所以 `dsh-hook.py`
+用 `DRSG_DSH_SESSION=<pid>:<会话 id>` 把进程和会话一起告诉它运行的脚本（`event.py` 的 `dsh_session`），租约、车道和 owner 检查与 Claude Code 会话是同一套。
+车道按会话记：启动 `dsh web` 时给了 `DRSG_EVENT_LANES` 就用它，否则读 `~/.drsg-memory/dsh-lanes/<会话 id>`，都没有就是默认车道。
+目录和车道都相同的会话里，插件只为最早打开的那个运行 `event-poller.py`；它以退出码 2 结束时，插件等会话空闲再发一条固定的消息。
+消息到达时由 `event-wake-relay.py` 附上 Event 正文，没有要处理的就由插件丢掉。会话归档或关闭时交还租约，由下一个会话接手。
+
 要再支持一种 agent：在 `setup.sh` 的 `AGENT_TABLE` 里加一行，再写一个像 `codex_config.py` 那样的脚本，
 支持带目录的 `on`、`off`、`uses` 和不带目录的 `refresh`。
 

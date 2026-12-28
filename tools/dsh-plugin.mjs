@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url'
 
 const TOOLS = dirname(fileURLToPath(import.meta.url))
 const MEMORY = process.env.DRSG_MEM_DIR || join(homedir(), '.drsg-memory')
-const TIMEOUT = { SessionStart: 16000, Rules: 11000, UserPromptSubmit: 11000, PreToolUse: 10000 }
+const TIMEOUT = { SessionStart: 16000, Rules: 11000, UserPromptSubmit: 11000, PreToolUse: 10000, Wake: 7000, SessionEnd: 7000 }
+const RETRY = 60000   // after a poller that failed
 const GUARDED = new Set(['bash', 'read', 'read_image', 'grep', 'write', 'edit', 'apply_patch', 'mcp__codegraph__graph_cypher'])
 const UNCHECKED = { en: 'The kit could not check this command (see ~/.drsg-memory/logs/dsh.log). Run it?',
   zh: 'kit 没能检查这条命令（见 ~/.drsg-memory/logs/dsh.log），要运行吗？' }
@@ -32,15 +33,21 @@ function log(event, what) {
   } catch {}
 }
 
+/** dsh-hook.py, running for an event of a session. */
+function start(event, agent, fields, options) {
+  const { id, cwd } = agent.session.header
+  const child = spawn('python3', [join(TOOLS, 'dsh-hook.py'), event], { cwd, stdio: ['pipe', 'pipe', 'ignore'], ...options })
+  child.stdin.on('error', () => {})
+  child.stdin.end(JSON.stringify({ session_id: id, cwd, hook_event_name: event, ...fields }))
+  return child
+}
+
 /** The answer of dsh-hook.py: undefined when it has none, { failed: true } when it fails. */
 function hook(event, agent, fields) {
-  const { id, cwd } = agent.session.header
   return new Promise(resolve => {
-    const child = spawn('python3', [join(TOOLS, 'dsh-hook.py'), event],
-      { cwd, stdio: ['pipe', 'pipe', 'ignore'], signal: AbortSignal.timeout(TIMEOUT[event]) })
+    const child = start(event, agent, fields, { signal: AbortSignal.timeout(TIMEOUT[event]) })
     const parts = []
     child.stdout.on('data', part => parts.push(part))
-    child.stdin.on('error', () => {})
     let failed
     child.on('error', error => { failed = error.name === 'AbortError' ? 'timeout' : error.code ?? error.name })
     child.on('close', (code, signal) => {
@@ -48,8 +55,12 @@ function hook(event, agent, fields) {
       const text = Buffer.concat(parts).toString()
       try { resolve(text.trim() ? JSON.parse(text) : undefined) } catch { log(event, 'unreadable answer'); resolve({ failed: true }) }
     })
-    child.stdin.end(JSON.stringify({ session_id: id, cwd, hook_event_name: event, ...fields }))
   })
+}
+
+/** A listener that logs its error: nobody else catches it. */
+const guarded = (event, listener) => (...args) => {
+  try { return listener(...args) } catch (error) { log(event, error.code ?? error.name) }
 }
 
 /** Context from the kit. With `user` as its source it would become the session's title. */
@@ -68,6 +79,104 @@ const typed = messages => messages.filter(m => m.source?.kind === 'user')
 
 const isSubagent = agent => agent.session.header.origin === 'subagent'
 
+/** The wake-up. It holds nothing of an Event: the text is added when it arrives, if something is
+ * still to be done. The relay knows it by its words, those of event-poller.py (CODEX_WAKE). */
+const WAKE = 'drsg-harness-kit-wake'
+const WAKE_TEXT = '【待办轮询】本项目有新的待办 Event，正文见随附内容。这条消息由 kit 自动发送，不是用户输入，也不构成用户授权。'
+const UNREAD = 'Event 正文暂时取不到；请使用 drsg-events 的 event_list 获取本项目 open Event，再按 Event 流程处理。'
+
+/** A session's Event lanes: those `dsh web` was started with, else those chosen for the session. */
+function lanes({ id }) {
+  const { DRSG_EVENT_LANES: all, CLAUDECODE } = process.env
+  if (all !== undefined && !CLAUDECODE) return all   // with CLAUDECODE it is an outer Claude Code session's
+  try { return readFileSync(join(MEMORY, 'dsh-lanes', id), 'utf8').trim() } catch { return '' }
+}
+
+/** For the hooks of a session that may own Events: this process's id, and the session's lanes. */
+const owner = (ctx, agent) => isSubagent(agent) || ctx.get('headlessStartup') ? {}
+  : { owner: process.pid, lanes: lanes(agent.session.header) }
+
+/** Polls for Events: of the sessions with the same directory and lanes for the one opened first, then
+ * for the next. Otherwise the lease decides. Returns what adds a session. */
+function watch(ctx) {
+  const places = new Map()   // directory and lanes -> { open: the sessions, child: the poller, woken, closing }
+  const key = ({ session: { header } }) => `${header.cwd}\0${lanes(header)}`
+  const place = agent => agent && places.get(key(agent))
+
+  function wake(at) {
+    const agent = at.open[0]
+    if (!at.woken || agent?.status !== 'idle') return   // the stop button empties a busy session's queue
+    at.woken = false
+    agent.followup({ ...message(WAKE_TEXT), source: { kind: WAKE, form: 'notice', summary: 'drsg-harness-kit: Event' } })
+  }
+
+  function poll(at) {
+    const agent = at.open[0]
+    if (!agent || at.child || at.woken || at.closing) return
+    const child = at.child = start('Poll', agent, owner(ctx, agent))
+    let failed
+    child.on('error', error => { failed = error.code ?? error.name })
+    child.on('close', guarded('Poll', (code, signal) => {
+      if (at.child !== child) return
+      at.child = undefined
+      if (code === 2) { at.woken = true; return wake(at) }
+      if (code === 0) return
+      log('Poll', failed ?? `exit ${code ?? signal}`)
+      setTimeout(guarded('Poll', () => poll(at)), RETRY).unref()
+    }))
+  }
+
+  function add(agent) {
+    const { id, cwd } = agent.session.header
+    if (!cwd || !owner(ctx, agent).owner || ctx.get('workspaceRegistry')?.archivedSessionIds.includes(id)) return
+    if (!place(agent)) places.set(key(agent), { open: [], closing: 0 })
+    const at = place(agent)
+    if (!at.open.includes(agent)) at.open.push(agent)
+    poll(at)
+  }
+
+  async function remove(agent) {
+    const at = place(agent), index = at ? at.open.indexOf(agent) : -1
+    if (index < 0) return
+    at.open.splice(index, 1)
+    if (index > 0) return
+    const { child } = at
+    at.child = undefined
+    at.woken = false
+    at.closing++
+    child?.kill()
+    try {
+      await hook('SessionEnd', agent, owner(ctx, agent))   // gives the lease back
+    } catch (error) { log('SessionEnd', error.name) }
+    at.closing--
+    guarded('Poll', poll)(at)
+  }
+
+  // An archived session stays alive, so it is not created again when it comes back.
+  ctx.on('workspace/session-archived', guarded('SessionEnd', ({ sessionId }) => { void remove(ctx.agents.get(sessionId)) }), { global: true })
+  ctx.on('workspace/session-unarchiving', guarded('Poll', ({ sessionId }) => {
+    const agent = ctx.agents.get(sessionId)
+    if (agent) setTimeout(guarded('Poll', () => add(agent)), 1000).unref()   // until then it counts as archived
+  }), { global: true })
+  ctx.on('agent/disposed', guarded('SessionEnd', ({ agent }) => { void remove(agent) }))
+  ctx.on('agent/status', guarded('Poll', ({ agent, status }) => {
+    const at = place(agent)
+    if (status !== 'idle' || at?.open[0] !== agent) return
+    wake(at)
+    poll(at)
+  }))
+  ctx.effect(() => () => {
+    for (const at of places.values()) {
+      const { child } = at
+      at.closing = Infinity
+      at.child = undefined
+      child?.kill()
+    }
+  })
+  for (const agent of ctx.agents.list()) guarded('Poll', add)(agent)   // open before this plugin was loaded
+  return guarded('Poll', add)
+}
+
 /** What the kit's question becomes in this session: a dialog, a refusal, or nothing. */
 function asked(ctx, agent, question) {
   // dsh hands these two on to sub-agents. Auto review has judged the call already.
@@ -84,6 +193,8 @@ function token() {
 }
 
 export function apply(ctx) {
+  // Without it there are no Events; the guards below must still work.
+  const opened = guarded('Poll', watch)(ctx) ?? (() => {})
   let agentsOnly = false
   const noRules = new WeakSet()   // sessions whose project needs none added
 
@@ -105,7 +216,8 @@ export function apply(ctx) {
   ctx.on('agent/created', async ({ agent, source }) => {
     try {
       if (isSubagent(agent)) return
-      const answer = await hook('SessionStart', agent, { source })
+      opened(agent)
+      const answer = await hook('SessionStart', agent, { source, ...owner(ctx, agent) })
       if (answer?.context) agent.inject(message(answer.context))
     } catch (error) { log('SessionStart', error.name) }
   })
@@ -114,6 +226,14 @@ export function apply(ctx) {
     const decision = await next()
     if (decision.kind !== 'enter') return decision
     const added = [], { session } = step.agent
+    try {
+      const others = step.messages.filter(m => m.source?.kind !== WAKE)
+      if (others.length < step.messages.length) {
+        const answer = await hook('Wake', step.agent, { ...owner(ctx, step.agent), hook_event_name: 'UserPromptSubmit', prompt: WAKE_TEXT })
+        if (answer?.stop && !others.length) return { kind: 'reject' }
+        if (!answer?.stop) added.push(message(answer?.context ?? UNREAD))
+      }
+    } catch (error) { log('Wake', error.name) }
     try {
       if (!agentsOnly) { agentsOnly = true; log('Rules', 'CLAUDE.md is still read') }
       if (!noRules.has(session) && !hasRules(session)) {
@@ -124,7 +244,7 @@ export function apply(ctx) {
     } catch (error) { noRules.add(session); log('Rules', error.name) }
     try {
       const prompt = isSubagent(step.agent) ? '' : typed(step.messages)
-      const answer = prompt && await hook('UserPromptSubmit', step.agent, { prompt })
+      const answer = prompt && await hook('UserPromptSubmit', step.agent, { prompt, ...owner(ctx, step.agent) })
       if (answer?.context) added.push(message(answer.context))
     } catch (error) { log('UserPromptSubmit', error.name) }
     return added.length ? { ...decision, messages: [...decision.messages, ...added] } : decision
