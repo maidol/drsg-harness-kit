@@ -125,6 +125,8 @@ def category(path):
         return "claude-config"
     if parent == ".codex" and CODEX_FILE.fullmatch(base):
         return "codex-config"
+    if parent == ".dsh" and base == ".credentials.yaml":
+        return "dsh-credentials"
     if base == ".env" or base.startswith(".env.") or base.endswith(".env"):
         return "env"
     if base == "env" and parent in MEMORY_DIRS:
@@ -147,7 +149,8 @@ GLOB_NAMES = [(None, n) for n in (".mcp.json", ".claude.json", ".env", ".env.loc
                                   "app.env", ".netrc", ".npmrc", ".pypirc", "id_rsa",
                                   "id_ed25519", "server.pem", "server.key")]
 GLOB_NAMES += [(".claude", "settings.json"), (".claude", "settings.local.json"),
-               (".codex", "auth.json"), (".codex", "config.toml")]
+               (".codex", "auth.json"), (".codex", "config.toml"),
+               (".dsh", ".credentials.yaml")]
 GLOB_NAMES += [(name, "env") for name in MEMORY_DIRS]
 
 

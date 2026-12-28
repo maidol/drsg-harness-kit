@@ -1,4 +1,4 @@
-"""The kit's shared rules, worded for Codex.
+"""The kit's shared rules, worded for Codex, and from that for dsh.
 
 `claude/*.md` is the only copy anyone edits. Claude Code gets those files as they
 are; Codex gets what this table makes of them. The two results never refer to
@@ -116,7 +116,7 @@ ARCHIVE = [
 ]
 GRAPH = [
     ("<!-- rules=@RULES_VERSION@ — regenerate with `@CTL@ rules --dir @REPO@` -->",
-     "<!-- regenerate with `setup.sh --project @REPO@ --codex` -->"),
+     "<!-- regenerate with `setup.sh --project @REPO@` -->"),
     ("""This repository is folded into the **`@PLANE@`** plane, re-folded on every
 commit, and served by the `drsg-watch` MCP tools on `http://@ADDR@/mcp`. It
 models: @LABELS@. For its current size and the commit it is synced up to, ask
@@ -135,16 +135,34 @@ asked the same way."""),
     ("Naming a file sends the answer to `Read`; naming a symbol goes to\nthe graph.",
      "Naming a file means reading the file; naming a symbol goes to\nthe graph."),
 ]
+# What dsh gets differs from the Codex wording only here.
+DSH = {
+    "MAIN-BRANCH-WORKFLOW.md": [],
+    "AGENT-EFFICIENCY.md": [
+        ("可能带凭据的文件（`~/.codex/config.toml`、", "可能带凭据的文件（`~/.codex/.credentials.yaml`、`~/.codex/cordis.patch.yml`、"),
+        ("再提醒用户运行 `/compact` 或 `/new`。", "再提醒用户运行 `/compact` 或新开会话。"),
+        # dsh sessions have no Event tools yet.
+        ("## 跨项目审核与授权", DROP),
+    ],
+    "AGENT-EFFICIENCY-TESTING.md": [
+        ("- 报 `apply_patch verification failed`、`Failed to find expected lines` 或 `Failed to find context`，说明",
+         "- `apply_patch` 报 `does not match`，或 `edit` 报找不到 `old_string`，说明"),
+    ],
+    "AGENT-EFFICIENCY-OPERATIONS.md": [
+        ("凡是可能带凭据的文件（`~/.codex/config.toml`、", "凡是可能带凭据的文件（`~/.codex/.credentials.yaml`、`~/.codex/cordis.patch.yml`、"),
+        ("改 `~/.codex/config.toml` 写成脚本，请用户用 `!` 运行。", "改 `~/.codex/cordis.patch.yml` 写成脚本，请用户自己在终端运行。"),
+    ],
+}
 VERBS = re.compile(r"`(context|impact|trace|describe|snippet|grep|describe_plane|cypher)`")
 INLINE = {"MAIN-BRANCH-WORKFLOW.md": MAIN_BRANCH, "AGENT-EFFICIENCY.md": EFFICIENCY}
 FILES = {"AGENT-EFFICIENCY-TESTING.md": TESTING, "AGENT-EFFICIENCY-OPERATIONS.md": OPERATIONS,
          "CROSS-PROJECT-EXECUTION.md": EXECUTION, "CROSS-PROJECT-COMMIT.md": COMMIT}
 
 
-def reword(text, table, name):
+def reword(text, table, name, agent="Codex"):
     for old, new in table:
         if text.count(old) != 1:
-            raise ValueError("%s has %d of %r, so its Codex wording is out of date" % (name, text.count(old), old[:40]))
+            raise ValueError("%s has %d of %r, so its %s wording is out of date" % (name, text.count(old), old[:40], agent))
         if new is DROP:
             start = text.index(old)
             after = re.compile(r"^## ", re.M).search(text, start + len(old))
@@ -165,11 +183,14 @@ def graph(template, project, ctl):
     return text
 
 
-def rule(source, name, home="~/.codex"):
-    """The Codex wording of `name` from the directory `source`; paths in it use `home`."""
+def rule(source, name, home="~/.codex", agent="codex"):
+    """The wording of `name` for `agent`, from the directory `source`; paths in it use `home`."""
     try:
         with open(os.path.join(source, name), encoding="utf-8") as stream:
             text = stream.read()
     except FileNotFoundError:
         raise ValueError("%s is missing from %s; run setup.sh" % (name, source)) from None
-    return reword(text, {**INLINE, **FILES}[name], name).replace("~/.codex", home)
+    text = reword(text, {**INLINE, **FILES}[name], name)
+    if agent == "dsh":
+        text = reword(text, DSH[name], name, "dsh")
+    return text.replace("~/.codex", home)

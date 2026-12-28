@@ -553,7 +553,7 @@ In the project only `AGENTS.md` is written; the rest is under your home director
 
 ## dsh (opt-in, per project)
 
-[dsh](https://github.com/deepseek-ai/deepseek-harness) (deepseek-harness) is DeepSeek's own agent, a developer preview. The kit supports its web page, `dsh web`, and `dsh headless`. So far a session gets the memory, the code graph and the kit's guards. **The kit's rule files and Event handling are not there yet.**
+[dsh](https://github.com/deepseek-ai/deepseek-harness) (deepseek-harness) is DeepSeek's own agent, a developer preview. The kit supports its web page, `dsh web`, and `dsh headless`. A session gets the memory, the code graph, the kit's guards and its rules. **Event handling is not there yet.**
 
 It needs Node 24.22.3 or later in 24, or 26.13.1 or later, and dsh itself. The kit was tested with 0.3.0-rc.5; another version is reported by the audit, not refused:
 
@@ -577,9 +577,11 @@ Turn it off with `./setup.sh --project /path/to/project --no-dsh`; the last proj
   | A sub-agent of a default session | refused; the main session is told to run it |
   | `dsh headless`, default mode | refused, because nobody can be asked |
 
+- Rules: the shared ones go into a marked block in `~/.dsh/AGENTS.md` and the files it names in `~/.dsh/drsg/`; your own text in that file stays. The project's `AGENTS.md` gets the same blocks as for [Codex](#codex-opt-in-per-project), one set for both, and keeps them until both are turned off. If `CLAUDE.md` contains `@AGENTS.md`, keep it: nothing is written, and the plugin adds the blocks to the session instead.
+- dsh then reads `AGENTS.md` and `AGENTS.local.md`, no longer `CLAUDE.md`. This holds for every directory you open in dsh, so put what dsh should follow in a project without `AGENTS.md` into such a file.
 - The guards know the tools dsh gives a session by default. Terminals, `run_code` and other tools you add yourself are not checked.
 - The tools `drsg` (memory) and `codegraph` are there in every directory; what the kit adds to a session, and its guards, are limited to the projects you turned on.
-- The kit writes one marked block at the top of `~/.dsh/cordis.patch.yml`, links its skills into `~/.agents/skills/`, and lists the projects in `~/.drsg-memory/dsh.json`. Your own entries in that file stay as they are and win over the kit's. The memory token is not copied into any dsh file.
+- The kit writes one marked block at the top of `~/.dsh/cordis.patch.yml`, links its skills into `~/.agents/skills/`, writes the rules described above, and lists the projects in `~/.drsg-memory/dsh.json`. Your own entries in that file stay as they are and win over the kit's. With `DSH_HOME` set, as dsh itself does, the files go there instead of `~/.dsh`. The memory token is not copied into any dsh file.
 - When something of the kit fails, dsh goes on without it and `~/.drsg-memory/logs/dsh.log` gets one line. If it was a guard, a command with `git` or `gh` in it is treated like a commit.
 - With DeepSeek's own API, dsh by default also uploads complete session logs, which include the memories and Events shown in them. Switch it off under Settings → General → Data management.
 

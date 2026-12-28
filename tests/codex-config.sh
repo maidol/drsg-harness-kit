@@ -209,7 +209,7 @@ trust(0)
 check("E3 all in place", run("check"), (0, "ok   Codex configuration in place for 1 project(s)\n"))
 put(A + "/AGENTS.md", "x\n")
 check("E4 an AGENTS.md without the kit's rules", run("check"),
-      (1, "FAIL %s/AGENTS.md: kit rules missing or outdated; run setup.sh --project %s --codex\n" % (A, A)))
+      (1, "FAIL %s/AGENTS.md: kit rules missing or outdated; run setup.sh --project %s\n" % (A, A)))
 run("refresh")
 os.unlink(CODEX + "/config.toml")
 check("E5 the gateway deleted config.toml", run("check"), (1,
@@ -335,6 +335,11 @@ shutil.copytree(TOOLS, KIT + "/tools")
 shutil.copytree(os.path.dirname(TOOLS) + "/claude", KIT + "/claude")
 MAIN = KIT + "/claude/MAIN-BRANCH-WORKFLOW.md"
 source = open(MAIN, encoding="utf-8").read()
+fresh()
+put(CODEX + "/AGENTS.md", "mine\n<!-- drsg-harness-kit:codex:begin -->\nalso mine\n")
+before = tree()
+check("G0 half a block in AGENTS.md: nothing written", [run("on", A), tree() == before],
+      [(1, "ERROR: nothing was written: ValueError: a kit marker in AGENTS.md is missing, repeated or out of order\n"), True])
 for name, text, message in (
         ("changed", source.replace("## worktree 和会话命令", "## 会话命令"),
          "ERROR: nothing was written: ValueError: MAIN-BRANCH-WORKFLOW.md has 0 of '## worktree 和会话命令', so its Codex wording is out of date\n"),

@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 
 const TOOLS = dirname(fileURLToPath(import.meta.url))
 const MEMORY = process.env.DRSG_MEM_DIR || join(homedir(), '.drsg-memory')
-const TIMEOUT = { SessionStart: 16000, UserPromptSubmit: 11000, PreToolUse: 10000 }
+const TIMEOUT = { SessionStart: 16000, Rules: 11000, UserPromptSubmit: 11000, PreToolUse: 10000 }
 const GUARDED = new Set(['bash', 'read', 'read_image', 'grep', 'write', 'edit', 'apply_patch', 'mcp__codegraph__graph_cypher'])
 const UNCHECKED = { en: 'The kit could not check this command (see ~/.drsg-memory/logs/dsh.log). Run it?',
   zh: 'kit 没能检查这条命令（见 ~/.drsg-memory/logs/dsh.log），要运行吗？' }
@@ -53,7 +53,14 @@ function hook(event, agent, fields) {
 }
 
 /** Context from the kit. With `user` as its source it would become the session's title. */
-const message = text => ({ id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'drsg-harness-kit' } })
+const message = (text, kind = 'drsg-harness-kit') => ({ id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind } })
+
+/** Whether the model still sees the project's rules: compaction hides them, a fork or a resumed session brings them. */
+const RULES = 'drsg-harness-kit-rules'
+const hasRules = session => session.surface.nodes.some(seq => session.eventAt(seq)?.data?.source?.kind === RULES)
+
+/** dsh reads AGENTS.md and AGENTS.local.md; the CLAUDE files are Claude Code's. */
+const withoutClaude = (names, usual) => (names ?? [usual]).filter(name => !name.startsWith('CLAUDE'))
 
 /** What the user typed for this step. */
 const typed = messages => messages.filter(m => m.source?.kind === 'user')
@@ -77,10 +84,18 @@ function token() {
 }
 
 export function apply(ctx) {
+  let agentsOnly = false
+  const noRules = new WeakSet()   // sessions whose project needs none added
+
   // The memory server's token goes from the kit's own file into this process, not into a dsh file.
   ctx.on('internal/config', (fiber, next) => {
     const config = next()
     // dsh asks once without a configuration, too.
+    if (config && (fiber.runtime?.name ?? fiber.name) === 'agent-instructions') {
+      agentsOnly = true
+      return { ...config, instructionFileCandidates: withoutClaude(config.instructionFileCandidates, 'AGENTS.md'),
+        localInstructionFileCandidates: withoutClaude(config.localInstructionFileCandidates, 'AGENTS.local.md') }
+    }
     if (!config || !String(fiber.entry?.id).endsWith('drsg-kit-memory')) return config
     try {
       return { ...config, headers: { ...config.headers, Authorization: `Bearer ${token()}` } }
@@ -97,12 +112,22 @@ export function apply(ctx) {
 
   ctx.on('agent/pre-step', async (step, next) => {
     const decision = await next()
+    if (decision.kind !== 'enter') return decision
+    const added = [], { session } = step.agent
     try {
-      const prompt = decision.kind === 'enter' && !isSubagent(step.agent) ? typed(step.messages) : ''
+      if (!agentsOnly) { agentsOnly = true; log('Rules', 'CLAUDE.md is still read') }
+      if (!noRules.has(session) && !hasRules(session)) {
+        const answer = await hook('Rules', step.agent, {})
+        if (answer?.context) added.push(message(answer.context, RULES))
+        else noRules.add(session)
+      }
+    } catch (error) { noRules.add(session); log('Rules', error.name) }
+    try {
+      const prompt = isSubagent(step.agent) ? '' : typed(step.messages)
       const answer = prompt && await hook('UserPromptSubmit', step.agent, { prompt })
-      if (answer?.context) return { ...decision, messages: [...decision.messages, message(answer.context)] }
+      if (answer?.context) added.push(message(answer.context))
     } catch (error) { log('UserPromptSubmit', error.name) }
-    return decision
+    return added.length ? { ...decision, messages: [...decision.messages, ...added] } : decision
   })
 
   ctx.on('tools/pre-execute', async (exec, next) => {

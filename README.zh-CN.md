@@ -344,7 +344,7 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。`setu
 
 ## dsh（可选，按项目开启）
 
-[dsh](https://github.com/deepseek-ai/deepseek-harness)（deepseek-harness）是 DeepSeek 官方的 agent，目前是开发者预览版。kit 支持它的网页版 `dsh web` 和 `dsh headless`。目前会话能用上记忆、代码图和 kit 的守卫。**kit 的规则文件和 Event 处理还没有接上。**
+[dsh](https://github.com/deepseek-ai/deepseek-harness)（deepseek-harness）是 DeepSeek 官方的 agent，目前是开发者预览版。kit 支持它的网页版 `dsh web` 和 `dsh headless`。会话能用上记忆、代码图、kit 的守卫和规则。**Event 处理还没有接上。**
 
 需要 Node 24.22.3 以上的 24 版，或 26.13.1 以上，还要装 dsh 本身。kit 用 0.3.0-rc.5 测过；其他版本只在检查时提示，不拒绝：
 
@@ -368,9 +368,11 @@ cd /path/to/project && dsh web
   | 默认模式会话的子 agent | 拒绝，并让它交回主会话执行 |
   | `dsh headless`，默认模式 | 拒绝，因为没有人可以问 |
 
+- 规则：公共规则写在 `~/.dsh/AGENTS.md` 的一个标记小节里，较长的几份放在 `~/.dsh/drsg/`；你自己写在那个文件里的内容不动。项目的 `AGENTS.md` 得到和 [Codex](#codex可选按项目开启) 相同的几段，两者共用一份，两个都关闭才删除。`CLAUDE.md` 里有 `@AGENTS.md` 时不用去掉：kit 不写文件，由插件把这几段加进会话。
+- 这样 dsh 只读 `AGENTS.md` 和 `AGENTS.local.md`，不再读 `CLAUDE.md`。这对你在 dsh 里打开的所有目录都生效；项目里没有 `AGENTS.md` 的，把要 dsh 遵守的内容写进一份。
 - 守卫只认得 dsh 默认提供的工具。终端、`run_code` 等你自己另外启用的工具不检查。
 - `drsg`（记忆）和 `codegraph`（代码图）两组工具在所有目录里都有；kit 往会话里加的内容和守卫只限开启了的项目。
-- kit 在 `~/.dsh/cordis.patch.yml` 开头写一个标记小节，把 skills 链接到 `~/.agents/skills/`，项目名单记在 `~/.drsg-memory/dsh.json`。你自己在那个文件里的内容不动，和 kit 冲突时以你的为准。记忆的令牌不会写进 dsh 的任何文件。
+- kit 在 `~/.dsh/cordis.patch.yml` 开头写一个标记小节，把 skills 链接到 `~/.agents/skills/`，写入上面说的规则，项目名单记在 `~/.drsg-memory/dsh.json`。你自己在那个文件里的内容不动，和 kit 冲突时以你的为准。设置了 `DSH_HOME` 时，和 dsh 自己一样，写到它指的目录，不写 `~/.dsh`。记忆的令牌不会写进 dsh 的任何文件。
 - kit 的部分出错时，dsh 照常工作，`~/.drsg-memory/logs/dsh.log` 里记一行。出错的是守卫时，带 `git` 或 `gh` 的命令按提交处理。
 - 用 DeepSeek 官方接口时，dsh 默认还会上传完整的会话日志，里面包括会话中出现的记忆和 Event。可以在 设置 → 通用 → 数据管理 里关掉。
 

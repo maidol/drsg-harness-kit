@@ -683,11 +683,13 @@ install() {
   echo "nobody queries is indistinguishable from no plane at all."
 }
 
-# A project that uses Codex has a code graph block of its own in AGENTS.md.
-refresh_codex() {
-  local config="${DRSG_MEM_DIR:-$HOME/.drsg-memory}/tools/codex_config.py"
-  [ -f "$config" ] || return 0
-  python3 "$config" refresh || echo "   WARNING: Codex settings not refreshed (see above)" >&2
+# A project that uses Codex or dsh has a code graph block of its own in AGENTS.md.
+refresh_agents() {
+  local tools="${DRSG_MEM_DIR:-$HOME/.drsg-memory}/tools" script
+  for script in codex_config.py dsh_config.py; do
+    [ -f "$tools/$script" ] || continue
+    python3 "$tools/$script" refresh || echo "   WARNING: $script refresh failed (see above)" >&2
+  done
 }
 
 # Announce this repository to codegraph-router.py, the one MCP server that
@@ -842,13 +844,13 @@ PY
 }
 
 case "$cmd" in
-  install) install; refresh_codex ;;
+  install) install; refresh_agents ;;
   doctor)  echo "=== $REPO"; doctor ;;
   start)   start ;;
   stop)    stop ;;
   restart) read_config; require_bin; stop; start ;;
   status)  status ;;
-  rules)   rules; refresh_codex ;;
+  rules)   rules; refresh_agents ;;
   hook)    hook ;;
   logs)    tail -f "$LOG" ;;
   *) echo "usage: $0 {install|start|stop|restart|status|rules|hook|doctor|logs} [--dir PATH] [--port N] [--force]"; exit 1 ;;

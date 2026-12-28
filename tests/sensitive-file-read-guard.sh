@@ -230,6 +230,11 @@ check "Read settings file" deny actual_first_decision Read '{"file_path": "/x/.c
 # 12-12 todo-68: constructs the jq parser did not know (--slurpfile, if,
 # map_values, del, with_entries(select), `as $v`) and `grep ... | wc -l`.
 # Each allowed case reads only what the rules above already allow.
+category_of() { actual_bash "$1" | sed -n '1s/.*(category: \([a-z-]*\)).*/\1/p'; }
+for form in "cat ~/.dsh/.credentials.yaml" "cat ~/.dsh/.credentials.yaml.bak" "head ~/.dsh/.cred*"; do
+  check "dsh: $form" dsh-credentials category_of "$form"
+done
+check "dsh: another tool's file of that name" allow actual_bash "cat notes/.credentials.yaml"
 check "jq --slurpfile then a count (12-12 S1)" allow actual_bash "jq -n -e --slurpfile a ~/.claude/settings.json '\$a[0].permissions.allow | length > 0'"
 check "jq --slurpfile compare two files" allow actual_bash "jq -n -e --slurpfile a ~/.claude/settings.json.bak --slurpfile b ~/.claude/settings.json '\$a[0] == \$b[0]'"
 check "jq --slurpfile edit then compare (12-04 16:35)" allow actual_bash "jq -n -e --slurpfile a ~/.claude/settings.json.bak-todo63 --slurpfile b ~/.claude/settings.json '(\$a[0] | .permissions.allow |= map(select(. != \"mcp__codegraph__graph_repos\"))) == \$b[0]'"

@@ -7,9 +7,11 @@
   dsh_config.py refresh    rewrite for the listed projects; nothing when none is
   dsh_config.py check      print what is missing; exit 1 when something is
 
-Everything is one marked block at the top of $DSH_HOME/cordis.patch.yml, the
+The settings are one marked block at the top of $DSH_HOME/cordis.patch.yml, the
 list dsh applies however it is started. At the top, the user's own entries come
 later and win, and taking the block out gives the file back byte for byte.
+The shared rules are a marked block in $DSH_HOME/AGENTS.md, the longer ones files
+in $DSH_HOME/drsg/. A project's AGENTS.md is shared with Codex: codex_agents.py.
 """
 import json
 import os
@@ -22,16 +24,33 @@ import sys
 import codex_agents
 import codex_config
 import codex_project
+import codex_rules
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 BEGIN = "# drsg-harness-kit:begin (written by setup.sh --dsh; changes in here are overwritten)\n"
 END = "# drsg-harness-kit:end\n"
+MARKS = ("<!-- drsg-harness-kit:dsh:begin -->", "<!-- drsg-harness-kit:dsh:end -->")
+# The cross-project files wait until dsh sessions can handle Events.
+FILES = ("AGENT-EFFICIENCY-TESTING.md", "AGENT-EFFICIENCY-OPERATIONS.md")
+AGENTS = """## drsg-harness-kit in dsh
+
+- Commit, push or open a pull request only when the user asked for it in this session. If they did not, finish the work and ask first. If they did, run the command without asking again in chat: the kit has dsh ask the user, or leaves it to automatic review. When it is refused because nobody can be asked, do what the refusal says and do not try another way.
+- There are no tools for Events here yet. Where a rule says to send, answer or close an Event, tell the user instead. Do not write Cypher for it and do not run `event.py`. No Event and no review verdict allows a commit in this session.
+- Your rules are this file, the `AGENTS.md` files of the project, and the files in `~/.dsh/drsg/` that they name. Rule files of other tools, such as `CLAUDE.md`, are not yours: do not look there for what applies to you.
+- “权限检查” and “分类器” in the rules below mean this session's permission mode."""
 PACKAGE, TESTED = "@deepseek-ai/dsh", "0.3.0-rc.5"
 
 
-def patch_path():
-    home = os.environ.get("DSH_HOME") or os.path.join(os.path.expanduser("~"), ".dsh")
-    return os.path.join(home, "cordis.patch.yml")
+def home(*names):
+    return os.path.join(os.environ.get("DSH_HOME") or os.path.join(os.path.expanduser("~"), ".dsh"), *names)
+
+
+def shown_home():
+    return os.environ.get("DSH_HOME") or "~/.dsh"
+
+
+def shared_rule(name):
+    return codex_rules.rule(os.path.join(os.path.dirname(TOOLS), "claude"), name, shown_home(), "dsh")
 
 
 def entries(theirs):
@@ -94,19 +113,35 @@ def untested():
     return None if found == TESTED else "note: the kit was tested with dsh %s, this is %s" % (TESTED, found or "unknown")
 
 
-def apply(enable):
-    path = patch_path()
+def rules(enable):
+    """{path: (old text, new text)} of the shared rules."""
+    path = home("AGENTS.md")
+    old = codex_agents.load(path)
+    out = {path: (old, codex_config.agents_edit(old, enable, AGENTS.replace("~/.dsh", shown_home()), shared_rule, MARKS))}
+    for name in FILES:
+        out[home("drsg", name)] = (codex_agents.load(home("drsg", name)), shared_rule(name) if enable else None)
+    return out
+
+
+def apply(enable, project_plans):
+    path = home("cordis.patch.yml")
     old = codex_agents.load(path)
     try:
         new, yours = edit(old, enable)
     except ValueError as exc:
         raise SystemExit("ERROR: %s not changed: %s" % (path, exc))
-    if new != old:
-        codex_config.write(path, new)
-        print("   %s %s" % ("updated" if new else "removed", path))
+    for path, (old, new) in dict({path: (old, new)}, **rules(enable)).items():
+        if new != old:
+            codex_config.write(path, new)
+            print("   %s %s" % ("updated" if new else "removed", path))
+    if not enable and os.path.isdir(home("drsg")) and not os.listdir(home("drsg")):
+        os.rmdir(home("drsg"))
     codex_config.link_skills(enable or bool(codex_project.projects()))
     for name in yours:
         print("   kept your own MCP server %s; the kit's was not written" % name)
+    for project, planned in project_plans:
+        for line in codex_agents.apply(project, planned):
+            print("   " + line)
 
 
 def check():
@@ -114,7 +149,7 @@ def check():
     projects = codex_project.projects("dsh")
     if not projects:
         return []
-    out, path = [], patch_path()
+    out, path = [], home("cordis.patch.yml")
     again = "run setup.sh --project %s --dsh" % shlex.quote(projects[0])
     old = codex_agents.load(path)
     try:
@@ -124,6 +159,12 @@ def check():
         out += [(True, "note: %s has your own MCP server %s; the kit's is not used" % (path, name)) for name in yours]
     except ValueError as exc:
         out.append((False, "%s cannot be used: %s" % (path, exc)))
+    try:
+        out += [(False, "%s: kit rules missing or outdated; %s" % (path, again))
+                for path, (old, new) in rules(True).items() if old != new]
+        out += [(False, line) for line in (codex_agents.check(path, TOOLS) for path in projects if os.path.isdir(path)) if line]
+    except ValueError as exc:
+        out.append((False, "the kit's rules for dsh cannot be checked: %s" % exc))
     reason = unmet()
     note = None if reason else untested()
     if reason or note:
@@ -140,7 +181,7 @@ def main(argv):
     projects = codex_project.projects("dsh")
     if argv == ["refresh"]:
         if projects:
-            apply(True)
+            apply(True, codex_agents.plans(projects, TOOLS, "codex"))
         return 0
     if len(argv) == 2 and argv[0] == "uses":
         return 0 if os.path.realpath(argv[1]) in projects else 1
@@ -157,7 +198,8 @@ def main(argv):
         projects = projects + ([] if project in projects else [project])
     else:
         projects = [path for path in projects if path != project]
-    apply(bool(projects))
+    apply(bool(projects), codex_agents.plans(projects, TOOLS, "codex")
+          + ([] if argv[0] == "on" else codex_agents.plans([project], TOOLS, "codex", False)))
     if argv[0] == "on" and untested():
         print("   " + untested())
     codex_config.write(codex_project.registry_path("dsh"),
@@ -166,4 +208,8 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except ValueError as error:
+        print("ERROR: nothing was written for dsh: %s" % error, file=sys.stderr)
+        sys.exit(1)

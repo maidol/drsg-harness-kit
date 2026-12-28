@@ -291,18 +291,22 @@ def hooks_edit(text, enable):
     return json.dumps(data, indent=2, ensure_ascii=False) + "\n" if data else None
 
 
-def agents_edit(text, enable):
+def agents_edit(text, enable, intro=None, rule=shared_rule, marks=(BEGIN, END)):
+    """The user-level AGENTS.md with or without the kit's block; dsh_config.py uses it too."""
     text = text or ""
-    head, found, rest = text.partition(BEGIN)
+    begin, end = marks
+    if (text.count(begin), text.count(end)) not in ((0, 0), (1, 1)) or text.find(end) < text.find(begin):
+        raise ValueError("a kit marker in AGENTS.md is missing, repeated or out of order")
+    head, found, rest = text.partition(begin)
     if found:
-        head, rest = head, rest.partition(END)[2].lstrip("\n")
+        head, rest = head, rest.partition(end)[2].lstrip("\n")
         head = head.rstrip("\n") + "\n" if head.strip() else ""
     if enable:
-        parts = [AGENTS.strip().replace("~/.codex", shown_home())]
+        parts = [intro or AGENTS.strip().replace("~/.codex", shown_home())]
         if not os.path.exists(os.path.join(claude_dir(), ".main-branch-workflow.disabled")):
-            parts.append(shared_rule("MAIN-BRANCH-WORKFLOW.md").strip())
-        parts.append(shared_rule("AGENT-EFFICIENCY.md").strip())
-        block = BEGIN + "\n" + "\n\n".join(parts) + "\n" + END + "\n"
+            parts.append(rule("MAIN-BRANCH-WORKFLOW.md").strip())
+        parts.append(rule("AGENT-EFFICIENCY.md").strip())
+        block = begin + "\n" + "\n\n".join(parts) + "\n" + end + "\n"
         head = head + ("\n" if head else "") + block
     return head + ("\n" if head and rest else "") + rest or None
 
@@ -447,8 +451,7 @@ def check():
 
 
 def plans(projects, enable=True):
-    """What to do to each AGENTS.md, worked out before any file is written."""
-    return [(path, codex_agents.plan(path, TOOLS, enable)) for path in projects if os.path.isdir(path)]
+    return codex_agents.plans(projects, TOOLS, "dsh", enable)
 
 
 def main(argv):

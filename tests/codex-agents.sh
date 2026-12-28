@@ -14,7 +14,7 @@ total = good = 0
 HOME, MEM, P, REVIEWER = T + "/home", T + "/home/.drsg-memory", T + "/repo/demo", T + "/reviewer"
 MD, CLAUDE = P + "/AGENTS.md", P + "/CLAUDE.md"
 ENV = {"PATH": os.environ["PATH"], "HOME": HOME, "PYTHONDONTWRITEBYTECODE": "1", "GIT_CONFIG_NOSYSTEM": "1"}
-OUTDATED = "FAIL %s: kit rules missing or outdated; run setup.sh --project %s --codex" % (MD, P)
+OUTDATED = "FAIL %s: kit rules missing or outdated; run setup.sh --project %s" % (MD, P)
 
 
 def check(name, got, want):
@@ -95,6 +95,7 @@ check("H2 nothing meant for the other tool", [line for line in text.replace(TOOL
       if re.search(FOREIGN, line) and line != EVENT_LINE], [])
 check("H2 the code graph's names", [line for line in text.splitlines() if "Every call must" in line or "(start here)" in line],
       ['**Every call must pass `repo: "demo"`.** That also picks the plane, so never', "| who calls X / all of X at once | `graph_context` (start here) |"])
+check("H2 how to make them again", [line for line in text.splitlines() if "regenerate with" in line], ["<!-- regenerate with `setup.sh --project %s` -->" % P])
 check("H2 the archive rule", [line[:58] for line in text.splitlines() if line.startswith(("- 实施计划", "写这些归档文件"))],
       [("- 实施计划：`%s/reviews/demo/docs/superpowers/plans/`" % REVIEWER)[:58], "写这些归档文件用 `apply_patch`，不用 shell 的 heredoc 或重定向。带审核方仓库路径的 shell"[:58]])
 check("H3 one blank line between blocks", re.findall(r" -->\n(\n*)<!-- (?:drsg-memory|drsg-codegraph:begin|BEGIN)", text), ["\n"] * 3)
@@ -156,8 +157,8 @@ out = run("on", P)
 check("J4 no repository at all", [out[0], said(out)], [0, ["created %s; git does not ignore it" % MD]])
 
 # K: left alone, and why
-SAME = "it is the same file as CLAUDE.md; make it a file of its own; then run setup.sh --project %s --codex" % P
-BROKEN = "a kit marker in it is missing, repeated or out of order; repair it; then run setup.sh --project %s --codex" % P
+SAME = "it is the same file as CLAUDE.md; make it a file of its own; then run setup.sh --project %s" % P
+BROKEN = "a kit marker in it is missing, repeated or out of order; repair it; then run setup.sh --project %s" % P
 
 
 def refused(name, reason):

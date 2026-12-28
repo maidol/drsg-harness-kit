@@ -202,11 +202,14 @@ if tracked:
 PYEOF
 }
 
-# The same switches apply to the AGENTS.md of a project that uses Codex.
-refresh_codex() {
-  [ -f "$TOOLS_DIR/codex_config.py" ] || return 0
-  python3 "$TOOLS_DIR/codex_config.py" refresh ||
-    echo "   WARNING: Codex settings not refreshed (see above)" >&2
+# The same switches apply to the AGENTS.md of a project that uses Codex or dsh.
+refresh_agents() {
+  local script
+  for script in codex_config.py dsh_config.py; do
+    [ -f "$TOOLS_DIR/$script" ] || continue
+    python3 "$TOOLS_DIR/$script" refresh ||
+      echo "   WARNING: $script refresh failed (see above)" >&2
+  done
 }
 
 # Anchored on the last option rather than a line number: the header grows, and
@@ -243,7 +246,7 @@ if [ -n "$COMPACT_ACTION" ]; then
   fi
   [ -d "$COMPACT_PROJECT" ] || { echo "ERROR: project directory does not exist: $COMPACT_PROJECT" >&2; exit 1; }
   manage_compact_instructions "$COMPACT_PROJECT" "$COMPACT_ACTION"
-  refresh_codex
+  refresh_agents
   exit 0
 fi
 
@@ -272,7 +275,7 @@ elif result["warning"]:
 else:
     print("Superpowers docs " + ("disabled" if action == "off" else "enabled"))
 PYEOF
-  refresh_codex
+  refresh_agents
   exit 0
 fi
 

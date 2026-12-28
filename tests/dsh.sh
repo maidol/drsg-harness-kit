@@ -11,15 +11,22 @@ cat >"$T/drive.mjs" <<'JS'
 // drive.mjs <plugin> <steps as JSON>: a stand-in for dsh; prints what the plugin did.
 const [plugin, steps] = process.argv.slice(2)
 const { apply } = await import(plugin)
-const on = {}, out = [], services = {}
+const on = {}, out = [], services = {}, sessions = {}
 apply({ on: (event, listener) => { on[event] = listener }, get: name => services[name] })
+const instructions = value => out.push(['instructions', on['internal/config']({ runtime: { name: 'agent-instructions' } }, () => value)])
+if (!steps.includes('"instructions"')) { instructions({}); out.pop() }
 for (const [what, header, value] of JSON.parse(steps)) {
-  const agent = { session: { header }, inject: m => out.push(['inject', m.source.kind, m.role, m.content[0].text]) }
+  // What the model sees: a step's messages join it, compaction empties it.
+  const seen = sessions[JSON.stringify(header)] ??= { events: [], header, surface: { nodes: [] }, eventAt: at => seen.events[at] }
+  if (what === 'instructions') { instructions(header); continue }
+  if (what === 'compact') { seen.surface.nodes = []; continue }
+  const agent = { session: seen, inject: m => out.push(['inject', m.source.kind, m.role, m.content[0].text]) }
   if (what === 'created') out.push(['created', await on['agent/created']({ agent, source: value }) ?? null])
   if (what === 'throw') { agent.inject = () => { throw new Error('closed') }; await on['agent/created']({ agent, source: value }) }
   if (what === 'step') {
     const messages = value.map(([kind, text]) => ({ role: 'user', source: { kind }, content: [{ type: 'text', text }] }))
     const got = await on['agent/pre-step']({ agent, messages }, async () => ({ kind: 'enter', messages }))
+    for (const m of got.messages) seen.surface.nodes.push(seen.events.push({ data: m }) - 1)
     out.push(['step', got.messages.slice(value.length).map(m => [m.source.kind, m.content[0].text])])
   }
   if (what === 'tool') {
@@ -112,6 +119,7 @@ def config(*args, env=ENV):
 # C: configuration. A directory with only python3 in it: the machine's own node must not be found.
 os.makedirs(BIN)
 os.symlink(sys.executable, BIN + "/python3")
+os.symlink(shutil.which("git"), BIN + "/git")
 ENV["PATH"] = BIN
 NODE = "dsh needs Node 24.22.3 or later in 24, or 26.13.1 or later; `node` is "
 ERROR = "ERROR: nothing was set up for dsh: "
@@ -121,11 +129,13 @@ check("C1 node is not there", config("on", PROJ), (1, ERROR + NODE + "not there"
 for node in ("v24.16.0", "v24.22.2", "v25.9.0", "v26.13.0", "v22.99.0"):
     fake("node", node)
     check("C1 Node " + node, config("on", PROJ), (1, ERROR + NODE + node[1:]))
-check("C1 nothing was written", [get(PATCH), get(LIST), os.path.lexists(SKILL)], [None, None, False])
+check("C1 nothing was written", [get(PATCH), get(LIST), os.path.lexists(SKILL), get(PROJ + "/AGENTS.md")], [None, None, False, None])
 fake("node", "v26.13.1")
 check("C1 no memory layer", config("on", T + "/none"), (1, ERROR + T + "/none has no memory layer yet; run setup.sh --project first"))
 fake("node", "v24.22.3")
-check("C2 on", config("on", PROJ), (0, "updated " + PATCH))
+RULES, LONG = HOME + "/.dsh/AGENTS.md", [HOME + "/.dsh/drsg/AGENT-EFFICIENCY-%s.md" % name for name in ("TESTING", "OPERATIONS")]
+MD = PROJ + "/AGENTS.md"
+check("C2 on", config("on", PROJ), (0, "\n   ".join(["updated " + path for path in [PATCH, RULES] + LONG] + ["created %s; git does not ignore it" % MD])))
 URL = "http://127.0.0.1:%d/mcp" % server.server_port
 BLOCK = """# drsg-harness-kit:begin (written by setup.sh --dsh; changes in here are overwritten)
 - insert:
@@ -143,6 +153,24 @@ check("C2 the whole file", get(PATCH), BLOCK)
 check("C2 the skills dsh reads", os.readlink(SKILL) if os.path.islink(SKILL) else None, HOME + "/.claude/skills/codegraph")
 check("C2 on again, refresh, check", [config("on", PROJ), config("refresh"), config("uses", PROJ)[0], config("uses", OTHER)[0], config("check")],
       [(0, ""), (0, ""), 0, 1, (0, "ok   dsh configuration in place for 1 project(s)")])
+text = get(RULES) or ""
+check("R1 the shared rules, between markers", [text.splitlines()[:1] + text.splitlines()[-1:], re.findall(r"^#+ .*", text, re.M)[:3], "跨项目审核与授权" in text],
+      [["<!-- drsg-harness-kit:dsh:begin -->", "<!-- drsg-harness-kit:dsh:end -->"], ["## drsg-harness-kit in dsh", "# 主分支工作流", "## 在主工作区、当前检出的分支上工作"], False])
+OURS = "Rule files of other tools, such as `CLAUDE.md`, are not yours"
+check("R1 nothing meant for another agent", [line for path in [RULES] + LONG for line in (get(path) or "-").splitlines()
+      if re.search(r"[Cc]odex|~/\.claude|CLAUDE|/new", line) and OURS not in line], [])
+check("R1 files it names are there", sorted(set(re.findall(r"~/\.dsh/drsg/[\w-]+\.md", text))), sorted(path.replace(HOME, "~") for path in LONG if os.path.isfile(path)))
+BLOCKS = get(MD) or ""
+check("R2 the project's blocks, for any agent", [re.findall(r"^## .*", BLOCKS, re.M)[:1], "--codex" in BLOCKS], [["## Cross-project Events"], False])
+config("refresh")
+put(MD, BLOCKS.replace("an `Event`, not a `Fact`", "OLD"))
+put(LONG[0], "old\n")
+put(RULES, "mine\r\n" + text.replace("主分支", "x"))
+check("R3 the audit sees old rules", config("check"), (1, "\n".join(
+    ["FAIL %s: kit rules missing or outdated; %s" % (path, AGAIN) for path in (RULES, LONG[0])]
+    + ["FAIL %s: kit rules missing or outdated; run setup.sh --project %s" % (MD, PROJ)])))
+config("refresh")
+check("R3 refresh repairs them, the user's text stays", [get(RULES), get(MD), get(LONG[0]) != "old\n"], ["mine\r\n\n" + text, BLOCKS, True])
 put(PATCH, BLOCK.replace("codegraph-router", "old"))
 check("C3 the audit sees an old block", config("check"), (1, "FAIL %s: kit settings missing or outdated; %s" % (PATCH, AGAIN)))
 config("refresh")
@@ -160,6 +188,46 @@ check("C4 off, another project left", [get(PATCH), config("uses", PROJ)[0], conf
 put(MEM + "/codex.json", json.dumps({"projects": [PROJ]}))
 config("off", OTHER)
 check("C4 off, the last one; Codex keeps its skills", [get(PATCH), get(LIST), os.path.islink(SKILL), config("check")], [None, None, True, (0, "")])
+check("R4 off: only the user's text is left", [get(RULES), os.path.exists(HOME + "/.dsh/drsg"), get(MD), get(OTHER + "/AGENTS.md")],
+      ["mine\r\n", False, None, None])
+put(RULES, "x\n<!-- drsg-harness-kit:dsh:begin -->\nmine\n")
+check("R4 half a block: nothing is written", [config("on", PROJ), get(PATCH), get(LIST)],
+      [(1, "ERROR: nothing was written for dsh: a kit marker in AGENTS.md is missing, repeated or out of order"), None, None])
+os.unlink(RULES)
+
+
+def codex(*args):
+    return subprocess.run([sys.executable, TOOLS + "/codex_config.py"] + list(args), capture_output=True, env=ENV).returncode
+
+
+config("on", PROJ)
+codes, kept = [codex("on", PROJ)], []
+for turn, name in ((config, "off"), (config, "on"), (codex, "off")):
+    turn(name, PROJ)
+    kept.append(get(MD))
+config("off", PROJ)
+check("R4 the project's blocks stay until dsh and Codex are both off", [codes, kept, get(MD)], [[0], [BLOCKS] * 3, None])
+put(MEM + "/codex.json", json.dumps({"projects": [PROJ]}))
+shutil.copytree(TOOLS, MEM + "/tools")
+shutil.copytree(os.path.dirname(TOOLS) + "/claude", MEM + "/claude")
+os.unlink(MEM + "/codex.json")
+config("on", PROJ)
+put(PROJ + "/CLAUDE.md", "")
+
+
+def option(name):
+    subprocess.run(["bash", TOOLS + "/install.sh", name, PROJ], capture_output=True, env=dict(ENV, PATH=os.environ["PATH"]))
+    return "## Cross-project Events" in (get(MD) or "")
+
+
+check("R5 the switches of install.sh, with dsh alone", [option("--no-compact-instructions"), option("--compact-instructions")], [False, True])
+config("off", PROJ)
+for path in (MEM + "/tools", MEM + "/claude"):
+    shutil.rmtree(path)
+for path in (PROJ + "/CLAUDE.md", MD):
+    if os.path.exists(path):
+        os.unlink(path)
+put(MEM + "/codex.json", json.dumps({"projects": [PROJ]}))
 os.unlink(MEM + "/codex.json")
 MINE = "# mine\r\n- id: x\n  config: { a: 1 }\n\n- insert:\n    - id: y\n      name: z"
 put(PATCH, MINE, 0o600)
@@ -170,7 +238,7 @@ check("C5 off gives it back byte for byte", [get(PATCH) == MINE, os.path.lexists
 OWN = "- insert:\n    - id: m\n      name: q\n      config: { serverName: 'drsg', transport: stdio }\n"
 put(PATCH, OWN)
 check("C6 the user's own server stays", [config("on", PROJ), (get(PATCH) or "").count("serverName"), config("check")],
-      [(0, "updated %s\n   kept your own MCP server drsg; the kit's was not written" % PATCH), 2,
+      [(0, "\n   ".join(["updated " + path for path in [PATCH, RULES] + LONG] + ["kept your own MCP server drsg; the kit's was not written", "created %s; git does not ignore it" % MD])), 2,
        (0, "ok   note: %s has your own MCP server drsg; the kit's is not used" % PATCH)])
 config("off", PROJ)
 PLAIN = "it is not a plain list with its items at the start of a line"
@@ -184,6 +252,7 @@ config("on", PROJ)
 if os.path.isdir(HOME + "/.dsh"):
     shutil.copytree(HOME + "/.dsh", T + "/elsewhere")
     put(PATCH, "")
+config("refresh", env=dict(ENV, DSH_HOME=T + "/elsewhere"))
 check("C8 DSH_HOME", config("check", env=dict(ENV, DSH_HOME=T + "/elsewhere")), (0, "ok   dsh configuration in place for 1 project(s)"))
 put(LIST, json.dumps({"projects": [PROJ]}))
 
@@ -303,13 +372,29 @@ check("G5 another plugin's answer stays", drive(*[bash("git commit -m x", rest=r
 check("G5 a refusal comes before the question", short(drive(bash("cat %s && git commit -m x" % SECRET))[0]), "claude-config")
 check("G6 an unlisted project, no directory", drive(bash("git commit -m x", where=OTHER), tool("read", args={"file_path": SECRET}, where=OTHER), bash("git commit -m x", where=None)), [ALLOW] * 3)
 check("G6 nothing was logged", logged(), [])
+# R: rules the plugin adds, and the files dsh reads
+put(PROJ + "/CLAUDE.md", "@AGENTS.md\n")
+hello, sub = [["tool", "hello"]], {"origin": "subagent"}
+steps = drive(["step", session(PROJ), hello], ["step", session(PROJ), hello], ["compact", session(PROJ)], ["step", session(PROJ), []], ["step", session(PROJ), []],
+              ["step", session(PROJ, **sub), hello], ["step", session(OTHER), hello])
+check("R6 rules where CLAUDE.md imports AGENTS.md: once, again after compaction, for a sub-agent", [[kind for kind, _ in step[1]] for step in steps],
+      [["drsg-harness-kit-rules"], [], ["drsg-harness-kit-rules"], [], ["drsg-harness-kit-rules"], []])
+text = (steps[0][1] or [["", ""]])[0][1]
+check("R6 the same blocks", text.replace("Rules of this project, in addition to its AGENTS.md:\n\n", "") [:len(BLOCKS) - 1] + "\n", BLOCKS)
+os.unlink(PROJ + "/CLAUDE.md")
+check("R7 dsh reads no CLAUDE file, other names stay", drive(["instructions", {"maxBytes": 1}], ["instructions", {"instructionFileCandidates": ["AGENTS.md", "CLAUDE.md", "TEAM.md"], "localInstructionFileCandidates": ["AGENTS.local.md", "CLAUDE.local.md"]}]),
+      [["instructions", {"maxBytes": 1, "instructionFileCandidates": ["AGENTS.md"], "localInstructionFileCandidates": ["AGENTS.local.md"]}],
+       ["instructions", {"instructionFileCandidates": ["AGENTS.md", "TEAM.md"], "localInstructionFileCandidates": ["AGENTS.local.md"]}]])
+check("R7 nothing was logged", logged(), [])
+drive(["step", session(PROJ), []], ["step", session(PROJ), []], ["instructions", {}])
+check("R7 dsh changed and CLAUDE.md is still read: one line says so", logged(), ["Rules: CLAUDE.md is still read"])
 KIT = T + "/kit"
 shutil.copytree(TOOLS, KIT)
 PLUGIN = KIT + "/dsh-plugin.mjs"
 put(KIT + "/dsh-hook.py", "print('not json')\n")
 check("P5 an answer that is no JSON", [drive(["created", session(PROJ), "startup"], plugin=PLUGIN), logged()], [[["created", None]], ["SessionStart: unreadable answer"]])
 put(KIT + "/dsh-hook.py", "raise SystemExit(3)\n")
-check("P5 a hook that fails", [drive(["step", session(PROJ), [["user", "zebra"]]], plugin=PLUGIN), logged()], [[["step", []]], ["UserPromptSubmit: exit 3"]])
+check("P5 a hook that fails", [drive(["step", session(PROJ), [["user", "zebra"]]], plugin=PLUGIN), logged()], [[["step", []]], ["Rules: exit 3", "UserPromptSubmit: exit 3"]])
 UNCHECKED = ask("The kit could not check this command (see ~/.drsg-memory/logs/dsh.log). Run it?", "kit 没能检查这条命令（见 ~/.drsg-memory/logs/dsh.log），要运行吗？")
 check("G7 the guards do not run: only git and gh are asked about", [drive(
     bash("git status"), bash("gh repo view"), bash("ls"), tool("read", args={"file_path": "a"}), bash("git push", mode="danger-full-access"), plugin=PLUGIN), logged()],

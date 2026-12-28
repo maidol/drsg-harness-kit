@@ -1,10 +1,10 @@
-"""A project's AGENTS.md: the kit's project rules for Codex.
+"""A project's AGENTS.md: the kit's project rules for Codex and dsh, one set for both.
 
-The same blocks CLAUDE.md gets, worded for Codex, between the same markers.
+The same blocks CLAUDE.md gets, reworded, between the same markers.
 They are made from the kit's templates; CLAUDE.md is never a source. The only
 thing looked up in it is whether it pulls AGENTS.md in, because Claude Code
 would then read both sets. Such a project's AGENTS.md is left without them, and
-Codex gets them when a session starts: codex-hook.py runs this file for that.
+the session gets them instead: codex-hook.py and dsh-hook.py run this file for that.
 """
 import importlib.util
 import json
@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 
+import codex_project
 import codex_rules
 import superpowers_docs
 
@@ -95,7 +96,7 @@ def save(path, text):
 def plan(project, tools, enable):
     """(old text, new text, why it must stay as it is or None). Writes nothing."""
     path, other = os.path.join(project, "AGENTS.md"), os.path.join(project, "CLAUDE.md")
-    old, again = load(path), "; then run setup.sh --project %s --codex" % project
+    old, again = load(path), "; then run setup.sh --project %s" % project
     if os.path.islink(path) and not os.path.realpath(path).startswith(os.path.realpath(project) + os.sep):
         return old, old, "it links to a file outside the project" if enable else None
     if os.path.exists(path) and os.path.exists(other) and os.path.samefile(path, other):
@@ -146,17 +147,24 @@ def apply(project, planned):
     return ["updated %s%s" % (path, "; the change shows in git diff" if tracked else "")]
 
 
+def plans(projects, tools, other, enable=True):
+    """What to do to each AGENTS.md, worked out before any file is written. The blocks
+    stay where the `other` agent still uses them."""
+    kept = codex_project.projects(other)
+    return [(path, plan(path, tools, enable or path in kept)) for path in projects if os.path.isdir(path)]
+
+
 def check(project, tools):
     """What the audit reports for one project, or None."""
     old, new, blocked = plan(project, tools, True)
     path = os.path.join(project, "AGENTS.md")
     if blocked:
         return "%s has no current kit rules: %s" % (path, blocked)
-    return "%s: kit rules missing or outdated; run setup.sh --project %s --codex" % (path, project) if old != new else None
+    return "%s: kit rules missing or outdated; run setup.sh --project %s" % (path, project) if old != new else None
 
 
 def main():
-    """The SessionStart hook: the rules, where AGENTS.md must not hold them."""
+    """The rules, where AGENTS.md must not hold them: Codex's SessionStart hook, and dsh-plugin.mjs."""
     project = os.environ["CLAUDE_PROJECT_DIR"]
     # A resumed session still has the ones it started with.
     if json.load(sys.stdin).get("source") == "resume" or not imported(project):

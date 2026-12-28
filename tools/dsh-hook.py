@@ -18,6 +18,7 @@ import hook_run
 HERE = os.path.dirname(os.path.abspath(__file__))
 # event -> (scripts, seconds each may take); dsh-plugin.mjs waits a little longer
 SCRIPTS = {"SessionStart": (("templates/hooks/session_start.py",), 14),
+           "Rules": (("codex_agents.py",), 9),
            "UserPromptSubmit": (("templates/hooks/user_prompt.py",), 9),
            "PreToolUse": (("sensitive-file-read-guard.py", "templates/hooks/pre_tool_use.py",
                            "templates/hooks/superpowers-doc-guard.py"), 8)}
