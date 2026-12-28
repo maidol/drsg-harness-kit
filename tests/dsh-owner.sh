@@ -99,6 +99,21 @@ const act = {
     } finally { Date.now = now }
     out.push(['label', body.text, body.hint])
   },
+  // A compaction: what the model is asked, then what dsh notes. `error`: it did not work.
+  async compact(id, { error, command, purpose = 'compaction', summary = '' } = {}) {
+    const requests = [], chunks = [], { session } = agents.get(id)
+    const llm = { stream(options) {
+      const [...rest] = on['llm/stream'] ?? []
+      const next = () => rest.length ? rest.shift().call(llm, options, next)
+        : (requests.push(options.messages.map(m => m.content[0].text)), (async function* () { yield 'chunk' })())
+      return next()
+    } }
+    const messages = Object.freeze([{ role: 'user', content: [{ type: 'text', text: 'SUMMARIZE' }] }])
+    for await (const chunk of llm.stream(Object.freeze({ purpose, sessionId: id, messages }))) chunks.push(chunk)
+    if (!error) await emit('session/event', session, { type: 'compaction/summary', data: { summary: [{ type: 'reasoning', text: 'NOT-THIS' }, { type: 'text', text: summary }] } })
+    await emit('session/event', session, { type: 'compaction/end', data: { sourceCommandId: command, error } })
+    out.push(['compacted', requests, chunks])
+  },
   headless() { services.headlessStartup = {} },
   load() {
     apply({ on: (event, listener, options) => listen(event, listener, options, 'drsg-kit'), get: name => services[name], effect: start => { undo.push(start()) },
@@ -361,7 +376,8 @@ for name in ("node", "claude"):
         check("O5 a command run in dsh is nobody, and may not", done.stdout.strip(), "(0, None) (None, None) None refused")
     else:
         check("O5 the same below Claude Code alone finds that", "None" in done.stdout, False)
-check("O5 handoffs of others are not used up", asks("import compact_handoff; print(compact_handoff.read_only_session())", **as_session("second")), "True")
+check("O5 a session that may own Events takes part in handoffs, a headless one only among its kind",
+      [asks("import compact_handoff; print(compact_handoff.read_only_session())", **env) for env in (as_session("second"), dict(DRSG_HARNESS="dsh"))], ["False", "True"])
 second.kill()
 until(lambda: pollers() == [])
 events.clear()
@@ -757,6 +773,83 @@ ASKS = ["drsg-kit/lane?session=s%201", 3000]
 check("O13 the page's code shows the answer next to the title, and nothing without one", json.loads(page.stdout or "[]") or page.stderr[-300:],
       [True, "conversation.session.header.actions", *ASKS, ["span", "h", "lane:a"], *ASKS, None])
 web.kill()
+until(lambda: pollers() == [])
+# O14: compaction
+HANDOFFS = T + "/home/.local/share/drsg/compact-handoffs/" + hashlib.sha256(P.encode()).hexdigest()
+FIELDS = asks("import compact_handoff; print(compact_handoff.pre_compact_instructions(%r))" % P, DRSG_HARNESS="dsh")
+
+
+def record(sid):
+    return read("%s/%s.json" % (HANDOFFS, hashlib.sha256(sid.encode()).hexdigest()[:16]))
+
+
+def compact(sid, **how):
+    web.did.clear()
+    web.do("compact", sid, how)
+    return web.did[-1][1:]
+
+
+def briefed(sid):
+    """The kit's texts that go with the user's next message, by what they are."""
+    web.did.clear()
+    web.do("say", sid, "go on")
+    web.do("idle", sid)
+    return ["again" if "；来源 compact；" in part[1] else part[1] for part in web.did[-1][2]]
+
+
+os.rename(P + "/.drsg/lanes", T + "/lanes")   # no menu: these sessions have the default lane
+web = Web()
+for sid in ("a", "b", "child"):
+    os.makedirs(T + "/home/.dsh/sessions/--proj--/" + sid)
+    open(T + "/home/.dsh/sessions/--proj--/%s/session.v4.jsonl.zstd" % sid, "w").close()
+web.do("open", "a", P)
+web.do("open", "b", P)
+web.do("open", "child", P, "subagent", "a")
+web.do("open", "stranger", OTHER)
+check("O14 the summary is asked for the handoff fields, after all the rest",
+      [compact("a", error="x"), "[handoff:next]" in FIELDS, "<!--" in FIELDS], [[[["SUMMARIZE", FIELDS]], ["chunk"]], True, False])
+check("O14 no other request is changed", [compact("a", error="x", purpose="session-title"), compact("child", summary="CHILD"), compact("stranger", summary="OTHER")], [[[["SUMMARIZE"]], ["chunk"]]] * 3)
+check("O14 a compaction that failed, or a sub-agent's, leaves nothing", [briefed("a"), os.path.exists(HANDOFFS)], [["go on"], False])
+SUMMARY = "## 交接\n- 下一步要做的第一件事 [handoff:next]：WRITE-THE-TEST\n\n## Current Work\nSUMMARY-OF-A"
+compact("a", command="cmd-1", summary=SUMMARY)
+until(lambda: record("a"))
+check("O14 the handoff is saved", [record("a").get(key) for key in ("summary", "trigger", "transcript_path", "owner")],
+      [SUMMARY, "manual", T + "/home/.dsh/sessions/--proj--/a/session.v4.jsonl.zstd",
+       {"pid": web.pid, "start": int(open("/proc/%d/stat" % web.pid).read().rsplit(")", 1)[1].split()[19]), "lanes": ["*"], "session": "a"}])
+check("O14 the session gets its briefing again, once", [briefed("a"), briefed("a")], [["go on", "again"], ["go on"]])
+compact("a", summary=SUMMARY)
+check("O14 by itself, too", until(lambda: record("a").get("trigger") == "auto"), True)
+WAITING = "仍有 %d 个其他活跃会话的交接未消费"
+
+
+def begins(sid):
+    web.did.clear()
+    web.do("open", sid, P)
+    text = web.did[-1][2]
+    return ["SUMMARY-OF-A" in text, "WRITE-THE-TEST" in text, [n for n in (1, 2) if WAITING % n in text]]
+
+
+compact("b", summary="SUMMARY-OF-B")
+until(lambda: record("b"))
+check("O14 while they are open, another session only learns that they are there", begins("c"), [False, False, [2]])
+web.do("archive", "a")
+until(lambda: (record("a").get("owner") or {}).get("closed"))
+check("O14 archived: the next session has it, and the one after that does not", [begins("d"), begins("e"), record("a").get("consumed")], [[True, True, [1]], [False, False, [1]], True])
+web.kill()
+claude = subprocess.Popen(["sleep", "60"], env=ENV)   # not this test's own lanes
+CLAUDE = "import compact_handoff; print(compact_handoff.prepare_handoff(%r, 'startup', {})[0])" % P
+check("O14 dsh is gone: a session of Claude Code has the other one", "SUMMARY-OF-B" in asks(CLAUDE, EVENT_POLL_OWNER_PID=str(claude.pid)), True)
+shutil.rmtree(HANDOFFS, True)
+os.rename(T + "/lanes", P + "/.drsg/lanes")
+web = Web()
+web.do("open", "b", P)
+compact("b", summary="SUMMARY-OF-B")
+until(lambda: record("b"))
+web.kill()
+check("O14 one without Events keeps its handoff among its kind", [record("b").get("read_only"), "SUMMARY-OF-B" in asks(CLAUDE, EVENT_POLL_OWNER_PID=str(claude.pid)), "SUMMARY-OF-B" in asks(CLAUDE, DRSG_HARNESS="dsh")],
+      [True, False, True])
+shutil.rmtree(HANDOFFS, True)
+claude.kill()
 until(lambda: pollers() == [])
 # O7: headless, and failures
 web = Web(DRSG_DSH_SESSION="%d:h" % os.getpid())   # inherited from an outer dsh: not used

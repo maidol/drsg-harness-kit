@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url'
 
 const TOOLS = dirname(fileURLToPath(import.meta.url))
 const MEMORY = process.env.DRSG_MEM_DIR || join(homedir(), '.drsg-memory')
-const TIMEOUT = { SessionStart: 16000, Rules: 11000, UserPromptSubmit: 11000, PreToolUse: 10000, Wake: 7000, SessionEnd: 7000, Events: 10000, Lanes: 10000 }
+const TIMEOUT = { SessionStart: 16000, Rules: 11000, UserPromptSubmit: 11000, PreToolUse: 10000, Wake: 7000, SessionEnd: 7000, Events: 10000, Lanes: 10000,
+  PreCompact: 10000, PostCompact: 10000, Closed: 10000 }
 const CALL = 120000   // one call of an Event tool
 const RETRY = 60000   // after a poller that failed
 const GUARDED = new Set(['bash', 'read', 'read_image', 'grep', 'write', 'edit', 'apply_patch', 'mcp__codegraph__graph_cypher'])
@@ -89,7 +90,7 @@ const UNREAD = 'Event 正文暂时取不到；请使用 drsg-events 的 event_li
 /** The Event lanes of a session, '' for the default one. It has none while the user has not chosen. */
 const laneOf = new WeakMap()
 
-/** Sessions whose model has yet to be told: their briefing, or lanes that changed. */
+/** Sessions whose model has yet to be told: their briefing (again, after a compaction), or lanes that changed. */
 const opening = new WeakMap(), changed = new WeakSet()
 
 /** The lanes `dsh web` was started with; next to CLAUDECODE they are an outer Claude Code session's. */
@@ -368,6 +369,43 @@ function laneLabel(ctx) {
   })
 }
 
+/** Compaction, as in Claude Code: dsh's summary is asked for the kit's handoff fields as well, the next
+ * session finds it, and this one gets its briefing again. */
+function compaction(ctx) {
+  const extended = new WeakSet(), summaries = new WeakMap(), saved = new WeakSet()
+  const quiet = (event, ...args) => hook(event, ...args).catch(error => log(event, error.code ?? error.name))
+
+  ctx.on('llm/stream', function (options, next) {
+    const agent = options.purpose === 'compaction' && !extended.has(options) && ctx.agents.get(options.sessionId)
+    if (!agent || isSubagent(agent)) return next()
+    const runtime = this
+    return (async function* () {
+      let answer
+      try { answer = await hook('PreCompact', agent, {}) } catch (error) { log('PreCompact', error.code ?? error.name) }
+      if (!answer?.context) return yield* next()
+      // Another request, because this one is its caller's. What it begins with stays, and so does the cache.
+      const more = { ...options, messages: [...options.messages, { role: 'user', content: [{ type: 'text', text: answer.context }] }] }
+      extended.add(more)
+      yield* runtime.stream(more)
+    })()
+  }, { global: true, prepend: true })
+
+  ctx.on('session/event', guarded('PostCompact', (session, { type, data }) => {
+    if (type === 'compaction/summary') summaries.set(session, data.summary.filter(part => part.type === 'text').map(part => part.text).join('\n'))
+    if (type !== 'compaction/end' || data.error !== undefined) return
+    const agent = ctx.agents.get(session.header.id)
+    if (!agent || isSubagent(agent)) return
+    saved.add(agent)
+    quiet('PostCompact', agent, { trigger: data.sourceCommandId ? 'manual' : 'auto', compact_summary: summaries.get(session), ...owner(ctx, agent) })
+    opening.set(agent, quiet('SessionStart', agent, { source: 'compact', ...owner(ctx, agent) }))
+  }), { global: true })
+
+  // Until then its handoff is not for others. When all of dsh ends, they see that by themselves.
+  const closed = guarded('Closed', agent => { if (saved.delete(agent)) quiet('Closed', agent, {}) })
+  ctx.on('workspace/session-archived', ({ sessionId }) => closed(ctx.agents.get(sessionId)), { global: true })
+  ctx.on('agent/disposed', ({ agent }) => closed(agent))
+}
+
 /** Whether a session, or the one that started this sub-agent, works on an Event and the user has said
  * nothing since. */
 const forEvent = new WeakSet()
@@ -399,6 +437,7 @@ export function apply(ctx) {
   const openSession = guarded('Lanes', laneMenu)(ctx, polls, giveTools, begin) ?? begin
   guarded('Review', withoutReview)(ctx)
   guarded('Lanes', laneLabel)(ctx)
+  guarded('PreCompact', compaction)(ctx)
   let agentsOnly = false
   const noRules = new WeakSet()   // sessions whose project needs none added
 

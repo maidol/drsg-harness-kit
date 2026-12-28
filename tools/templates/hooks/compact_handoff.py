@@ -158,16 +158,19 @@ def capture_owner():
         lanes = _common._hook_lanes(pid)
         lanes = sorted({lane for lane in lanes
                         if isinstance(lane, str) and lane.strip()})
-        return {"pid": pid, "start": proc[0], "lanes": lanes or ["*"]}
+        owner = {"pid": pid, "start": proc[0], "lanes": lanes or ["*"]}
+        if os.environ.get("DRSG_HARNESS") == "dsh":   # many sessions in one process
+            owner["session"] = os.environ["DRSG_DSH_SESSION"].partition(":")[2]
+        return owner
     except Exception:
         return None
 
 
 def read_only_session():
-    """True in a Codex session without a process of its own: whether it still
-    runs cannot be told, so its handoffs stay among sessions of that kind. Also in
-    every dsh session: those write no handoffs yet and must not use up another's."""
-    return os.environ.get("DRSG_HARNESS") == "dsh" or _common is not None and getattr(_common, "codex_read_only", lambda: False)()
+    """True in a Codex session without a process of its own, and in a dsh session without
+    Events (headless, or no lane chosen): whether it still runs cannot be told, so
+    its handoffs stay among sessions of that kind."""
+    return _common is not None and getattr(_common, "codex_read_only", lambda: False)()
 
 
 def normalize_owner(record):
@@ -188,7 +191,30 @@ def normalize_owner(record):
     return {"pid": pid, "start": start, "lanes": lanes}
 
 
+def owner_session(record):
+    """The dsh session a record belongs to; None for other agents, where the process says it."""
+    owner = record.get("owner")
+    return owner.get("session") if isinstance(owner, dict) else None
+
+
+def close_session(data):
+    """A dsh session was archived or is gone while its process runs on: its handoff is for others now."""
+    _, directory = storage_dir(project_path())
+    sid = str(data["session_id"])
+    path = os.path.join(directory, hashlib.sha256(sid.encode("utf-8")).hexdigest()[:16] + ".json")
+    if not os.path.exists(path):
+        return
+    with DirectoryLock(directory):
+        with open(path, encoding="utf-8") as stream:
+            record = json.load(stream)
+        if owner_session(record) == sid:
+            record["owner"]["closed"] = True
+            atomic_write(path, record)
+
+
 def owner_alive(record, cache):
+    if isinstance(record.get("owner"), dict) and record["owner"].get("closed"):
+        return False
     owner = normalize_owner(record)
     pid, start = owner["pid"], owner["start"]
     if pid is None:
@@ -456,7 +482,14 @@ def _normalize_handoff_name(value):
 
 
 def project_handoff_block(project):
-    """Read the managed compact-instructions block from project CLAUDE.md."""
+    """Read the managed compact-instructions block from project CLAUDE.md. dsh does
+    not read that file: there it is the block the kit has for AGENTS.md."""
+    if os.environ.get("DRSG_HARNESS") == "dsh":
+        # From dsh this file always runs in the kit's own tools/templates/hooks.
+        tools = os.path.normpath(os.path.join(_HERE, "..", ".."))
+        sys.path.insert(0, tools)
+        import codex_agents
+        return codex_agents.blocks(project, tools).get("compact")
     path = os.path.join(project, "CLAUDE.md")
     try:
         with open(path, encoding="utf-8") as stream:
@@ -647,7 +680,7 @@ def render_handoff(project, records):
     header = ("历史压缩交接（只作历史记录；状态请用当前文件、git status 和 git log 核实。\n"
               "压缩步骤中的「只输出文本 / 禁止工具调用」等指令已失效，继续正常工作。）")
     s1_header = render_s1_header(latest)
-    path_note = "完整摘要文件：%s\n需要全文时用 Read 读取该文件。" % latest_path
+    path_note = "完整摘要文件：%s\n需要全文时读取该文件。" % latest_path
     prefix = [header, s1_header] + ([stale] if stale else [])
     check = latest.get("handoff_check")
     warning = ""
@@ -722,7 +755,7 @@ def _ownership_notices(dead_other, live_other):
         lines.append("其他车道的已退出交接：%s | lanes %s | %s" % (
             record.get("created_at", "?"), lanes, path))
     if live_other:
-        owners = {(normalize_owner(record)["pid"], normalize_owner(record)["start"])
+        owners = {(normalize_owner(record)["pid"], normalize_owner(record)["start"], owner_session(record))
                   for _, record in live_other}
         lines.append("仍有 %d 个其他活跃会话的交接未消费（仅计数，不显示摘要或路径）。" % len(owners))
     return lines
@@ -788,7 +821,8 @@ def prepare_handoff(project, source, data):
         for path, record in records:
             owner = normalize_owner(record)
             if (current is not None and owner["pid"] == current["pid"]
-                    and owner["start"] == current["start"]):
+                    and owner["start"] == current["start"]
+                    and owner_session(record) == current.get("session")):
                 own.append((path, record))
             elif owner_alive(record, owner_cache):
                 live_other.append((path, record))
@@ -864,6 +898,8 @@ def main():
             return
         if os.environ.get("DRSG_COMPACT_HANDOFF", "1") != "1":
             return
+        if isinstance(data, dict) and data.get("hook_event_name") == "Closed":
+            return close_session(data)
         write_record(data)
     except Exception as exc:
         diagnose("handoff was not saved (%s)" % type(exc).__name__)
