@@ -156,12 +156,12 @@ project, user = map(pathlib.Path, sys.argv[1:])
 local = json.loads((project / '.claude/settings.local.json').read_text())
 global_settings = json.loads((user / 'settings.json').read_text())
 expected = {'mcp__drsg-events__' + name for name in (
-    'event_list', 'event_post', 'event_reply', 'event_done', 'event_take',
+    'event_list', 'event_post', 'event_reply', 'event_fetch', 'event_done', 'event_take',
     'commit_auth_post', 'commit_auth_apply')}
 actual = [x for x in local['permissions']['allow'] if x.startswith('mcp__drsg-events')]
 policies = [x for x in global_settings['autoMode']['allow']
             if x.startswith('(drsg-harness-kit temporary-workspace) ')]
-valid = (set(actual) == expected and len(actual) == 7
+valid = (set(actual) == expected and len(actual) == 8
          and global_settings['permissions']['allow'].count('Edit(//tmp/**)') == 1
          and len(policies) == 1)
 print('yes' if valid else 'no')

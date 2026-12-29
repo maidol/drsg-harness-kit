@@ -115,14 +115,14 @@ and lanes the plugin runs `event-poller.py` for the one opened first. When that 
 until the session is idle and sends it a fixed message; `event-wake-relay.py` adds the text of the Events when the
 message arrives, or the plugin drops it. An archived or closed session gives the lease back, and the next one takes over.
 
-The plugin also gives each of these sessions the tools `event_list`, `event_post`, `event_reply`, `event_done`,
-`event_take` and `commit_auth_apply`, under the names they have in Claude Code (`mcp__drsg-events__…`). It takes their
+The plugin also gives each of these sessions the tools `event_list`, `event_post`, `event_reply`, `event_fetch`,
+`event_done`, `event_take` and `commit_auth_apply`, under the names they have in Claude Code (`mcp__drsg-events__…`). It takes their
 descriptions from `mcp_events.py` and runs that script for each call. It is not entered in dsh as an MCP server,
 because dsh would start one for all sessions and not tell it which one calls. `event_done` and `commit_auth_apply`
 work only in the session that owns the Event's lane; the stop button does not interrupt `commit_auth_apply`. After a
 wake-up, and until the user writes something, a command that commits, pushes or opens a pull request is asked about
 under automatic review as well: dsh's reviewer may take the words of an Event for the user's.
-The six tools themselves run in Auto review without the reviewer, as they do in Codex: it takes only the user's own words
+The seven tools themselves run in Auto review without the reviewer, as they do in Codex: it takes only the user's own words
 for consent, so every reply to an Event would wait for a click. The checks of the tools stay: only the session that owns the lane
 closes and commits, and `commit_auth_apply` compares reviewer, branch, parent, files and tree. In that mode a hook of the
 experimental `hooks-claude-code` or `hooks-codex` package does not see these calls either.
@@ -253,8 +253,8 @@ memory daemon, not by this repository.
 `--no-skills`) merge `Edit(//tmp/**)` and a marked `autoMode.allow` policy into
 user `settings.json` under `CLAUDE_CONFIG_DIR` (default `~/.claude`). Project
 installation merges exact allow entries into `.claude/settings.local.json`:
-seven `mcp__drsg-events__` tools (`event_list`, `event_post`, `event_reply`,
-`event_done`, `event_take`, `commit_auth_post`, `commit_auth_apply`) and 20
+eight `mcp__drsg-events__` tools (`event_list`, `event_post`, `event_reply`,
+`event_fetch`, `event_done`, `event_take`, `commit_auth_post`, `commit_auth_apply`) and 20
 read-only code-graph tools, which auto mode then runs without asking its
 classifier: fourteen `mcp__drsg-watch__` tools (`affected`, `attachments`,
 `context`, `describe`, `describe_plane`, `fathom`, `get_node`, `history`,
@@ -770,6 +770,26 @@ python3 ~/.drsg-memory/tools/event.py post box:/path/to/project "please look at 
 - `setup.sh --all-projects` and the audit take only the projects of the machine
   they run on.
 
+### Files that go with an Event
+
+On another machine the path in `ref` leads nowhere, so files can travel along
+(`event_files.py`, as `EventFile` nodes next to the Event):
+
+- `event_post` and `event_reply` take `attach` (text files or directories of this
+  project, at most 20 files of 1 MiB). For a recipient on another machine, files of this project that
+  `ref` names are attached without asking.
+- `candidate: {"files": [...], "force_paths": [...]}` sends the uncommitted state of
+  those files for review: the tree on top of HEAD and a Git pack with what no remote
+  has (at most 16 MiB). Nothing is staged.
+- Files that may hold credentials, and text that looks like one, are refused in both; for
+  a candidate also in the commits below it that no remote has. Like the
+  other checks for secrets it goes by names and shapes, so it can miss one.
+- The recipient calls `event_fetch(event_key)`. Documents land in
+  `.drsg/inbox/<event-key>/`. For a candidate it passes `repo`, a clone on its own
+  machine: only Git objects are added there, and the answer names the `git diff` and
+  `git archive` commands for that tree.
+- Closing the Event deletes its files from the daemon, so fetch first.
+
 ## MCP Event listing (`event_list`)
 
 `event_list` accepts an optional integer `limit` from 1 to 200. For `status="all"`, the default is 20 newest Events. It first runs a bounded count query with the same recipient filter, then fetches at most `limit` rows. When the count is available and more rows exist, it appends `另有 N 条未列出，传 limit 看更多`. If the count query fails or returns a non-integer, it fetches `limit+1` rows and, when truncated, appends `还有更多未列出，传 limit 看更多` without a number. The count uses the daemon's supported `count(*)` projection.
@@ -833,6 +853,13 @@ Turn the tools on (replace the path with your reviewer project):
 ```bash
 ! printf '{"reviewer": "%s"}\n' /path/to/reviewer-project > ~/.drsg-memory/commit-auth.json
 ```
+
+With reviewer and executor on two machines, both have this file with the same line:
+the reviewer project as the memory stores it, `/path/to/reviewer-project` when it is
+next to the daemon and `box:/path/to/reviewer-project` when it is on `box`.
+`commit_auth_post` then also needs `repo`, the clone `event_fetch` put the candidate
+into: tree, parent and file list are checked there, and branch and HEAD by
+`commit_auth_apply` on the executor's machine.
 
 To let an authorized commit go through without a permission prompt, allow only
 the apply tool in `~/.claude/settings.json`. Bash `git commit` keeps its `ask`

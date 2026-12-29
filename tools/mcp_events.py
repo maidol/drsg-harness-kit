@@ -110,6 +110,17 @@ TOOLS = [
                          "default": "handoff"},
                 "ref": {"type": "string", "description":
                         "Optional pointer — a doc path, commit or issue."},
+                "attach": {"type": "array", "items": {"type": "string"},
+                           "description": "Text files or directories of this project to send to a recipient on "
+                           "another machine: it gets them with event_fetch. A file of this project that "
+                           "`ref` names is attached by itself then."},
+                "candidate": {
+                    "type": "object", "additionalProperties": False, "description":
+                        "Send the uncommitted state of these files for review on another machine. The "
+                        "tree is computed from HEAD with a temporary index; nothing is staged.",
+                    "properties": {"files": {"type": "array", "items": {"type": "string"}},
+                                   "force_paths": {"type": "array", "items": {"type": "string"}}},
+                    "required": ["files"]},
                 "reply_to": {"type": "string", "description":
                              "Event key this post is replying to."},
                 "supersedes": {"type": "string", "description":
@@ -167,10 +178,40 @@ TOOLS = [
                 "event_key": {"type": "string", "description": "Key of the incoming Event being answered, not your own outgoing dispatch."},
                 "summary": {"type": "string", "description": "One-line reply; first 80 characters reach the recipient."},
                 "kind": {"type": "string", "enum": ["handoff", "notice"], "default": "notice"},
-                "ref": {"type": "string", "description": "Optional document, commit or issue pointer."}
+                "ref": {"type": "string", "description": "Optional document, commit or issue pointer."},
+                "attach": {"type": "array", "items": {"type": "string"},
+                           "description": "Text files or directories of this project to send to a recipient on "
+                           "another machine: it gets them with event_fetch. A file of this project that "
+                           "`ref` names is attached by itself then."},
+                "candidate": {
+                    "type": "object", "additionalProperties": False, "description":
+                        "Send the uncommitted state of these files for review on another machine. The "
+                        "tree is computed from HEAD with a temporary index; nothing is staged.",
+                    "properties": {"files": {"type": "array", "items": {"type": "string"}},
+                                   "force_paths": {"type": "array", "items": {"type": "string"}}},
+                    "required": ["files"]},
             },
             "required": ["event_key", "summary"]
         }
+    },
+    {
+        "name": "event_fetch",
+        "description": (
+            "Get the files that came with an Event addressed to this project, before "
+            "it is closed: closing deletes them. Documents are written to "
+            ".drsg/inbox/<event-key>/ here. For a candidate pass `repo`, a clone of the "
+            "same repository on this machine: its Git objects are added there, no "
+            "branch, index or file of that clone changes, and the answer names the "
+            "commands to read and test it."),
+        "inputSchema": {
+            "type": "object", "additionalProperties": False,
+            "properties": {
+                "event_key": {"type": "string"},
+                "repo": {"type": "string", "description":
+                         "Absolute directory of the local clone, for a candidate."},
+            },
+            "required": ["event_key"],
+        },
     },
     {
         "name": "commit_auth_post",
@@ -192,6 +233,9 @@ TOOLS = [
                 "files": {"type": "array", "items": {"type": "string"}},
                 "force_paths": {"type": "array", "items": {"type": "string"}},
                 "message": {"type": "string"},
+                "repo": {"type": "string", "description":
+                         "Only for a recipient on another machine: the local clone that "
+                         "event_fetch put the candidate into."},
             },
             "required": ["recipient", "tree", "parent", "target_branch", "files",
                          "force_paths", "message"],
@@ -547,31 +591,36 @@ def _configured_reviewer():
         raise ValueError("commit authorization tools are off: %s is not readable JSON"
                          % COMMIT_AUTH_CONFIG) from None
     reviewer = data.get("reviewer") if isinstance(data, dict) else None
-    if not isinstance(reviewer, str) or not os.path.isabs(reviewer):
+    if not isinstance(reviewer, str) or not os.path.isabs(ev.split_address(reviewer)[1]):
         raise ValueError('commit authorization tools are off: %s must be '
                          '{"reviewer": "<absolute project path>"}' % COMMIT_AUTH_CONFIG)
-    return os.path.realpath(reviewer)
+    return ev.canon_path(reviewer)
 
 
 def _commit_auth_post(args, proj, token):
     required = {"recipient", "tree", "parent", "target_branch", "files", "force_paths", "message"}
-    if not isinstance(args, dict) or set(args) != required:
+    if not isinstance(args, dict) or set(args) - {"repo"} != required:
         raise ValueError("commit_auth_post requires recipient, tree, parent, target_branch, "
                          "files, force_paths, and message only")
-    if os.path.realpath(proj) != _configured_reviewer():
+    if ev.address(proj) != _configured_reviewer():
         raise ValueError("commit_auth_post may only run in the configured reviewer project")
     recipient = args["recipient"]
-    if not isinstance(recipient, str) or not os.path.isabs(recipient):
+    if not isinstance(recipient, str) or not os.path.isabs(ev.split_address(recipient)[1]):
         raise ValueError("recipient must be an absolute directory path")
-    target = os.path.abspath(os.path.normpath(recipient))
-    if os.path.realpath(target) == os.path.realpath(proj):
+    if ev.canon_path(recipient) == ev.address(proj):
         raise ValueError("recipient must be another project")
     auth = _validate_commit_fields({key: args[key] for key in COMMIT_AUTH_FIELDS})
-    pid = ev.project_id(target, token)
+    target, pid = ev.find_project(recipient, token)
     if pid is None:
         raise ValueError("no Project node with path %s" % target)
 
     steps = []
+    if ev.is_remote(target):
+        _check_remote_candidate(args.get("repo"), auth, steps)
+        return _send_commit_auth(target, pid, auth, proj, token, steps)
+    if args.get("repo") is not None:
+        raise ValueError("repo is only for a recipient on another machine")
+    target = ev.split_address(target)[1]
     repo = _repo_root(target, steps)
     _check_paths_stay_in_repo(repo, auth["files"])
     _git_step(repo, ["cat-file", "-e", auth["parent"] + "^{commit}"], steps,
@@ -591,12 +640,30 @@ def _commit_auth_post(args, proj, token):
     if calculated != auth["tree"]:
         raise ValueError("recomputed tree does not match authorization")
     steps.append("recomputed tree matches authorization")
+    return _send_commit_auth(ev.address(target), pid, auth, proj, token, steps)
 
+
+def _check_remote_candidate(repo, auth, steps):
+    """The recipient's repository is out of reach, but a tree is named by its content:
+    when the local clone holds it and it differs from the parent in exactly the listed
+    files, that is what was reviewed. Its machine checks the branch, HEAD and the tree
+    of its own files again before it commits (_commit_auth_apply)."""
+    if not isinstance(repo, str) or not os.path.isabs(repo):
+        raise ValueError("the recipient is on another machine: pass repo, the local clone that "
+                         "event_fetch put the candidate into")
+    repo = _repo_root(repo, steps)
+    if ev.files().changed(repo, auth["parent"], auth["tree"]) != sorted(auth["files"]):
+        raise ValueError("files is not exactly what the tree changes")
+    steps.append("the tree is in the local clone and changes exactly the listed files; "
+                 "branch and HEAD are checked by commit_auth_apply on the other machine")
+
+
+def _send_commit_auth(target, pid, auth, proj, token, steps):
     summary = "验收通过并授权提交：tree " + auth["tree"][:12]
     ref = "目标分支：%s\nCommit details are stored in structured Event properties." % auth["target_branch"]
     result = ev.post(
         target, pid, summary, "handoff", ref,
-        os.path.basename(proj), token, from_path=proj,
+        os.path.basename(proj), token, from_path=ev.address(proj),
         commit_authorization=auth)
     return "posted %s to %s\n%s" % (
         result["key"], target, "\n".join(steps))
@@ -618,7 +685,7 @@ def _load_commit_auth(event_key, proj, token, reviewer):
     if props.get("kind") != "handoff":
         raise ValueError("authorization Event kind must be handoff")
     sender = props.get("from_path")
-    if not isinstance(sender, str) or os.path.realpath(sender) != reviewer:
+    if not isinstance(sender, str) or ev.canon_path(sender) != reviewer:
         raise ValueError("authorization Event was not sent by the configured reviewer project")
     auth = _validate_commit_fields({
         key: props[key] for key in COMMIT_AUTH_FIELDS if key in props})
@@ -628,7 +695,7 @@ def _load_commit_auth(event_key, proj, token, reviewer):
     res = ev.rpc("plane.cypher", {"plane": ev.PLANE,
         "query": ("MATCH (p:Project)<-[:NOTIFY]-(e:Event) "
                   "WHERE p.path = $path AND key(e) = $key RETURN e"),
-        "params": {"path": proj, "key": event_key}}, token)
+        "params": {"path": ev.address(proj), "key": event_key}}, token)
     linked = res.get("nodes", [])
     if (len(linked) != 1 or "Event" not in (linked[0].get("labels") or [])
             or linked[0].get("external_key") != event_key):
@@ -757,8 +824,103 @@ def _commit_auth_apply(args, proj, token):
     return "commit_auth_apply completed\n" + "\n".join(steps)
 
 
+def _sensitive():
+    """category() of the sensitive-file guard; without it no file is sent."""
+    spec = importlib.util.spec_from_file_location(
+        "sensitive_guard", os.path.join(HERE, "sensitive-file-read-guard.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.category
+
+
+def _to_send(args, proj, target):
+    """The keyword arguments of post() for `attach`, `candidate` and, when the
+    recipient is on another machine, the files that `ref` names."""
+    given = args.get("attach") or []
+    if not isinstance(given, list) or any(not isinstance(path, str) or not path for path in given):
+        raise ev.FieldRejected("attach", "attach must be a list of paths", "invalid_argument")
+    given = [os.path.join(proj, path) for path in given]
+    if ev.is_remote(target):
+        there = {os.path.realpath(path) for path in given}
+        given += [path for path in ev.files().named_in(args.get("ref"), os.path.realpath(proj))
+                  if not any(path == other or path.startswith(other + os.sep) for other in there)]
+    try:
+        docs = ev.files().documents(ev.check_secrets, proj, given, _sensitive()) if given else []
+        return {"docs": docs, "candidate": _candidate(args["candidate"], proj) if args.get("candidate") else None}
+    except ValueError as exc:
+        field = "candidate" if args.get("candidate") and not given else "attach"
+        raise ev.FieldRejected(field, str(exc), "invalid_argument", str(exc)) from None
+
+
+def _candidate(given, proj):
+    """The uncommitted state of `files` as a tree on HEAD, with a pack of its objects."""
+    if not isinstance(given, dict) or not {"files"} <= set(given) <= {"files", "force_paths"}:
+        raise ValueError("candidate takes files and force_paths only")
+    paths = _validate_paths(given["files"], "files")
+    force = _validate_paths(given.get("force_paths") or [], "force_paths", allow_empty=True)
+    if not set(force).issubset(paths):
+        raise ValueError("force_paths must be a subset of files")
+    repo = _repo_root(proj)
+    _check_paths_stay_in_repo(repo, paths)
+    parent = _git(repo, ["rev-parse", "HEAD"])
+    with tempfile.TemporaryDirectory(prefix="drsg-candidate-") as temp_dir:
+        env = _git_environment(os.path.join(temp_dir, "index"))
+        _git(repo, ["read-tree", parent], env)
+        _add_paths(repo, paths, force, env)
+        tree = _git(repo, ["write-tree"], env)
+    if ev.files().changed(repo, parent, tree) != sorted(paths):
+        raise ValueError("files has paths that do not differ from HEAD")
+    ev.files().refuse_secrets(ev.check_secrets, repo, tree, parent, _sensitive())
+    return {"tree": tree, "parent": parent, "branch": _git(repo, ["branch", "--show-current"]),
+            "files": paths, "force_paths": force, "pack": ev.files().pack(repo, tree, parent)}
+
+
+def _event_fetch(args, proj, token):
+    if not isinstance(args.get("event_key"), str) or set(args) - {"event_key", "repo"}:
+        raise ValueError("event_fetch takes event_key and repo only")
+    key = args["event_key"]
+    res = ev.rpc("plane.cypher", {"plane": ev.PLANE,
+        "query": ("MATCH (p:Project)<-[:NOTIFY]-(e:Event) "
+                  "WHERE p.path = $path AND key(e) = $key RETURN e"),
+        "params": {"path": ev.address(proj), "key": key}}, token)
+    if len(res.get("nodes", [])) != 1:
+        raise ValueError("no Event of this project has that key")
+    props = res["nodes"][0].get("properties") or {}
+    if not props.get("attached"):
+        return "nothing came with this Event"
+    if props.get("status") != "open":
+        raise ValueError("the Event is closed, and its files went with that; ask the sender to send them again")
+    docs, candidate = ev.files().load(ev.rpc, ev.PLANE, key, token)
+    if len(docs) + bool(candidate) != props["attached"]:
+        raise ValueError("%d of %d files arrived; ask the sender to send them again"
+                         % (len(docs) + bool(candidate), props["attached"]))
+    lines = []
+    if docs:
+        lines += ["%d document(s), <path at the sender> -> <path here>:" % len(docs)]
+        lines += ["  %s -> %s" % (name, path) for name, path in ev.files().save(proj, key, docs)]
+    if candidate:
+        lines += ["candidate: tree %s" % candidate["tree"], "  parent %s" % candidate["parent"],
+                  "  branch %s" % (candidate["branch"] or "(detached)"), "  files %s" % json.dumps(candidate["files"]),
+                  "  force_paths %s" % json.dumps(candidate["force_paths"])]
+        repo = args.get("repo")
+        if not repo:
+            lines.append("  not unpacked: call event_fetch again with repo=<a clone of that repository here>")
+        else:
+            if not os.path.isabs(repo):
+                raise ValueError("repo must be an absolute directory")
+            repo = _repo_root(repo)
+            ev.files().unpack(repo, candidate)
+            lines += ["  its objects are in %s; no branch, index or file there changed" % repo,
+                      "  read:  git -C %s diff %s %s" % (repo, candidate["parent"], candidate["tree"]),
+                      "  test:  git -C %s archive %s | tar -x -C <empty directory>" % (repo, candidate["tree"])]
+    return "\n".join(lines)
+
+
 def call_tool(name, args, token):
     proj = _project_dir()
+    if name == "event_fetch":
+        return _event_fetch(args, proj, token)
+
     if name == "commit_auth_post":
         return _commit_auth_post(args, proj, token)
 
@@ -766,10 +928,10 @@ def call_tool(name, args, token):
         return _commit_auth_apply(args, proj, token)
 
     if name == "event_reply":
-        allowed = {"event_key", "summary", "kind", "ref"}
+        allowed = {"event_key", "summary", "kind", "ref", "attach", "candidate"}
         extra = sorted(set(args) - allowed)
         if extra:
-            raise ev.FieldRejected("arguments", "event_reply accepts only event_key, summary, kind and ref", "unexpected_field")
+            raise ev.FieldRejected("arguments", "event_reply accepts only event_key, summary, kind, ref, attach and candidate", "unexpected_field")
         for field in ("event_key", "summary"):
             if not isinstance(args.get(field), str) or not args[field]:
                 raise ev.FieldRejected(field, "event_reply requires a non-empty string", "invalid_argument")
@@ -778,7 +940,8 @@ def call_tool(name, args, token):
         if args.get("ref") is not None and not isinstance(args["ref"], str):
             raise ev.FieldRejected("ref", "ref must be a string", "invalid_argument")
         return ev.reply(args["event_key"], args["summary"], args.get("kind") or "notice",
-                        args.get("ref") or "", ev.address(proj), token)
+                        args.get("ref") or "", ev.address(proj), token,
+                        lambda target: _to_send(args, proj, target))
 
     if name == "event_post":
         for field in ("recipient", "summary"):
@@ -816,7 +979,8 @@ def call_tool(name, args, token):
                     symbols=args.get("symbols"), verb=args.get("verb"),
                     plane=args.get("plane"), from_path=me,
                     reply_to=args.get("reply_to") or None,
-                    supersedes=args.get("supersedes") or None),
+                    supersedes=args.get("supersedes") or None,
+                    **_to_send(args, proj, target)),
             target)
 
     if name == "event_list":

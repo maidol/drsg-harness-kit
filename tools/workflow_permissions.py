@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 EVENT_ALLOW = tuple('mcp__drsg-events__' + name for name in (
-    'event_list', 'event_post', 'event_reply', 'event_done', 'event_take',
+    'event_list', 'event_post', 'event_reply', 'event_fetch', 'event_done', 'event_take',
     'commit_auth_post', 'commit_auth_apply'))
 # Read-only code-graph tools; auto mode does not send allowed calls to its classifier.
 # Left out: cypher, query and graph_cypher can write; search and hybrid send the query

@@ -168,14 +168,14 @@ try:
         said = context(session.hook("SessionStart", "ro", source="startup"))
         check("O1 %s is read-only, and says how to change that" % name,
               ["请用户改用 codex --no-daemon 启动" in said, pollers(), session.tool("event_done", key="x")],
-              [True, 0, (["event_list", "event_post", "event_reply"],
+              [True, 0, (["event_fetch", "event_list", "event_post", "event_reply"],
                          "ValueError: event_done is not available in this Codex session; it needs one started with codex --no-daemon")])
         session.kill()
 
     outer = Session("claude")   # no process named codex between it and the hook
     said = context(outer.hook("SessionStart", "ro", source="startup"))
     check("O1 a Claude Code process is never taken for the Codex session",
-          ["请用户改用 codex --no-daemon 启动" in said, pollers(), len(outer.tool("event_list")[0])], [True, 0, 3])
+          ["请用户改用 codex --no-daemon 启动" in said, pollers(), len(outer.tool("event_list")[0])], [True, 0, 4])
     outer.kill()
 
     # Waking an idle session
@@ -229,7 +229,7 @@ try:
     b.hook("SessionStart", "b1", source="startup")
     tools, said = b.tool("event_done", key="e4")
     check("O8 a second session cannot close it", [tools, said.split(" (")[0], events["e4"]["properties"]["status"]],
-          [["commit_auth_apply", "event_done", "event_list", "event_post", "event_reply", "event_take"],
+          [["commit_auth_apply", "event_done", "event_fetch", "event_list", "event_post", "event_reply", "event_take"],
            "RuntimeError: refused: this session is not the Event owner of %s" % P, "open"])
     check("O8 the owner can", [a.tool("event_done", key="e4")[1], events["e4"]["properties"]["status"]], ["e4 done", "done"])
     check("O8 authorizing others stays off", a.tool("commit_auth_post")[1],

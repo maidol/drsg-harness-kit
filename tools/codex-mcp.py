@@ -17,7 +17,7 @@ import sys
 
 import codex_project
 
-ALLOWED = ("event_list", "event_post", "event_reply")
+ALLOWED = ("event_list", "event_post", "event_reply", "event_fetch")
 # Only for a session that may own Events (codex_owner).
 OWNER = ("event_done", "event_take", "commit_auth_apply")
 

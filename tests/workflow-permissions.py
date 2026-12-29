@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = Path(os.environ.get('WORKFLOW_PERMISSIONS_SCRIPT', ROOT / 'tools/workflow_permissions.py'))
-TOOLS = ('event_list', 'event_post', 'event_reply', 'event_done', 'event_take',
+TOOLS = ('event_list', 'event_post', 'event_reply', 'event_fetch', 'event_done', 'event_take',
          'commit_auth_post', 'commit_auth_apply')
 EVENTS = ['mcp__drsg-events__' + name for name in TOOLS]
 READONLY = [

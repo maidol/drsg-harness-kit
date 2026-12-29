@@ -140,7 +140,7 @@ check("T4 an ordinary command", hook("PreToolUse", PROJ, tool_name="Bash", tool_
 replies = mcp(PROJ + "/sub", {"method": "tools/list"}, call("event_done", key="evt-1", force=True),
               call("commit_auth_apply", event_key="evt-1"), call("event_list"))
 tools, done, auth, listed = replies if len(replies) == 4 else [{"tools": [], "isError": None, "content": [{"text": ""}]}] * 4
-check("T5 the tools offered", sorted(t["name"] for t in tools["tools"]), ["event_list", "event_post", "event_reply"])
+check("T5 the tools offered", sorted(t["name"] for t in tools["tools"]), ["event_fetch", "event_list", "event_post", "event_reply"])
 check("T5 closing is refused", [done["isError"], done["content"][0]["text"]],
       [True, "ValueError: event_done is not available in this Codex session; it needs one started with codex --no-daemon"])
 check("T5 commit authorization is refused", [auth["isError"], auth["content"][0]["text"]],

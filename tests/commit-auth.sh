@@ -469,8 +469,8 @@ class CommitAuthTests(unittest.TestCase):
         tools_by_name = {tool["name"]: tool for tool in mcp_events.TOOLS}
         post = tools_by_name["commit_auth_post"]["inputSchema"]
         self.assertEqual(set(post["properties"]), {
-            "recipient", "tree", "parent", "target_branch", "files", "force_paths", "message"})
-        self.assertEqual(set(post["required"]), set(post["properties"]))
+            "recipient", "tree", "parent", "target_branch", "files", "force_paths", "message", "repo"})
+        self.assertEqual(set(post["required"]), set(post["properties"]) - {"repo"})
         apply = tools_by_name["commit_auth_apply"]["inputSchema"]
         self.assertEqual(set(apply["properties"]), {"event_key"})
         self.assertEqual(apply["required"], ["event_key"])

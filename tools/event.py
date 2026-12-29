@@ -86,8 +86,8 @@ def load_env(proj_dir):
                 os.environ.setdefault(k.strip(), v.strip())
 
 
-def rpc(method, params, token):
-    out = drsg_rpc.rpc(API, token, method, params, 5)
+def rpc(method, params, token, timeout=5):
+    out = drsg_rpc.rpc(API, token, method, params, timeout)
     if "error" in out:
         raise RuntimeError(out["error"])
     return out["result"]
@@ -353,7 +353,8 @@ def _post_preflight(target, sender_path, token, summary, ref, symbols, verb, pla
     return symbols, verb, plane, unverified
 
 
-def reply(event_key, summary, kind, ref, from_path, token):
+def reply(event_key, summary, kind, ref, from_path, token, to_send=lambda target: {}):
+    """`to_send(target)` gives post() the files that go along, once it is known where to."""
     sender = canon_path(from_path)
     if not isinstance(event_key, str) or not event_key:
         raise FieldRejected("event_key", "event_key must name an incoming Event")
@@ -376,7 +377,7 @@ def reply(event_key, summary, kind, ref, from_path, token):
     if pid is None:
         raise FieldRejected("event_key", "incoming Event sender Project is missing")
     result = post(target, pid, summary, kind, ref, os.path.basename(sender), token,
-                  from_path=sender, reply_to=event_key)
+                  from_path=sender, reply_to=event_key, **to_send(target))
     return report(result, target)
 
 
@@ -681,6 +682,16 @@ def _close_superseded(old, new, token):
     status = (node.get("properties") or {}).get("status")
     if "Event" not in (node.get("labels") or []) or status != "done":
         raise DeliveryIncomplete(new, old, f"新单 {new} 已发出；旧单 {old} 没关上（读回 status={status!r}），请收件方手动关。")
+    _drop_files(node, old, token)
+
+
+def _drop_files(node, key, token):
+    """Delete the files of a closed Event. It is closed either way."""
+    if (node.get("properties") or {}).get("attached"):
+        try:
+            files().remove(rpc, PLANE, key, token)
+        except Exception as e:
+            print(f"files of {key} not deleted: {type(e).__name__}", file=sys.stderr)
 
 
 # A project on a machine that joined this daemon from elsewhere is stored as
@@ -771,10 +782,17 @@ def has_remote_projects(token):
     return bool(local_host()) or any(is_remote(p) for p in project_paths(token))
 
 
+def files():
+    """event_files.py, loaded only for an Event that has files."""
+    import event_files
+    return event_files
+
+
 def post(target, pid, summary, kind, ref, from_project, token,
          symbols=None, verb=None, plane=None, from_path=None, reply_to=None,
-         commit_authorization=None, supersedes=None):
-    """Create the Event and its NOTIFY edge.
+         commit_authorization=None, supersedes=None, docs=(), candidate=None):
+    """Create the Event, the files that go with it (event_files.py) and its NOTIFY
+    edge. With files, `ref` ends with how to get them: every reader is shown it.
 
     Returns `{key, symbols, plane, hint, unverified, advice}` — the outcome, not just
     the key, because both callers have to report what the recipient will
@@ -800,6 +818,12 @@ def post(target, pid, summary, kind, ref, from_project, token,
                 or set(commit_authorization) != required):
             raise ValueError("commit authorization fields are incomplete or unexpected")
         props.update(commit_authorization)
+    if docs or candidate:
+        props["attached"] = len(docs) + bool(candidate)
+        parts = ["附件 %d 个，先调用 event_fetch 取到本机" % len(docs)] if docs else []
+        if candidate:
+            parts.append("候选 tree %s，调用 event_fetch 时用 repo 传本机的克隆" % candidate["tree"])
+        ref = "%s（%s）" % (ref, "；".join(parts))
     if ref:
         props["ref"] = ref
     if reply_to is not None:
@@ -834,7 +858,10 @@ def post(target, pid, summary, kind, ref, from_project, token,
                            f"nothing was posted")
     # By id, not key: a dangling key makes edge.create fail outright, and an
     # Event with no NOTIFY edge is invisible exactly like an unlinked Fact.
+    # Files first: an Event that can be read has them all.
     try:
+        if docs or candidate:
+            files().store(rpc, PLANE, key, docs, candidate, token)
         edge = rpc("edge.create", {"plane": PLANE, "src": key, "dst": pid,
                                    "type": "NOTIFY"}, token)
         if edge:
@@ -846,6 +873,8 @@ def post(target, pid, summary, kind, ref, from_project, token,
         edge_error = str(e)
     if not edge:
         try:
+            if docs or candidate:
+                files().remove(rpc, PLANE, key, token)
             deleted = rpc("node.delete", {"plane": PLANE, "key": key}, token)
             if not isinstance(deleted, dict) or not deleted.get("deleted"):
                 raise RuntimeError("daemon returned no deletion record")
@@ -1289,6 +1318,7 @@ def close(key, token, project=None, force=False):
     if status != "done":
         raise RuntimeError(f"{key} still reads status={status!r} after the "
                            f"update — nothing was closed")
+    _drop_files(node, key, token)
     return f"{key} done"
 
 

@@ -601,7 +601,8 @@ bash "$SCRIPT_DIR/install-precommit-guard.sh" "$PROJECT_DIR" "$TOOLS_DIR"
 if [ "$(cd "$SCRIPT_DIR" && pwd -P)" != "$(mkdir -p "$TOOLS_DIR" && cd "$TOOLS_DIR" && pwd -P)" ]; then
   echo "== parking the Event tooling in $TOOLS_DIR"
   mkdir -p "$TOOLS_DIR"
-  cp -a "$SCRIPT_DIR/mcp_events.py" "$SCRIPT_DIR/event.py" "$SCRIPT_DIR/drsg_rpc.py" "$TOOLS_DIR/"
+  cp -a "$SCRIPT_DIR/mcp_events.py" "$SCRIPT_DIR/event.py" "$SCRIPT_DIR/drsg_rpc.py" \
+    "$SCRIPT_DIR/event_files.py" "$SCRIPT_DIR/sensitive-file-read-guard.py" "$TOOLS_DIR/"
   # event.py refuses every post without its redactor; it travels with it.
   cp -a "$SCRIPT_DIR/templates/hooks/secret_redact.py" "$TOOLS_DIR/"
   chmod +x "$TOOLS_DIR/mcp_events.py" "$TOOLS_DIR/event.py"

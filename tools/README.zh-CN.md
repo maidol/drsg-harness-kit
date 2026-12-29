@@ -57,11 +57,11 @@ python3 ~/.drsg-memory/tools/dsh_config.py check
 目录和车道都相同的会话里，插件只为最早打开的那个运行 `event-poller.py`；它以退出码 2 结束时，插件等会话空闲再发一条固定的消息。
 消息到达时由 `event-wake-relay.py` 附上 Event 正文，没有要处理的就由插件丢掉。会话归档或关闭时交还租约，由下一个会话接手。
 
-插件还给这些会话六个工具：`event_list`、`event_post`、`event_reply`、`event_done`、`event_take`、`commit_auth_apply`，名字和 Claude Code 里一样
+插件还给这些会话七个工具：`event_list`、`event_post`、`event_reply`、`event_fetch`、`event_done`、`event_take`、`commit_auth_apply`，名字和 Claude Code 里一样
 （`mcp__drsg-events__…`）。说明取自 `mcp_events.py`，每次调用运行一次这个脚本。没有把它登记成 dsh 的 MCP server，因为 dsh 只会为所有会话启动一个，也不告诉它是哪个会话在调用。
 `event_done` 和 `commit_auth_apply` 只有负责该 Event 车道的会话能用；点“停止”不会打断 `commit_auth_apply`。
 会话被 Event 唤醒之后、用户说话之前，自动审查模式下用命令提交、推送或开 PR 也要弹窗：dsh 的审查可能把 Event 里的话当成用户的要求。
-这六个工具本身在自动审查模式下不经过审查，和 Codex 里一样：审查只认用户亲口说的话，否则每次回复 Event 都要等人点一下。工具自己的检查都还在：
+这七个工具本身在自动审查模式下不经过审查，和 Codex 里一样：审查只认用户亲口说的话，否则每次回复 Event 都要等人点一下。工具自己的检查都还在：
 只有负责车道的会话能关单和提交，`commit_auth_apply` 照样核对审核方、分支、父提交、文件和 tree。这个模式下，dsh 实验性的 `hooks-claude-code`、`hooks-codex` 包里的钩子也看不到这几次调用。
 
 要再支持一种 agent：在 `setup.sh` 的 `AGENT_TABLE` 里加一行，再写一个像 `codex_config.py` 那样的脚本，
@@ -160,7 +160,7 @@ Usage 行按 `(项目标签, assistant message.id)` 去重。副本中相同的�
 
 ### 默认工作流权限
 
-`workflow_permissions.py` 分两层管理权限。普通 `setup.sh`（包括 `--no-skills`）向用户级 `settings.json` 合并 `Edit(//tmp/**)` 和带标记的 `autoMode.allow` 文案；目录取 `CLAUDE_CONFIG_DIR`，默认 `~/.claude`。项目安装向 `.claude/settings.local.json` 合并精确的 allow：七个 `mcp__drsg-events__` 工具（`event_list`、`event_post`、`event_reply`、`event_done`、`event_take`、`commit_auth_post`、`commit_auth_apply`），以及 20 个只读的代码图工具，auto mode 调用它们时不再经过分类器：十四个 `mcp__drsg-watch__` 工具（`affected`、`attachments`、`context`、`describe`、`describe_plane`、`fathom`、`get_node`、`history`、`impact`、`list_planes`、`mounts`、`recall`、`trace`、`traverse`），六个 `mcp__codegraph__` 工具（`graph_repos`、`graph_context`、`graph_impact`、`graph_trace`、`graph_describe`、`graph_describe_plane`）。有意不放行：`cypher`、`query`、`graph_cypher`（能写）；`search`、`hybrid`（会把查询文本发给 embedding 服务）；`snippet`、`graph_snippet`、`grep`、`graph_grep`（会返回文件原文，凭据文件也不例外，例如 `.drsg/env`、`.mcp.json`，或者没被 `.gitignore` 排除的 `.env`，所以继续经过分类器）；`ask`、`algo`、`deployed`；写入、挂载、attach、rebuild、digest 这类工具。不用通配符放行未来工具。这些工具上已有的 ask、deny 规则保留，并报 `conflict:`。批量 setup 复用同一个项目安装器。
+`workflow_permissions.py` 分两层管理权限。普通 `setup.sh`（包括 `--no-skills`）向用户级 `settings.json` 合并 `Edit(//tmp/**)` 和带标记的 `autoMode.allow` 文案；目录取 `CLAUDE_CONFIG_DIR`，默认 `~/.claude`。项目安装向 `.claude/settings.local.json` 合并精确的 allow：八个 `mcp__drsg-events__` 工具（`event_list`、`event_post`、`event_reply`、`event_fetch`、`event_done`、`event_take`、`commit_auth_post`、`commit_auth_apply`），以及 20 个只读的代码图工具，auto mode 调用它们时不再经过分类器：十四个 `mcp__drsg-watch__` 工具（`affected`、`attachments`、`context`、`describe`、`describe_plane`、`fathom`、`get_node`、`history`、`impact`、`list_planes`、`mounts`、`recall`、`trace`、`traverse`），六个 `mcp__codegraph__` 工具（`graph_repos`、`graph_context`、`graph_impact`、`graph_trace`、`graph_describe`、`graph_describe_plane`）。有意不放行：`cypher`、`query`、`graph_cypher`（能写）；`search`、`hybrid`（会把查询文本发给 embedding 服务）；`snippet`、`graph_snippet`、`grep`、`graph_grep`（会返回文件原文，凭据文件也不例外，例如 `.drsg/env`、`.mcp.json`，或者没被 `.gitignore` 排除的 `.env`，所以继续经过分类器）；`ask`、`algo`、`deployed`；写入、挂载、attach、rebuild、digest 这类工具。不用通配符放行未来工具。这些工具上已有的 ask、deny 规则保留，并报 `conflict:`。批量 setup 复用同一个项目安装器。
 
 在本目录执行；安装和 `apply` 会持久化修改配置，须先获部署授权：
 
@@ -468,6 +468,16 @@ python3 ~/.drsg-memory/tools/event.py post box:/path/to/project "请看一下 X"
 - `event_reply` 不用写地址，它会回到 Event 来的那台机器。
 - `setup.sh --all-projects` 和审计只处理本机的项目。
 
+### 随 Event 一起走的文件
+
+到了另一台机器上，`ref` 里的路径没有用，所以文件可以跟着 Event 走（`event_files.py`，存成 Event 旁边的 `EventFile` 节点）：
+
+- `event_post` 和 `event_reply` 可以带 `attach`（本项目里的文本文件或目录，最多 20 个文件、每个 1 MiB）。收件方在另一台机器上时，`ref` 里点到的本项目文件会自动附上。
+- `candidate: {"files": [...], "force_paths": [...]}` 把这些文件未提交的状态发去评审：以 HEAD 为基础算出的 tree，加上一个 Git pack，只含远端仓库没有的对象（最多 16 MiB）。不会暂存任何东西。
+- 两种方式都会拒绝可能含凭据的文件和看起来像凭据的内容；候选还会检查它下面那些远端没有的提交。和其他凭据检查一样，只看文件名和形状，可能漏掉。
+- 收件方调用 `event_fetch(event_key)`。文档落在 `.drsg/inbox/<event-key>/`。带候选时用 `repo` 传本机的克隆：只往里加 Git 对象，返回里写明查看和测试这棵 tree 的 `git diff`、`git archive` 命令。
+- 关闭 Event 会删掉 daemon 里的这些文件，所以要先取再关。
+
 ## MCP Event 列表（`event_list`）
 
 `event_list` 可选整数参数 `limit` 范围为 1–200。`status="all"` 默认返回最新 20 条 Event：先按相同收件方过滤条件执行有界计数查询，再最多取 `limit` 条。计数可用且有更多记录时，追加 `另有 N 条未列出，传 limit 看更多`。计数查询报错或返回非整数时，改取 `limit+1` 条；确实超出时追加不带数量的 `还有更多未列出，传 limit 看更多`。daemon 支持的计数投影为 `count(*)`。
@@ -511,6 +521,8 @@ tree；反向切换也禁止。
 ```bash
 ! printf '{"reviewer": "%s"}\n' /path/to/reviewer-project > ~/.drsg-memory/commit-auth.json
 ```
+
+审核方和执行方在两台机器上时，两边都要有这个文件，内容是同一行，写审核方项目在记忆里的地址：项目在 daemon 那台机器上写 `/path/to/reviewer-project`，在 `box` 上写 `box:/path/to/reviewer-project`。这时 `commit_auth_post` 还要传 `repo`，也就是 `event_fetch` 放入候选的那个克隆：tree、父提交和文件清单在那里核对，分支和 HEAD 由执行方机器上的 `commit_auth_apply` 核对。
 
 想让授权过的提交不再弹权限确认，只在 `~/.claude/settings.json` 里放行 apply 这一个工具。
 Bash 的 `git commit` 仍保留 `ask` 规则，照样会问你：

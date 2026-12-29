@@ -55,4 +55,5 @@
 - **验收测试批准后执行方不改**：A 级的验收测试由审核方随计划写好；B 级的由执行方写进计划，计划评审通过即视为批准。批准后执行方只能让它通过，不改、不跳过、不删；确实要改，先发 notice 说明是哪条、为什么，等审核方同意。
 - 回复收到的 handoff，优先用 `event_reply(event_key, summary, kind, ref)`；工具自动设置 `reply_to`。旧 `event_post` 和结构化 `commit_auth_post` 仍须设置 `reply_to` 指向原 Event key。关联不认证、不授权、不自动关单；原单由 Event owner 按流程 `event_done`。
 - 普通验收判定是 `kind="notice"` 且 summary 以 `验收通过：` 开头：它只表示验收通过，由收件项目的 Event owner 关闭，不授权提交。收到后只调用 `event_done`，不回 notice。
+- 审核方在另一台机器上时：`ref` 有「附件」先调 `event_fetch`；请求验收用 `event_reply` 带 `candidate`。
 - 挂起 handoff 时先发 notice，写明等待什么及满足条件后会做什么。

@@ -473,9 +473,9 @@ web.did.clear()
 for sid in ("a", "b", "child", "stranger"):
     web.do("tools", sid)
 listed = json.loads(asks("import json, mcp_events; print(json.dumps(mcp_events.TOOLS))"))
-SIX = [{"name": "mcp__drsg-events__" + tool["name"], "description": tool["description"], "parameters": tool["inputSchema"], "host": "independent",
+SEVEN = [{"name": "mcp__drsg-events__" + tool["name"], "description": tool["description"], "parameters": tool["inputSchema"], "host": "independent",
         "renders": [{"type": "text", "text": "x"}]} for tool in listed if tool["name"] != "commit_auth_post"]
-check("O8 the sessions of the project have the six tools, as Claude Code sees them", [len(SIX), web.did], [6, [["tools", "a", SIX], ["tools", "b", SIX], ["tools", "child", []], ["tools", "stranger", []]]])
+check("O8 the sessions of the project have the seven tools, as Claude Code sees them", [len(SEVEN), web.did], [7, [["tools", "a", SEVEN], ["tools", "b", SEVEN], ["tools", "child", []], ["tools", "stranger", []]]])
 
 
 def call(*command):
@@ -586,7 +586,7 @@ web.do("say", "a", "commit it")
 check("O10 the user has spoken: as before", [verdicts("a"), verdicts("child")], [["allow", "ask", "allow"], ["allow", "deny", "allow"]])
 web.do("idle", "a")
 # O12: automatic review and the Event tools
-SIX = ["mcp__drsg-events__" + name for name in ("event_list", "event_post", "event_reply", "event_done", "event_take", "commit_auth_apply")]
+SEVEN = ["mcp__drsg-events__" + name for name in ("event_list", "event_post", "event_reply", "event_fetch", "event_done", "event_take", "commit_auth_apply")]
 
 
 def may(sid, mode, *names):
@@ -596,17 +596,17 @@ def may(sid, mode, *names):
 
 for when in ("loaded after the kit", "loaded again"):
     web.do("review")
-    check("O12 the reviewer, %s, does not judge the Event tools" % when, may("a", "auto", *SIX), ["allow"] * 6)
+    check("O12 the reviewer, %s, does not judge the Event tools" % when, may("a", "auto", *SEVEN), ["allow"] * 7)
 check("O12 it judges all else, also what only sounds like them", may("a", "auto", "write", "mcp__drsg-events__commit_auth_post", "mcp__other__event_post"), ["reviewed"] * 3)
-check("O12 and tools of that name which the kit did not give", may("child", "auto", *SIX), ["reviewed"] * 6)
-check("O12 in the other modes nothing is passed over", [may("a", mode, SIX[1]) for mode in ("ask", "danger-full-access")], [["seen"]] * 2)
+check("O12 and tools of that name which the kit did not give", may("child", "auto", *SEVEN), ["reviewed"] * 7)
+check("O12 in the other modes nothing is passed over", [may("a", mode, SEVEN[1]) for mode in ("ask", "danger-full-access")], [["seen"]] * 2)
 web.do("unload")
 web.did.clear()
 web.do("tools", "a")
 web.do("load")
-until(lambda: web.do("tools", "a") or len(web.did[-1][2]) == 6)
-check("O10 the plugin is unloaded, and loaded again: the tools go and come back", [len(web.did[0][2]), len(web.did[-1][2])], [0, 6])
-check("O12 the kit loaded after the reviewer", [may("a", "auto", *SIX), may("a", "auto", "write")], [["allow"] * 6, ["reviewed"]])
+until(lambda: web.do("tools", "a") or len(web.did[-1][2]) == 7)
+check("O10 the plugin is unloaded, and loaded again: the tools go and come back", [len(web.did[0][2]), len(web.did[-1][2])], [0, 7])
+check("O12 the kit loaded after the reviewer", [may("a", "auto", *SEVEN), may("a", "auto", "write")], [["allow"] * 7, ["reviewed"]])
 web.do("close", "a")
 until(lambda: owner() is None)
 web.kill()
@@ -673,8 +673,8 @@ check("O11 its model is told with the first message, once", [said("session-m1-lo
       [[["声明车道 alpha、beta、new1；", "来源 startup；"]], []])
 check("O11 it has the lanes chosen, and the tools", [until(lambda: [owner(lane) for lane in ("alpha", "beta", "new1")] == [("session-m1-long-id", web.pid)] * 3), owner(), chosen("session-m1-long-id")],
       [True, None, "alpha,beta,new1\n"])
-until(lambda: web.do("tools", "session-m1-long-id") or len(web.did[-1][2]) == 6)
-check("O11 and the Event tools", len(web.did[-1][2]), 6)
+until(lambda: web.do("tools", "session-m1-long-id") or len(web.did[-1][2]) == 7)
+check("O11 and the Event tools", len(web.did[-1][2]), 7)
 HELD = "会话 m1-long-，pid %d，空闲时长未知" % web.pid
 TAKEN = (("默认车道", FREE), ("alpha", HELD), ("beta", HELD), ("new1", HELD))
 check("O11 the next one sees who has them", asks_next("open", "m2", P), menu(FIRST, *TAKEN))
@@ -712,8 +712,8 @@ check("O11 the question is closed: a session without Events", [said("m4"), "m4" 
 check("O11 /lane gives it a lane", asks_next("lane", "m4").get("question"), "这个会话改用哪条 Event 车道？现在没选，不接 Event，跳过就不换。")
 web.do("answer", "m4", ["默认车道"])
 until(lambda: owner() == ("m4", web.pid))
-until(lambda: web.do("tools", "m4") or len(web.did[-1][2]) == 6)
-check("O11 and the tools", [owner(), len(web.did[-1][2]), said("m4")], [("m4", web.pid), 6, [["声明车道 默认车道；", "来源 /lane；"]]])
+until(lambda: web.do("tools", "m4") or len(web.did[-1][2]) == 7)
+check("O11 and the tools", [owner(), len(web.did[-1][2]), said("m4")], [("m4", web.pid), 7, [["声明车道 默认车道；", "来源 /lane；"]]])
 web.do("archive", "m5")
 web.did.clear()
 web.do("open", "m5", P)
