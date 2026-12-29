@@ -309,6 +309,9 @@ def serve_start_command():
 def daemon_down_messages():
     system = ("⚠ DrSG memory daemon is unreachable. This session has no briefing, "
               "Events, or recall. Restore it with: " + serve_start_command())
+    if os.environ.get("DRSG_HOST"):
+        system = ("⚠ DrSG memory daemon on the other machine is unreachable. This session has no "
+                  "briefing, Events, or recall. Restore the SSH tunnel, then restart the session.")
     model = ("DrSG memory is unavailable; this session's Event list is not "
              "trustworthy. Restore the daemon before checking open Events.")
     return system, model
@@ -376,6 +379,8 @@ def backup_expiry_days(backup_time, now=None, max_age=BACKUP_MAX_AGE_DAYS):
 def backup_warning(now=None):
     max_age = backup_max_age_days()
     if max_age == 0:
+        return ""
+    if os.environ.get("DRSG_HOST"):                      # backed up where the daemon runs
         return ""
     try:
         import ipaddress

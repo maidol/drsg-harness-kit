@@ -435,6 +435,8 @@ if [ -z "$BIN" ]; then
 fi
 if [ -n "$BIN" ] && [ -x "$BIN" ]; then
   echo "   $BIN ($("$BIN" --version 2>/dev/null || echo 'version unknown'))"
+elif [ -z "$REPO" ] && grep -q '^DRSG_HOST=.' "${DRSG_MEM_DIR:-$HOME/.drsg-memory}/env" 2>/dev/null; then
+  echo "   not needed: this machine uses the memory daemon of another one"
 elif [ -n "$PROJECT" ] || [ -n "$REPO" ] || [ "$ALL_PROJECTS" -eq 1 ]; then
   # Installing either half without a binary would leave hooks and MCP entries
   # pointing at a daemon that can never start.

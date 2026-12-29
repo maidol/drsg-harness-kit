@@ -455,6 +455,24 @@ is no longer needed. `setup.sh` does not prune old runtime files; after
 upgrading, manually remove `repair_dupe_key.py` from the
 `~/.drsg-memory/tools/` directory.
 
+## Using the daemon of another machine (`remote.py`)
+
+Run it on the machine without the daemon, behind an SSH tunnel
+([set-up](../README.md#reviewer-and-executor-on-two-machines-optional)). `join`
+reads the daemon's token from stdin, checks it, and writes token, address and
+`DRSG_HOST` to `~/.drsg-memory/env` (0600); the token is never printed.
+
+```bash
+./remote.py join box                               # daemon at 127.0.0.1:7700
+./remote.py join box --addr 127.0.0.1:7801         # another local end of the tunnel
+./remote.py join box --again                       # this machine was reinstalled under its old name
+./remote.py join box --addr hub.example:7700 --plain-http   # no tunnel, inside a VPN: unencrypted
+./remote.py status                                 # daemon reachable? which projects are here?
+```
+
+`install.sh` then takes address and token from that file, and neither it nor
+`serve.sh` starts a daemon on this machine.
+
 ## Repairing a Project key index
 
 Use `repair_project_key.py` only when `WHERE key(p) = …` no longer finds a

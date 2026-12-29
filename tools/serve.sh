@@ -35,6 +35,15 @@ LOG="$DRSG_MEM_DIR/serve.log"
 DB="$DRSG_MEM_DIR/memory.drsg"
 cmd="${1:-status}"
 
+# A machine that joined another one's daemon (remote.py) has none to run: started
+# here, it would answer on the tunnel's port with an empty memory.
+if [ -f "$ENVFILE" ] && grep -q '^DRSG_HOST=.' "$ENVFILE"; then
+  case "$cmd" in
+    status) exec python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/remote.py" status ;;
+    *) echo "ERROR: the memory daemon runs on another machine; restore the SSH tunnel instead" >&2; exit 1 ;;
+  esac
+fi
+
 db_holder_pid() {
   local lock
   lock="$(readlink -f "$DB/LOCK" 2>/dev/null || true)"

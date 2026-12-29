@@ -373,6 +373,16 @@ PYEOF
   then exit 0; else exit 1; fi
 fi
 
+# On a machine that joined another one's daemon (remote.py), that daemon is the only
+# one: its address and token come from the daemon env file, whatever .drsg/env says.
+JOINED_HOST=""; PROJECT_KEY="$SLUG"; PROJECT_PATH="$PROJECT_DIR"
+DAEMON_ENV="${DRSG_MEM_DIR:-$HOME/.drsg-memory}/env"
+if [ -f "$DAEMON_ENV" ]; then JOINED_HOST="$(sed -n 's/^DRSG_HOST=//p' "$DAEMON_ENV" | head -1)"; fi
+if [ -n "$JOINED_HOST" ]; then
+  ADDR="$(sed -n 's/^DRSG_MEM_ADDR=//p' "$DAEMON_ENV" | head -1)"; ADDR_FROM_CLI=1; TOKEN=""
+  PROJECT_KEY="$SLUG@$JOINED_HOST"; PROJECT_PATH="$JOINED_HOST:$(cd "$PROJECT_DIR" && pwd -P)"
+fi
+
 # Re-installing an existing project reuses its stored credential inside this
 # process. It is never printed or passed as a child-process argument. Keep that
 # project's daemon endpoint unless the caller explicitly overrides --addr.
@@ -496,6 +506,9 @@ PYEOF
     echo "       No DRSG_TOKEN in $DAEMON_ENV; re-running for an installed project reuses its .drsg/env credential." >&2
     exit 1
   fi
+elif [ -n "$JOINED_HOST" ]; then
+  echo "ERROR: no answer from $ADDR; the memory daemon runs on another machine: is the SSH tunnel up?" >&2
+  exit 1
 else
   if [ "$RESTART_DAEMON" = "1" ]; then
     "$SERVE" stop >/dev/null 2>&1 || true
@@ -564,6 +577,7 @@ DRSG_L3_KEY_ENV=$L3_KEY_ENV
 DRSG_L3_MODEL=$L3_MODEL
 DRSG_L3_REASONING=$L3_REASONING
 EOF
+if [ -n "$JOINED_HOST" ]; then echo "DRSG_HOST=$JOINED_HOST" >> "$PROJECT_DIR/.drsg/env"; fi
 chmod 600 "$PROJECT_DIR/.drsg/env"
 
 # .drsg/env holds the shared API token, and .drsg/ collects telemetry besides.
@@ -818,7 +832,7 @@ fi
 # Verifies: daemon reachable · memory plane present · key=SLUG resolves to a
 # Project node · a temp Fact is readable through the exact hook query.
 echo "== post-install self-check…"
-SELFCHECK="$(DRSG_INSTALL_TOKEN="$TOKEN" python3 - "$API" "$PLANE" "$SLUG" "$PROJECT_DIR" <<'PYEOF'
+SELFCHECK="$(DRSG_INSTALL_TOKEN="$TOKEN" python3 - "$API" "$PLANE" "$PROJECT_KEY" "$PROJECT_PATH" <<'PYEOF'
 import json, os, sys, time, urllib.request
 api, plane, slug, proj_dir = sys.argv[1:5]
 token = os.environ.get("DRSG_INSTALL_TOKEN", "")

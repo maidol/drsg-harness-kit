@@ -669,6 +669,47 @@ Optional user-run command (run only after backing up the settings file):
 
 If `allow` is absent, the command retains the built-in rules via `"$defaults"`. If an existing `allow` list omits `"$defaults"`, that list intentionally replaces the built-in defaults; the command preserves it. A broader exception must be updated by you to include equivalent checks; the kit does not edit `~/.claude/CLAUDE.md`.
 
+## Reviewer and executor on two machines (optional)
+
+Events, Facts and recall go through one memory daemon. The machine that runs it is
+the *hub*; another machine joins through an SSH tunnel, so nothing listens on the
+network. Either side can be the hub. On the machine that joins, with `hub` as the
+SSH name of the other one:
+
+```bash
+ssh -N -L 7700:127.0.0.1:7700 hub &                 # the tunnel; as a service, see below
+ssh hub "sed -n 's/^DRSG_TOKEN=//p' ~/.drsg-memory/env" | ./tools/remote.py join box
+./setup.sh --project /path/to/project --codex       # no drsg binary needed here
+./tools/remote.py status
+```
+
+`box` is the name you give this machine; its projects are stored as
+`box:/path/to/project`, and that is how the other side addresses them. A machine
+that already runs a daemon of its own is refused: its memory would be left behind.
+
+To keep the tunnel up, write `~/.config/systemd/user/drsg-tunnel.service` and run
+`systemctl --user enable --now drsg-tunnel`:
+
+```ini
+[Unit]
+Description=SSH tunnel to the shared memory daemon
+[Service]
+ExecStart=/usr/bin/ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 7700:127.0.0.1:7700 hub
+Restart=always
+RestartSec=10
+[Install]
+WantedBy=default.target
+```
+
+If only the hub can open connections, run the tunnel there instead:
+`ssh -N -R 7700:127.0.0.1:7700 box`.
+
+- **Trust.** There is one token, and it reads and writes the whole memory. Join only
+  machines you would give your own account on the hub.
+- **While the tunnel is down** a session starts without briefing and Events and says
+  so; `setup.sh` and `serve.sh` refuse to start a second daemon.
+- An idle session sees a new Event within about a minute (on one machine: seconds).
+
 ## Secrets
 
 `tools/templates/hooks/secret_redact.py` masks secret-shaped values (API keys such as `sk-…`, GitHub and Slack tokens, AWS access keys, JWTs, private-key blocks, `Bearer …` and `Authorization: Basic|Token …`, URL passwords, presigned-URL signatures and access key ids, and `password=` / `token=` / `api_key=` style assignments) at the three places text leaves a session, and keeps it out of commands and settings in the first place:

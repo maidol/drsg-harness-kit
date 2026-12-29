@@ -259,6 +259,20 @@ python3 migrate.py load --api <目标端 RPC URL> --token <目标端 token> \
 
 `repair_dupe_key.py` 已删除：drsg 2.17 的 `digest.write` 会跳过已有 external key，`node.create` 会拒绝重复 key，因此不再需要这个修复工具。`setup.sh` 不会清理旧运行时文件；升级后可手动从 `~/.drsg-memory/tools/` 目录删除 `repair_dupe_key.py`。
 
+## 使用另一台机器的 daemon（`remote.py`）
+
+在没有 daemon 的那台机器上运行，前面是 SSH 隧道（[配置步骤](../README.zh-CN.md#审核方和执行方在两台机器上可选)）。`join` 从 stdin 读 daemon 的 token，验证后把 token、地址和 `DRSG_HOST` 写进 `~/.drsg-memory/env`（0600）；token 不会打印出来。
+
+```bash
+./remote.py join box                               # daemon 在 127.0.0.1:7700
+./remote.py join box --addr 127.0.0.1:7801         # 隧道的本机端口不是 7700
+./remote.py join box --again                       # 这台机器重装了，沿用原来的名字
+./remote.py join box --addr hub.example:7700 --plain-http   # 在 VPN 内不走隧道：不加密
+./remote.py status                                 # daemon 通不通，本机有哪些项目
+```
+
+之后 `install.sh` 从这个文件取地址和 token；它和 `serve.sh` 都不会在这台机器上启动 daemon。
+
 ## 修复 Project key 索引
 
 只有在 `WHERE key(p) = …` 查不到 Project、但 `WHERE p.path = …` 仍能查到时，才使用 `repair_project_key.py`。`DRSG_PROJECT_DIR` 用来选择提供 `DRSG_API` 和 `DRSG_TOKEN` 的项目 `.drsg/env`，工具会使用其中的 daemon 地址。先运行 dry run 并检查它记录的节点和全部关联边。执行修复前，先停止 daemon、复制数据库目录作为备份，然后重新启动 daemon；工具的 `--apply` 需要通过 RPC 连接正在运行的 daemon。默认会在当前目录写入 JSON 快照，也可通过 `--snapshot` 指定路径。

@@ -460,6 +460,38 @@ setup 会在全局 settings 中注册 `reviewer-assist-stop-guard.py`，使用�
 
 若 `allow` 不存在，命令会加上 `"$defaults"` 以保留内置规则；已有 `allow` 且不含 `"$defaults"` 时，表示你有意替换内置默认规则，命令会保留现状。如果全局规则里已有更宽泛的例外，请由你自行改成包含等价核对步骤的版本；kit 不会修改 `~/.claude/CLAUDE.md`。
 
+## 审核方和执行方在两台机器上（可选）
+
+Event、Fact 和召回都走同一个记忆 daemon。运行它的机器叫 *hub*，另一台机器通过 SSH 隧道加入，网络上不多开任何端口。哪一边当 hub 都行。在要加入的机器上运行（`hub` 是另一台机器的 SSH 名字）：
+
+```bash
+ssh -N -L 7700:127.0.0.1:7700 hub &                 # 隧道；做成服务见下文
+ssh hub "sed -n 's/^DRSG_TOKEN=//p' ~/.drsg-memory/env" | ./tools/remote.py join box
+./setup.sh --project /path/to/project --codex       # 这台机器不需要 drsg 二进制
+./tools/remote.py status
+```
+
+`box` 是你给这台机器起的名字；它的项目存成 `box:/path/to/project`，对方也用这个写法给它发 Event。已经有自己 daemon 的机器会被拒绝加入，否则它原有的记忆就被丢下了。
+
+要让隧道一直开着，写 `~/.config/systemd/user/drsg-tunnel.service`，再运行 `systemctl --user enable --now drsg-tunnel`：
+
+```ini
+[Unit]
+Description=SSH tunnel to the shared memory daemon
+[Service]
+ExecStart=/usr/bin/ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 7700:127.0.0.1:7700 hub
+Restart=always
+RestartSec=10
+[Install]
+WantedBy=default.target
+```
+
+如果只有 hub 能主动连出去，就在 hub 上开隧道：`ssh -N -R 7700:127.0.0.1:7700 box`。
+
+- **信任范围。** token 只有一个，能读写全部记忆。只让你愿意给 hub 账号的机器加入。
+- **隧道断了的时候**，会话启动时没有简报和 Event，并会明说；`setup.sh` 和 `serve.sh` 拒绝另起一个 daemon。
+- 空闲会话大约一分钟内看到新 Event（同一台机器上是几秒）。
+
 ## 密钥
 
 `tools/templates/hooks/secret_redact.py` 按形状给密钥打码（`sk-…` 这类 API key、GitHub 和 Slack token、AWS access key、JWT、私钥块、`Bearer …` 和 `Authorization: Basic|Token …`、URL 里的口令、预签名 URL 的签名和 access key id，以及 `password=` / `token=` / `api_key=` 这类赋值），用在文本离开会话的三个地方，并且从源头上不让它进命令和 settings：
