@@ -133,8 +133,8 @@ run_pair compact-briefing compact compact-excludes-briefing tools/templates/hook
 run_pair compact-briefing-build compact compact-skips-briefing-rebuild tools/templates/hooks/session_start.py \
   'if pid and source != "compact" else ("", None))' 'if pid else ("", None))'
 run_pair compact-event compact compact-keeps-required-context tools/templates/hooks/session_start.py \
-  'events = open_events(proj_dir, token)' \
-  'events = [] if source == "compact" else open_events(proj_dir, token)'
+  'events = open_events(addr, token)' \
+  'events = [] if source == "compact" else open_events(addr, token)'
 run_pair session-end-timeout hook g4-session-end-rpc tools/templates/hooks/session_end.py \
   'token, timeout=2)' 'token, timeout=3)'
 run_pair l3-timeout hook g4-l3-digest-rpc tools/templates/hooks/l3_digest.py \

@@ -802,6 +802,7 @@ def main(now=None):
 
     backup_notice = backup_warning(now) if source == "startup" else ""
     slug = os.path.basename(os.path.normpath(proj_dir))
+    addr = _common.address(proj_dir)
     ts = int(time.time())
 
     # 1. Idempotently record Project + a fresh Session for this session.
@@ -809,11 +810,13 @@ def main(now=None):
     #    key-index accident the key can be unowned while the node is right there
     #    with every Fact still attached, and creating "because the key was free"
     #    is what turns one damaged project into two.
-    pid = project_id(proj_dir, token)
+    pid = project_id(addr, token)
     if pid is None:
+        # Keys are unique in the plane, and another machine may have this project too.
+        key = slug if addr == proj_dir else "%s@%s" % (slug, addr.split(":", 1)[0])
         try:
-            created = rpc("node.create", {"plane": PLANE, "key": slug, "labels": ["Project"],
-                                          "properties": {"path": proj_dir}}, token)
+            created = rpc("node.create", {"plane": PLANE, "key": key, "labels": ["Project"],
+                                          "properties": {"path": addr}}, token)
             pid = created.get("id")
         except Exception as e:
             print(f"[drsg-memory] project create failed: {e}", file=sys.stderr)
@@ -871,7 +874,7 @@ def main(now=None):
     parts = [owner_context] if owner_context else []
     # After a compaction the briefing is not injected, so building it would be
     # RPC round trips thrown away; telemetry records facts=None for compact.
-    brief, n_facts = (ensure_briefing(proj_dir, pid, token)
+    brief, n_facts = (ensure_briefing(addr, pid, token)
                       if pid and source != "compact" else ("", None))
     if source != "compact" and brief:
         parts.append("Briefing:\n" + brief)
@@ -881,7 +884,7 @@ def main(now=None):
                 "query": ("MATCH (p:Project)<-[:BELONGS_TO]-(s:Session) "
                           "WHERE p.path = $path "
                           "RETURN s ORDER BY s.started_at DESC LIMIT 3"),
-                "params": {"path": proj_dir}}, token)
+                "params": {"path": addr}}, token)
             # Only sessions that actually say something. Nothing writes
             # Session.summary today, so listing every recent session spent ~10% of
             # the startup injection on three lines of bare timestamps — context the
@@ -903,7 +906,7 @@ def main(now=None):
     # self-clearing: once the Event is closed the block is gone. Closing is
     # described in-line because not every install has the helper script — the
     # MCP tools are the one interface every session has.
-    events = open_events(proj_dir, token)
+    events = open_events(addr, token)
     ev_block = ""
     user_msg = None
     if events:
@@ -941,7 +944,7 @@ def main(now=None):
 
     # L2: the write-memory protocol — makes the model the value-judge for what
     # deserves persisting, every turn, automatically (no user action needed).
-    proto = protocol(slug, PLANE, proj_dir)
+    proto = protocol(slug, PLANE, addr)
     parts.append(proto)
     ctx = "# dr-strange memory (%s)\n%s" % (slug, "\n\n".join(parts))
     ctx = compact_context(source, ctx)

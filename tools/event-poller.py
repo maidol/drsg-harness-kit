@@ -47,6 +47,8 @@ import threading
 import time
 
 INTERVAL = int(os.environ.get("EVENT_POLL_INTERVAL", "900"))   # 15 minutes
+# While a project of this daemon is on another machine, which cannot write our `kick`.
+REMOTE_INTERVAL = min(INTERVAL, int(os.environ.get("EVENT_POLL_REMOTE_INTERVAL", "60")))
 EVENT_POLL_RENUDGE = int(os.environ.get("EVENT_POLL_RENUDGE", "1800"))
 SEEN_VERSION = 1
 TICK = int(os.environ.get("EVENT_POLL_TICK", "60"))             # takeover latency
@@ -505,7 +507,7 @@ def open_events(project):
     ev.API = os.environ.get("DRSG_API", ev.API)
     ev.PLANE = os.environ.get("DRSG_PLANE", ev.PLANE)
     out = []
-    events = ev.fetch(project, os.environ.get("DRSG_TOKEN", ""), status="open")
+    events = ev.fetch(ev.address(project), os.environ.get("DRSG_TOKEN", ""), status="open")
     token = os.environ.get("DRSG_TOKEN", "")
     for n in events:
         pr = n.get("properties") or {}
@@ -517,6 +519,18 @@ def open_events(project):
                 row["reply_line"] = ev.reply_line(pr["reply_to"], events, token)
             out.append(row)
     return out
+
+
+def check_interval():
+    """Seconds until the next look at the daemon; asked after open_events(), and only
+    when there is nothing to wake for."""
+    if REMOTE_INTERVAL == INTERVAL or os.environ.get("EVENT_POLL_FAKE"):
+        return INTERVAL
+    try:
+        remote = event_module().has_remote_projects(os.environ.get("DRSG_TOKEN", ""))
+    except Exception:
+        remote = True
+    return REMOTE_INTERVAL if remote else INTERVAL
 
 
 def wake_text(new, fresh=False, renudged=None):
@@ -656,6 +670,7 @@ def poll(project, state, sid, owner=None):
         sweep_seen(state, tag(sid, pid))
     seen_path = os.path.join(state, tag(sid, pid) + ".seen.json")
     next_check = 0
+    interval = REMOTE_INTERVAL                           # until a check has said which
     kick = os.path.join(state, "kick")
     kicked = mtime(kick)
     named = False
@@ -689,7 +704,7 @@ def poll(project, state, sid, owner=None):
             needs_migration = False
             next_check = 0
         if held and time.time() >= next_check:
-            next_check = time.time() + INTERVAL
+            next_check = time.time() + interval
             try:
                 events = open_events(project)
                 prune_claims(state, events)
@@ -712,6 +727,9 @@ def poll(project, state, sid, owner=None):
                 log(state, "check failed: %r" % (exc,))
                 new = []
                 renudged = []
+            if not new and not renudged:
+                interval = check_interval()
+                next_check = time.time() + interval
             if new or renudged or needs_migration:
                 had_work = bool(new or renudged)
                 if had_work:

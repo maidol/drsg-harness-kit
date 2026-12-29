@@ -141,7 +141,7 @@ def fetch_events(p, project, keys, deadline):
              "AND e.status = 'open' AND key(e) IN $keys RETURN e")
     body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'plane.cypher',
                        'params': {'plane': plane, 'query': query,
-                                  'params': {'path': project, 'keys': keys}}}).encode()
+                                  'params': {'path': ev.address(project), 'keys': keys}}}).encode()
     request = urllib.request.Request(api, data=body, headers={
         'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token})
     timeout = min(1.0, deadline - time.monotonic())

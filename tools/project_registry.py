@@ -4,21 +4,31 @@
 import argparse
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import drsg_rpc
 
 
+def local_path(path, host):
+    """This machine's directory of a stored Project path, None when the project is on
+    another machine. `host` is DRSG_HOST in the daemon environment file."""
+    if host:
+        return path[len(host) + 1:] if path.startswith(host + ":/") else None
+    return None if re.match(r"[A-Za-z0-9][A-Za-z0-9._-]*:/", path) else path
+
+
 def known_projects(daemon_env, api, plane):
-    """Return unique Project paths in the daemon's result order."""
-    token = ""
+    """Return this machine's unique Project paths in the daemon's result order."""
+    token = host = ""
     if os.path.exists(daemon_env):
         with open(daemon_env, encoding="utf-8") as fh:
             for line in fh:
-                if line.startswith("DRSG_TOKEN="):
+                if line.startswith("DRSG_TOKEN=") and not token:
                     token = line.split("=", 1)[1].strip().strip('"').strip("'")
-                    break
+                elif line.startswith("DRSG_HOST="):
+                    host = line.split("=", 1)[1].strip()
 
     out = drsg_rpc.rpc(api, token, "plane.cypher", {
         "plane": plane, "query": "MATCH (p:Project) RETURN p"}, 5)
@@ -30,6 +40,7 @@ def known_projects(daemon_env, api, plane):
     for node in out["result"].get("nodes", []):
         path = (node.get("properties") or {}).get("path")
         path = path.get("$value") if isinstance(path, dict) else path
+        path = local_path(path, host) if path else path
         if path and path not in paths:
             paths.append(path)
     return paths

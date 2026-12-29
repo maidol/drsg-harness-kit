@@ -289,10 +289,11 @@ def check_symbols(symbols, verb):
 
 
 class FieldRejected(ValueError):
-    def __init__(self, field, message, code="invalid_reference"):
+    def __init__(self, field, message, code="invalid_reference", action=None):
         super().__init__(message)
-        self.errors = [{"code": code, "field": field,
-                        "action": "Correct this field or omit it if not intended; do not repeat unchanged."}]
+        # The caller is shown `action`, not the message.
+        self.errors = [{"code": code, "field": field, "action": action or
+                        "Correct this field or omit it if not intended; do not repeat unchanged."}]
 
 
 class DeliveryIncomplete(RuntimeError):
@@ -682,9 +683,92 @@ def _close_superseded(old, new, token):
         raise DeliveryIncomplete(new, old, f"新单 {new} 已发出；旧单 {old} 没关上（读回 status={status!r}），请收件方手动关。")
 
 
+# A project on a machine that joined this daemon from elsewhere is stored as
+# `<machine>:<path>` (DRSG_HOST); the daemon's own machine keeps bare paths, as
+# before, and can be written `hub:<path>`. Two machines may use the same path.
+MACHINE_PATH = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*):(/.*)$", re.S)
+HUB = "hub"
+
+
+def local_host():
+    """This machine's name when its daemon runs elsewhere, "" on the daemon's own."""
+    return os.environ.get("DRSG_HOST", "").strip()
+
+
+def split_address(given):
+    """(machine, path); the machine is "" for the daemon's own."""
+    m = MACHINE_PATH.match(given)
+    if not m:
+        return "", given
+    return "" if m.group(1) == HUB else m.group(1), m.group(2)
+
+
+def is_remote(given):
+    """True when `given` is a project on another machine than this one."""
+    return split_address(given)[0] != local_host()
+
+
+def address(directory):
+    """How the graph stores a project directory of THIS machine."""
+    host, path = local_host(), os.path.realpath(os.path.abspath(os.path.normpath(directory)))
+    return "%s:%s" % (host, path) if host else path
+
+
 def canon_path(path):
-    """Resolve a project path, including symlink aliases, to its real path."""
-    return os.path.realpath(os.path.abspath(os.path.normpath(path)))
+    """The one spelling of a stored or given project address. Symlink aliases are
+    resolved on this machine only: another machine's cannot be seen from here."""
+    host, path = split_address(path)
+    if host == local_host():
+        return address(path)
+    path = os.path.normpath(path)
+    return "%s:%s" % (host, path) if host else path
+
+
+def find_project(given, token):
+    """(address, node id) of the project `given` names; the id is None when there is
+    none. On a joined machine a bare path may be its own project or one next to the
+    daemon; when both exist the caller has to say which."""
+    target = canon_path(given)
+    pid = project_id(target, token)
+    if local_host() and not MACHINE_PATH.match(given):
+        own = address(given)
+        own_id = project_id(own, token)
+        if own_id is not None and pid is not None:
+            why = "%s is a project on two machines: write %s or %s:%s" % (given, own, HUB, target)
+            raise FieldRejected("recipient", why, action=why)
+        if own_id is not None:
+            return own, own_id
+    return target, pid
+
+
+def project_paths(token):
+    """The address of every project in the plane."""
+    res = rpc("plane.cypher", {"plane": PLANE, "query": "MATCH (p:Project) RETURN p.path",
+                               "params": {}}, token)
+    return [row[0] for row in res.get("rows", []) if row and isinstance(row[0], str)]
+
+
+def stored_address(given, token):
+    """How the graph stores the project `given` names. Only a joined machine has to look."""
+    return find_project(given, token)[0] if local_host() else canon_path(given)
+
+
+def known_elsewhere(target, token):
+    """A hint for a recipient nobody has: projects of that name on other machines."""
+    try:
+        name = os.path.basename(split_address(target)[1])
+        parts = [split_address(p) for p in project_paths(token) if is_remote(p)]
+        found = sorted({"%s:%s" % (host or HUB, path) for host, path in parts
+                        if os.path.basename(path) == name})
+    except Exception:
+        return ""
+    return " Known on other machines: %s." % ", ".join(found[:5]) if found else ""
+
+
+def has_remote_projects(token):
+    """Whether a project of this daemon is on another machine. A sender there cannot
+    write our `kick` file, so the poller has to look more often."""
+    return bool(local_host()) or any(is_remote(p) for p in project_paths(token))
 
 
 def post(target, pid, summary, kind, ref, from_project, token,
@@ -699,7 +783,7 @@ def post(target, pid, summary, kind, ref, from_project, token,
     graph. Shared with mcp_events.py so the CLI and the MCP tool cannot drift
     on what a well-formed to-do is."""
     target = canon_path(target)
-    sender_path = canon_path(from_path or os.getcwd())
+    sender_path = canon_path(from_path or address(os.getcwd()))
     symbols, verb, plane, unverified = _post_preflight(
         target, sender_path, token, summary, ref, symbols, verb, plane,
         from_project, reply_to, supersedes)
@@ -789,10 +873,12 @@ def kick(target):
     in the state directory event-poller.py derives for that project, and only
     if the directory exists, so a project nobody polls gets nothing written. A
     sender elsewhere, or a failed write, leaves the recipient on its interval."""
+    if is_remote(target):
+        return
     root = os.path.join(os.environ.get("DRSG_MEM_DIR") or
                         os.path.expanduser("~/.drsg-memory"), "poller")
     state = os.path.join(root, hashlib.sha1(
-        os.path.realpath(target).encode()).hexdigest()[:12])
+        os.path.realpath(split_address(target)[1]).encode()).hexdigest()[:12])
     try:
         if os.path.isdir(state):
             with open(os.path.join(state, "kick"), "w") as f:
@@ -817,12 +903,12 @@ def report(res, target):
 
 
 def cmd_post(args, token):
-    target = canon_path(args.recipient)
-    pid = project_id(target, token)
+    target, pid = find_project(args.recipient, token)
     if pid is None:
         sys.exit(f"no Project node with path {target} — has a session ever "
-                 f"started there with the memory layer installed?")
-    here = os.path.abspath(os.getcwd())
+                 f"started there with the memory layer installed?"
+                 + known_elsewhere(target, token))
+    here = address(os.getcwd())
     print(report(post(target, pid, args.summary, args.kind, args.ref,
                       os.path.basename(here), token, symbols=args.symbol,
                       verb=args.verb, plane=args.plane, from_path=here,
@@ -895,7 +981,7 @@ def stale_open_line(events):
 
 
 def cmd_list(args, token):
-    path = canon_path(args.project or os.getcwd())
+    path = stored_address(args.project, token) if args.project else address(os.getcwd())
     # Every open Event, then recent history: an old open one must not hide
     # behind newer closed ones.
     events = fetch(path, token, status="open")

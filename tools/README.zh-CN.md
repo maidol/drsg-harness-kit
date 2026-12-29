@@ -442,6 +442,18 @@ advice: this reads like a change to a judgment ('判断') — verb=impact lists 
 
 改动要落到所有做同一个判断的路径上时，用 `--verb impact` 重发。
 
+### 另一台机器上的项目
+
+几台机器可以共用一个 daemon。用别人 daemon 的那台机器在 `.drsg/env` 里写 `DRSG_HOST=<机器名>`，它的项目存成 `<机器名>:<目录>`；daemon 所在机器上的项目仍是裸路径。收件方照存储的写法填：
+
+```bash
+python3 ~/.drsg-memory/tools/event.py post box:/path/to/project "请看一下 X" --kind notice
+```
+
+- 在加入的机器上，裸路径可能指它自己的项目，也可能指 daemon 旁边的项目。两边都有时拒发，要写成 `box:<目录>` 或 `hub:<目录>`（`hub` 永远指 daemon 所在的机器）。
+- `event_reply` 不用写地址，它会回到 Event 来的那台机器。
+- `setup.sh --all-projects` 和审计只处理本机的项目。
+
 ## MCP Event 列表（`event_list`）
 
 `event_list` 可选整数参数 `limit` 范围为 1–200。`status="all"` 默认返回最新 20 条 Event：先按相同收件方过滤条件执行有界计数查询，再最多取 `limit` 条。计数可用且有更多记录时，追加 `另有 N 条未列出，传 limit 看更多`。计数查询报错或返回非整数时，改取 `limit+1` 条；确实超出时追加不带数量的 `还有更多未列出，传 limit 看更多`。daemon 支持的计数投影为 `count(*)`。
@@ -537,7 +549,7 @@ bash setup.sh --no-skills
 - **后台会话让给前台会话。** 后台会话（`claude --bg`，挂在 `claude bg-pty-host` 下）里 `/exit` 只是 detach，进程还活着，租约也就一直占着。Claude Code 不对外暴露「有没有客户端连着」，所以只要持有者是后台会话，同项目的前台会话一分钟内就会接管——你正 attach 着的后台会话也一样。后台会话之间不互相抢。`claude stop <id>` 仍会立即释放。
 - **由 `Stop` 重新拉起。** 唤醒后轮询进程就退出了，下一次 `Stop` 会再把它启动起来；如果它已经在运行，这次 `Stop` 拉起的进程会立刻退出。
 - **仍未关闭的 handoff 只再提醒一次。** 首次唤醒后，如果 handoff 仍处于 open 状态，等待 `EVENT_POLL_RENUDGE` 秒（默认 `1800`）会再通知一次。可在 poller 的环境中设置 `EVENT_POLL_RENUDGE=600`，改为十分钟。单独的提醒会说明已等待多久，并要求继续现有工作，或发 notice 告诉发件方正在等什么。这是同一条 Event 的一次重试，不是新 Event，也不改变租约；notice 不会重复提醒。
-- **发件方会踢一下。** `event.py post()`（`drsg-events` 的 MCP 工具也走它）写完 Event 后，如果收件项目的状态目录存在，就 touch 其中的 `kick` 文件。等待中的轮询进程每秒 stat 一次这个文件（`EVENT_POLL_KICK_STEP`），一变就立刻查 daemon，所以空闲会话一两秒内就能看到新 Event，不用等下一次 15 分钟的定时查询。只在同一台机器上有效；没踢到时仍由 15 分钟的定时查询兜底。
+- **发件方会踢一下。** `event.py post()`（`drsg-events` 的 MCP 工具也走它）写完 Event 后，如果收件项目的状态目录存在，就 touch 其中的 `kick` 文件。等待中的轮询进程每秒 stat 一次这个文件（`EVENT_POLL_KICK_STEP`），一变就立刻查 daemon，所以空闲会话一两秒内就能看到新 Event，不用等下一次 15 分钟的定时查询。只在同一台机器上有效；没踢到时仍由定时查询兜底：平时 15 分钟一次，图里有别的机器的项目时 60 秒一次（`EVENT_POLL_REMOTE_INTERVAL`，单位秒）。
 - **出错时不出声。** 没有 `.drsg/env`、daemon 没起来、返回结果不对，都只记日志，下一轮再试，不会唤醒模型。
 - **一次性会话不轮询。** 会话自己那个 Claude Code 进程的命令行里有单独一项 `-p` 或 `--print` 时，不拿租约、不起轮询，`poller.log` 记一行 `diag branch=skip_non_interactive`。只认这一种写法：不带 `-p`、但输入输出不是终端的运行，以及 Agent SDK 起的会话，不在覆盖范围内，在装了 kit 的项目里可能卡住；临时办法是加 `--settings '{"disableAllHooks": true}'`。验证：在这样的项目里跑 `timeout 60 claude -p --model haiku "Reply with the word ok."`。
 - 状态和日志在 `~/.drsg-memory/poller/<项目哈希>/`（`lease.json`，用了车道时还有 `lease.<车道>.json` 和 `claims.json`；`<会话>.<pid>.seen.json`、`<会话>.<pid>.pid`、`poller.log`；`<pid>` 是 Claude Code 进程）。测试时可以用 `EVENT_POLL_INTERVAL`、`EVENT_POLL_TICK`（单位：秒）调短间隔；`EVENT_POLL_OWNER_PID` 在轮询脚本和 hook 的 owner 行里代替 Claude Code 进程，值不是数字时忽略。以 `…/claude/versions/<n>` 形式运行的后台会话，这个进程有意认它的父进程 `claude bg-pty-host`（一个会话一个，2026-12-05 实测）；只有一次性会话判断看会话进程本身。

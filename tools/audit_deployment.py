@@ -27,6 +27,7 @@ import subprocess
 import sys
 import urllib.request
 
+import project_registry
 import workflow_permissions
 
 try:
@@ -382,7 +383,7 @@ def get_known_projects(mem_dir, default_addr="127.0.0.1:7700", plane="memory"):
     and returns (projects, error_msg) instead of swallowing errors.
     """
     daemon_env = os.path.join(mem_dir, "env")
-    token = ""
+    token = host = ""
     api = os.environ.get("DRSG_API", "")
     if os.path.exists(daemon_env):
         with open(daemon_env, encoding="utf-8") as f:
@@ -391,6 +392,8 @@ def get_known_projects(mem_dir, default_addr="127.0.0.1:7700", plane="memory"):
                     token = line.split("=", 1)[1].strip().strip('"').strip("'")
                 elif line.startswith("DRSG_API=") and not api:
                     api = line.split("=", 1)[1].strip().strip('"').strip("'")
+                elif line.startswith("DRSG_HOST="):
+                    host = line.split("=", 1)[1].strip()
 
     if not api:
         http_base = default_addr.replace("http://", "").replace("https://", "")
@@ -417,6 +420,7 @@ def get_known_projects(mem_dir, default_addr="127.0.0.1:7700", plane="memory"):
         for n in out.get("result", {}).get("nodes", []):
             p = (n.get("properties") or {}).get("path")
             p = p.get("$value") if isinstance(p, dict) else p
+            p = project_registry.local_path(p, host) if p else p
             if p and p not in seen:
                 seen.append(p)
         if not seen:

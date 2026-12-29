@@ -68,6 +68,13 @@ def load_env(proj_dir):
                 os.environ.setdefault(key.strip(), value.strip())
 
 
+def address(proj_dir):
+    """How the graph stores this project: `<machine>:<path>` on a machine that joined
+    the daemon from elsewhere. Same rule as address() in tools/event.py."""
+    host = os.environ.get("DRSG_HOST", "").strip()
+    return "%s:%s" % (host, os.path.realpath(proj_dir)) if host else proj_dir
+
+
 def telemetry(proj_dir, record):
     try:
         directory = os.path.join(proj_dir, ".drsg")

@@ -38,7 +38,7 @@ root, variant = pathlib.Path(sys.argv[1]), sys.argv[2]
 targets = {
     "no-mcp-list-canon": (
         root / "mcp_events.py",
-        'path = ev.canon_path(args.get("project") or proj)',
+        'path = ev.stored_address(args["project"], token) if args.get("project") else ev.address(proj)',
         'path = os.path.abspath(os.path.normpath(args.get("project") or proj))'),
     "no-orphan-delete": (
         root / "event.py",

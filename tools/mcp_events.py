@@ -101,7 +101,9 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "recipient": {"type": "string", "description":
-                              "Absolute directory of the receiving project."},
+                              "Absolute directory of the receiving project; "
+                              "<machine>:<directory> when it is on another "
+                              "machine, hub:<directory> on the daemon's own."},
                 "summary": {"type": "string", "description":
                             "One line. The first 80 chars reach the terminal."},
                 "kind": {"type": "string", "enum": ["handoff", "notice"],
@@ -221,7 +223,8 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "project": {"type": "string", "description":
-                            "Absolute directory. Defaults to this session's."},
+                            "Absolute directory, or <machine>:<directory>. "
+                            "Defaults to this session's."},
                 "status": {"type": "string", "enum": ["open", "done", "all"],
                            "default": "open"},
                 "limit": {"type": "integer", "default": 20, "minimum": 1,
@@ -775,7 +778,7 @@ def call_tool(name, args, token):
         if args.get("ref") is not None and not isinstance(args["ref"], str):
             raise ev.FieldRejected("ref", "ref must be a string", "invalid_argument")
         return ev.reply(args["event_key"], args["summary"], args.get("kind") or "notice",
-                        args.get("ref") or "", proj, token)
+                        args.get("ref") or "", ev.address(proj), token)
 
     if name == "event_post":
         for field in ("recipient", "summary"):
@@ -788,21 +791,21 @@ def call_tool(name, args, token):
             raise ev.FieldRejected("kind", "invalid Event kind", "invalid_argument")
         if args.get("verb") not in (None, "", "context", "impact", "trace"):
             raise ev.FieldRejected("verb", "invalid graph verb", "invalid_argument")
-        target = ev.canon_path(args["recipient"])
+        target, pid = ev.find_project(args["recipient"], token)
+        me = ev.address(proj)
         # Both of these are refusals, so they travel as tool errors: a message
         # saying nothing was posted is worthless if the call still reads as a
         # success — the same confusion this whole channel keeps being bitten by.
-        if target == proj:
+        if target == me:
             # A to-do addressed to the sender is the one case the block cannot
             # help with: it arrives where the work already is.
             raise ev.FieldRejected("recipient", "%s is this project — an Event is for another "
                              "agent; write a Fact to remember something here."
                              % target)
-        pid = ev.project_id(target, token)
         if pid is None:
-            raise ev.FieldRejected("recipient", "no Project node with path %s — the memory layer "
-                             "has never run a session there, so nothing can be "
-                             "addressed to it yet." % target)
+            why = ("no Project node with path %s — the memory layer has never run a session there, so "
+                   "nothing can be addressed to it yet.%s" % (target, ev.known_elsewhere(target, token)))
+            raise ev.FieldRejected("recipient", why, action=why)
         # The reply echoes the rendered hint and whether the graph confirmed
         # the address: without it a symbol that resolved to something else —
         # or was never checked — reads exactly like a clean post.
@@ -811,13 +814,13 @@ def call_tool(name, args, token):
                     args.get("kind") or "handoff", args.get("ref") or "",
                     os.path.basename(proj), token,
                     symbols=args.get("symbols"), verb=args.get("verb"),
-                    plane=args.get("plane"), from_path=proj,
+                    plane=args.get("plane"), from_path=me,
                     reply_to=args.get("reply_to") or None,
                     supersedes=args.get("supersedes") or None),
             target)
 
     if name == "event_list":
-        path = ev.canon_path(args.get("project") or proj)
+        path = ev.stored_address(args["project"], token) if args.get("project") else ev.address(proj)
         want = args.get("status") or "open"
         rows = []
         more_line = ""

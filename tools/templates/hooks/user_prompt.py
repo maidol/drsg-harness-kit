@@ -204,7 +204,7 @@ def event_notice(proj_dir, sid, token):
         "query": ("MATCH (p:Project)<-[:NOTIFY]-(e:Event) "
                   "WHERE p.path = $path AND e.status = 'open' "
                   "RETURN e ORDER BY e.created_at DESC LIMIT 200"),
-        "params": {"path": proj_dir}}, token)
+        "params": {"path": _common.address(proj_dir)}}, token)
     lines, keys, fresh = [], [], []
     for n in res.get("nodes", []):
         pr = n.get("properties", {})

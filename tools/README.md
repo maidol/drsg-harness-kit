@@ -734,6 +734,24 @@ advice: this reads like a change to a judgment ('判断') — verb=impact lists 
 Re-post with `--verb impact` when the change has to reach every path that makes
 the same decision.
 
+### Projects on another machine
+
+Machines can share one daemon. On a machine that uses the daemon of another one,
+`DRSG_HOST=<name>` in `.drsg/env` names this machine, and its projects are stored
+as `<name>:<directory>`. Projects on the daemon's own machine keep their bare path.
+A recipient is written the way it is stored:
+
+```bash
+python3 ~/.drsg-memory/tools/event.py post box:/path/to/project "please look at X" --kind notice
+```
+
+- On the joined machine a bare path means its own project or one next to the
+  daemon. When both exist the post is refused; write `box:<directory>` or
+  `hub:<directory>` (`hub` is always the daemon's machine).
+- `event_reply` needs no address: it goes back to the machine the Event came from.
+- `setup.sh --all-projects` and the audit take only the projects of the machine
+  they run on.
+
 ## MCP Event listing (`event_list`)
 
 `event_list` accepts an optional integer `limit` from 1 to 200. For `status="all"`, the default is 20 newest Events. It first runs a bounded count query with the same recipient filter, then fetches at most `limit` rows. When the count is available and more rows exist, it appends `另有 N 条未列出，传 limit 看更多`. If the count query fails or returns a non-integer, it fetches `limit+1` rows and, when truncated, appends `还有更多未列出，传 limit 看更多` without a number. The count uses the daemon's supported `count(*)` projection.
@@ -917,7 +935,10 @@ there is one this session has not been told about yet.
 - State and log: `~/.drsg-memory/poller/<project-hash>/` (`lease.json`,
   `lease.<lane>.json` and `claims.json` when lanes are used,
   `<session>.<pid>.seen.json`, `<session>.<pid>.pid`, `poller.log`; `<pid>` is
-  the Claude Code process). Tuning for tests: `EVENT_POLL_INTERVAL`,
+  the Claude Code process). With a project on another
+  machine in the graph the daemon is asked every 60 seconds instead of every 15
+  minutes (`EVENT_POLL_REMOTE_INTERVAL`, seconds): a sender there cannot touch
+  `kick`. Tuning for tests: `EVENT_POLL_INTERVAL`,
   `EVENT_POLL_TICK` (seconds); `EVENT_POLL_OWNER_PID` stands in for the Claude
   Code process, in the poller and in the hooks' owner line; a value that is not a
   number is ignored. In a background session running as `…/claude/versions/<n>`,
