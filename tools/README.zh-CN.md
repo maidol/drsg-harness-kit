@@ -645,6 +645,16 @@ python3 ~/.drsg-memory/tools/event.py done <event-key> --force
 
 它拦不住非 owner 改代码，拦的是第二个会话把同一条待办做完关掉。
 
+## 每来一条 Event 运行一次 agent（`event-runner.py`）
+
+给没有 kit 钩子的 agent 用（[配置步骤](../README.zh-CN.md#其他-agentopencode以及任何支持-mcp-的)）。它以自己为会话使用上面的轮询：运行期间持有租约；别的活会话持有时什么都不做；Ctrl-C 或 SIGTERM 时交还。一次只运行一条命令；一条 Event 只通知一次，handoff 过了 `EVENT_POLL_RENUDGE` 秒还没关会再通知一次。
+
+```bash
+python3 ~/.drsg-memory/tools/event-runner.py /path/to/project -- opencode run --standalone --auto
+python3 ~/.drsg-memory/tools/event-runner.py /path/to/project --minutes 120 -- opencode run --standalone   # 默认一次最多 60 分钟
+DRSG_EVENT_LANES=docs python3 ~/.drsg-memory/tools/event-runner.py /path/to/project -- opencode run --standalone
+```
+
 ## API 错误停住提醒（`stop-failure-notify.py`）
 
 一轮因 API 错误结束（模型不可用、限流、认证失败）之后，会话就停在那里，没有任何东西会唤醒它：Claude Code 会忽略 `StopFailure` hook 的退出码和输出，所以轮询脚本没法让工作继续。`setup.sh` 把这个脚本注册成轮询旁边的第二个普通 `StopFailure` hook（`--no-event-poller` 会把两者一起跳过）。它返回一个 `terminalSequence`：窗口标题改成 `Claude stopped: <项目> (<错误类型>)`，再发一条桌面通知（OSC 9 对应 iTerm2 / Windows Terminal / WezTerm，OSC 777 对应 Ghostty / urxvt / Warp）并响铃。只有交互式会话、并且界面在屏幕上时，Claude Code 才会发出它。

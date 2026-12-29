@@ -607,6 +607,34 @@ Turn it off with `./setup.sh --project /path/to/project --no-dsh`; the last proj
 - When something of the kit fails, dsh goes on without it and `~/.drsg-memory/logs/dsh.log` gets one line. If it was a guard, a command with `git` or `gh` in it is treated like a commit.
 - With DeepSeek's own API, dsh by default also uploads complete session logs, which include the memories and Events shown in them. Switch it off under Settings → General → Data management.
 
+## Other agents (opencode and any other with MCP)
+
+An agent for which the kit has no hooks can still be the executor. It needs two things:
+
+1. The Event tools, as a stdio MCP server. For opencode 2, `opencode.json` in the project:
+
+```json
+{"mcp": {"servers": {"drsg-events": {"type": "local", "command":
+  ["python3", "/path/to/home/.drsg-memory/tools/mcp_events.py", "/path/to/project"]}}}}
+```
+
+2. Somebody who starts it when an Event arrives. `event-runner.py` waits without a model
+   and runs the command once per wake-up, with the text about the new Events as its last
+   argument:
+
+```bash
+./setup.sh --project /path/to/project
+python3 ~/.drsg-memory/tools/event-runner.py /path/to/project -- opencode run --standalone --auto
+```
+
+`--standalone` is needed: otherwise a background service answers, which does not know that
+it was the runner that called. `--auto` approves what opencode would ask about, and nobody
+is there to ask; leave it out and set permissions in `opencode.json` if that is too much.
+
+Such an agent has none of the rest: no guards, no briefing, no recall, no session records.
+It is checked with opencode 2.2; Antigravity (`-- agy -p`) should work the same way and has
+not been tried.
+
 ## Recover the to-do poller after reconnect
 
 When reconnecting to the same Claude session with `-c` / `--resume`, prefer returning to the original process with `tmux attach` when it was started in tmux. Starting a second process for the same session can make both terminals visible. The newer process takes the Event-owner lease only while the older process's poller is still alive and idle; the older process will not automatically take the lease back. The poller waits at least three seconds before waking the model for an Event, giving the host time to attach the hook's stderr.

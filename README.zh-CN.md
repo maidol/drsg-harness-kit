@@ -398,6 +398,28 @@ cd /path/to/project && dsh web
 - kit 的部分出错时，dsh 照常工作，`~/.drsg-memory/logs/dsh.log` 里记一行。出错的是守卫时，带 `git` 或 `gh` 的命令按提交处理。
 - 用 DeepSeek 官方接口时，dsh 默认还会上传完整的会话日志，里面包括会话中出现的记忆和 Event。可以在 设置 → 通用 → 数据管理 里关掉。
 
+## 其他 agent（opencode，以及任何支持 MCP 的）
+
+kit 没有为它写钩子的 agent 也能当执行方，需要两样东西：
+
+1. Event 工具，一个 stdio MCP 服务器。opencode 2 写在项目的 `opencode.json` 里：
+
+```json
+{"mcp": {"servers": {"drsg-events": {"type": "local", "command":
+  ["python3", "/path/to/home/.drsg-memory/tools/mcp_events.py", "/path/to/project"]}}}}
+```
+
+2. Event 来了要有人启动它。`event-runner.py` 等待时不调用模型，每次唤醒把命令运行一次，新 Event 的说明作为最后一个参数：
+
+```bash
+./setup.sh --project /path/to/project
+python3 ~/.drsg-memory/tools/event-runner.py /path/to/project -- opencode run --standalone --auto
+```
+
+`--standalone` 不能省：不加时由后台服务应答，它不知道是运行器在调用。`--auto` 会自动同意 opencode 本来要问的事，因为旁边没有人可问；觉得太宽就去掉它，在 `opencode.json` 里配权限。
+
+这类 agent 没有 kit 的其他部分：没有守卫、简报、召回和会话记录。已用 opencode 2.2 验证；Antigravity（`-- agy -p`）按理用法相同，没有试过。
+
 ## 重新连接后恢复待办轮询
 
 用 `-c` / `--resume` 重新连接同一个 Claude 会话时，如果原会话是在 tmux 中启动的，优先用 `tmux attach` 回到原进程。另开一个相同会话的新进程可能让两个终端同时可见。只有旧进程的轮询器仍存活、处于空闲等待时，较新的进程才会接管 Event owner 租约；旧进程不会自动抢回租约。轮询器至少运行三秒后才会因待办唤醒模型，让宿主有时间接收 hook 的 stderr。

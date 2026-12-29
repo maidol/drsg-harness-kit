@@ -1119,6 +1119,20 @@ python3 ~/.drsg-memory/tools/event.py done <event-key> --force
 This does not stop a non-owner from editing code; it stops a second session
 from finishing the same to-do.
 
+## Running an agent for each Event (`event-runner.py`)
+
+For agents without kit hooks ([set-up](../README.md#other-agents-opencode-and-any-other-with-mcp)).
+It uses the poller above with itself as the session: it holds the lease while it runs, does
+nothing while another live session has it, and gives it back on Ctrl-C or SIGTERM. One
+command runs at a time; an Event is announced once, a handoff still open after
+`EVENT_POLL_RENUDGE` seconds once more.
+
+```bash
+python3 ~/.drsg-memory/tools/event-runner.py /path/to/project -- opencode run --standalone --auto
+python3 ~/.drsg-memory/tools/event-runner.py /path/to/project --minutes 120 -- opencode run --standalone   # default: stop a run after 60
+DRSG_EVENT_LANES=docs python3 ~/.drsg-memory/tools/event-runner.py /path/to/project -- opencode run --standalone
+```
+
 ## StopFailure notice (`stop-failure-notify.py`)
 
 A turn that ends in an API error — model unavailable, rate limit, failed auth —
