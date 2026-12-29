@@ -77,6 +77,15 @@ TRANSLATED = """## 交接
 - Translated constraints label [handoff:constraints]：无
 - Translated files label [handoff:files]：无
 """
+BARE = """## 交接
+[handoff:docs]：synthetic
+[handoff:origin]：synthetic
+[handoff:progress]：synthetic
+[handoff:next]：synthetic
+[handoff:errors]：无
+[handoff:constraints]：无
+[handoff:files]：无
+"""
 
 def rules(text=template):
     return hook.parse_handoff_fields(text)
@@ -99,6 +108,14 @@ check("sample-zh", lambda: assert_all_present(ZH, "name"))
 check("sample-en", lambda: assert_all_present(EN, "alias"))
 check("sample-nested", lambda: assert_all_present(NESTED, "name"))
 check("translated-marker", lambda: assert_all_present(TRANSLATED, "marker"))
+
+def bare_marker():
+    assert_all_present(BARE, "marker")
+    empty = BARE.replace("[handoff:next]：synthetic", "[handoff:next]：")
+    assert result(empty)["missing_fields"] == ["下一步要做的第一件事"]
+    nested = BARE.replace("[handoff:next]：synthetic", "  [handoff:next]：synthetic")
+    assert result(nested)["missing_fields"] == ["下一步要做的第一件事"]
+check("bare-marker", bare_marker)
 
 def missing_each_field():
     for rule in rules():

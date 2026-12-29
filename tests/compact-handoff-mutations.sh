@@ -172,8 +172,8 @@ run_mutation empty-value fields empty-value "$MUT" \
 
 MUT="$(copy_hook_tree nested-fields)"
 run_mutation nested-fields fields nested-items "$MUT" \
-  'r"^(?:[-*+]\s+|\d+[.)]\s+)(.*?)\s*$"' \
-  'r"^(?: {1,3})(?:[-*+]\s+|\d+[.)]\s+)(.*?)\s*$"'
+  'r"^(?:[-*+]\s+|\d+[.)]\s+|(?=\[handoff:))(.*?)\s*$"' \
+  'r"^(?: {1,3})(?:[-*+]\s+|\d+[.)]\s+|(?=\[handoff:))(.*?)\s*$"'
 
 MUT="$(copy_hook_tree english-alias)"
 run_mutation english-alias fields sample-en "$MUT" \

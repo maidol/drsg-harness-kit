@@ -522,7 +522,8 @@ def check_handoff(summary, template_text):
                        for field in fields}
         alias_lookup = {_normalize_handoff_name(field["alias"]): (field, "alias")
                         for field in fields}
-        top_level = re.compile(r"^(?:[-*+]\s+|\d+[.)]\s+)(.*?)\s*$")
+        # Some models leave out the bullet; the marker says it is a field all the same.
+        top_level = re.compile(r"^(?:[-*+]\s+|\d+[.)]\s+|(?=\[handoff:))(.*?)\s*$", re.I)
         parsed = []
         for index, line in enumerate(section_lines):
             match = top_level.match(line)
