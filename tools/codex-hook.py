@@ -20,10 +20,11 @@ HOOKS = os.path.join(HERE, "templates", "hooks")
 POLLER = (os.path.join(HERE, "event-poller.py"), True, None)
 RELAY = (os.path.join(HERE, "event-wake-relay.py"), True, None)
 ENDING = (os.path.join(HOOKS, "session_end.py"), True, None)
+GRAPH = (os.path.join(HERE, "codex_graph.py"), True, None)
 # event -> (script, needs a registered project, tools it judges)
 SCRIPTS = {
     "SessionStart": [(os.path.join(HERE, "codex_agents.py"), True, None),
-                     (os.path.join(HOOKS, "session_start.py"), True, None), POLLER],
+                     (os.path.join(HOOKS, "session_start.py"), True, None), POLLER, GRAPH],
     "UserPromptSubmit": [RELAY, (os.path.join(HOOKS, "user_prompt.py"), True, None), POLLER],
     "PostToolUse": [RELAY],
     # The poller first: of several objections Codex gets one, and an Event is told only once.
@@ -67,10 +68,13 @@ def main():
         print(json.dumps({"decision": "block", "reason": codex_launch.ready(root, payload.get("session_id"))},
                          ensure_ascii=False))
         return
+    begins = payload.get("source") in ("startup", "resume")      # not after /clear or a compaction
     scripts = [script for script, needs_project, tools in SCRIPTS.get(event, [])
                if (root or not needs_project) and (tools is None or tool in tools)
-               # A sub-agent carries its parent's session id: Events are not for it, nor is the end its parent's.
-               and not (payload.get("agent_id") and (script, needs_project, tools) in (POLLER, RELAY, ENDING))]
+               # A sub-agent carries its parent's session id: Events are not for it, nor is the end its
+               # parent's; the parent has started the code graph.
+               and not (payload.get("agent_id") and (script, needs_project, tools) in (POLLER, RELAY, ENDING, GRAPH))
+               and (begins or (script, needs_project, tools) != GRAPH)]
     outputs = hook_run.run(scripts, raw, env, TIMEOUT.get(event, 8))
     if event == "PreToolUse":
         # One guard may rewrite the command; a denial by any other comes first.

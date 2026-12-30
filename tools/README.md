@@ -58,6 +58,11 @@ server, draws the footer with the Event lane (a server of its own, only with
 `--lane-statusline`) and supplies the memory server's header, and `codex_project.py` reads the
 list of projects that use Codex. Both entry points set `DRSG_HARNESS=codex`.
 
+When a session starts or is resumed, `codex_graph.py` runs `codegraph.sh hook` for the project:
+it starts the code-graph daemon if that is down and says so on the terminal, as in Claude Code.
+After 8 seconds the session goes on and the start continues in the background. The checks of
+`CLAUDE.md` and Claude Code's settings are left out.
+
 A Codex process may own Events when it was started with `--no-daemon` and is not `exec`
 or `review` (`codex_owner` in `event.py`, repeated in `drsg_hook_common.py`); any other
 session sees them read-only. The lease files, lanes and owner checks are the ones Claude

@@ -503,6 +503,7 @@ In the project only `AGENTS.md` is written; the rest is under your home director
 | `git -C dir commit` | runs | runs, as `cd dir && git commit` |
 | A commit with variables, redirections or a subshell | the permission mode decides | denied, with the spelling that works, because Codex's rules cannot see it |
 | Project instructions | `CLAUDE.md` | `AGENTS.md`; the kit writes the same rules to both |
+| Code-graph daemon started with the session when it is down | yes, after `codegraph.sh install` | yes, in a repository that has a code graph |
 | Event lane in the status line | with `--lane-statusline` | the same |
 | Compact handoff | written by the model, for the next session | collected by the kit from the session record, for the same session and the next one |
 | Files, commands and failures of a session kept in memory | yes | yes |
@@ -780,8 +781,8 @@ graph_impact  repo=box:app  name=parse  depth=6
   recipient is told where it is. Without a shared graph,
   or while the tunnel is down, the Event goes out and says that they were not checked.
 - **No answer** means that the tunnel or the daemon on `box` is down, and the error says
-  so. The reviewer's machine cannot start that daemon: a Claude Code session in the
-  repository does, or `codegraph.sh start --dir /path/to/app` on `box`.
+  so. The reviewer's machine cannot start that daemon: a Claude Code or Codex session that
+  starts in the repository does, or `codegraph.sh start --dir /path/to/app` on `box`.
 - **Run `share-graph` again** when the daemon moved to another port or has a new token.
   `remote.py drop-graph box:/path/to/app` on the reviewer's machine forgets a graph.
 - **Trust.** The reviewer's machine keeps the token of that graph (0600). It can read the

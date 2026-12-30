@@ -611,7 +611,8 @@ say() {
 # renamed plane or a moved port leaves a document that confidently names
 # something that no longer exists — and a wrong plane name costs every call,
 # where a dead daemon at least fails loudly. Checking is a couple of local RPCs;
-# noticing three weeks later is not.
+# noticing three weeks later is not. Not in Codex (codex_graph.py): what they
+# look at, CLAUDE.md and Claude Code's settings, is not what a Codex session uses.
 hook() {
   [ -f "$MCP_JSON" ] || exit 0
   grep -q '"drsg-watch"' "$MCP_JSON" 2>/dev/null || exit 0
@@ -639,7 +640,7 @@ hook() {
   # Only the lines that name a problem: `doctor` narrates its passes too, and a
   # guard that speaks when nothing is wrong gets ignored when something is.
   local report problems=""
-  if ! report="$(doctor 2>&1)"; then
+  if [ "${DRSG_HARNESS:-}" != codex ] && ! report="$(doctor 2>&1)"; then
     problems="$(printf '%s\n' "$report" | grep -F '**' | tr -s ' ' | tr '\n' ';' | sed 's/^ *//; s/;$//')"
   fi
   if [ -n "$restarted" ] && [ -n "$problems" ]; then

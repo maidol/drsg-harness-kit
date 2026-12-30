@@ -294,6 +294,7 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。`setu
 | `git -C 目录 commit` | 正常执行 | 正常执行，实际运行的是 `cd 目录 && git commit` |
 | 带变量、重定向或子 shell 的提交命令 | 由权限模式决定 | 拒绝，并提示可用的写法，因为 Codex 的规则看不到它 |
 | 项目规则 | `CLAUDE.md` | `AGENTS.md`；kit 在两份里写同样的规则 |
+| 代码图 daemon 没运行时，开会话就拉起 | 有，运行过 `codegraph.sh install` 的仓库 | 有，建过代码图的仓库 |
 | 状态栏显示 Event 车道 | 用 `--lane-statusline` 开启 | 一样 |
 | 压缩交接 | 模型写，给下一个会话 | kit 从会话记录整理，给本会话和下一个会话 |
 | 把会话改过的文件、跑过的命令和失败次数记进记忆 | 有 | 有 |
@@ -541,7 +542,7 @@ graph_impact  repo=box:app  name=parse  depth=6
 
 - **不带机器名就是本机。** 即使只有 `box` 上有 `app`，写 `app` 也不会查到另一台机器。
 - **Event 的 `symbols`** 用收件方的图核对。要指自己代码里的符号，就传 `plane`：写明的图先在发件方本机找，并告诉收件方它在哪台机器。对方没有共享代码图，或者隧道断了，Event 照样发出，并注明没有核对。
-- **没有回答**，说明隧道断了，或 `box` 上的 daemon 没运行，报错会这样写。审核方的机器启动不了那个 daemon：在那个仓库开一个 Claude Code 会话，或在 `box` 上运行 `codegraph.sh start --dir /path/to/app`。
+- **没有回答**，说明隧道断了，或 `box` 上的 daemon 没运行，报错会这样写。审核方的机器启动不了那个 daemon：在那个仓库开一个 Claude Code 或 Codex 会话，或在 `box` 上运行 `codegraph.sh start --dir /path/to/app`。
 - **daemon 换了端口或 token** 时，重新运行 `share-graph`。在审核方的机器上运行 `remote.py drop-graph box:/path/to/app`，就不再使用那张图。
 - **信任范围。** 审核方的机器保存那张图的 token（0600）。它能读图覆盖的源码，也能改图，改不了仓库。
 

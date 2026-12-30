@@ -21,6 +21,9 @@
 `codex-hook.py` 是 Codex 唯一运行的钩子命令；`codex-mcp.py` 启动 Event 服务，画带 Event 车道的状态栏（单独一个服务，只在 `--lane-statusline` 时启用），并为记忆服务提供请求头；
 `codex_project.py` 读取使用 Codex 的项目名单。两个入口都会设置 `DRSG_HARNESS=codex`。
 
+开始或恢复会话时，`codex_graph.py` 为项目运行 `codegraph.sh hook`：代码图 daemon 没运行就拉起，并在终端提示，和 Claude Code 一样。
+超过 8 秒会话先继续，启动在后台接着做。不检查 `CLAUDE.md` 和 Claude Code 的设置。
+
 用 `--no-daemon` 启动、且不是 `exec` 或 `review` 的 Codex 进程才能接 Event（`event.py` 的 `codex_owner`，`drsg_hook_common.py` 里有同样一份），其他会话只读。
 租约文件、车道和 owner 检查与 Claude Code 会话是同一套。`event-poller.py` 会脱离 Codex 的钩子，用 `codex queue` 唤醒会话，通过 `codex app-server` 给以那条消息开头的会话起名，并继续运行；
 那条消息到达时，由 `event-wake-relay.py` 附上 Event 正文，或者把它拦下。
