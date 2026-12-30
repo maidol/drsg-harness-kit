@@ -514,6 +514,36 @@ WantedBy=default.target
 - **隧道断了的时候**，会话启动时没有简报和 Event，并会明说；`setup.sh` 和 `serve.sh` 拒绝另起一个 daemon。
 - 空闲会话大约一分钟内看到新 Event（同一台机器上是几秒）。
 
+### 另一台机器的代码图
+
+代码图留在仓库旁边。审核方怎么查，看执行方在哪里：
+
+| 执行方 | `graph_*` 的 `repo` | Event 的收件人 | 要配置的 |
+|---|---|---|---|
+| 和审核方同一台机器 | `app` | `/path/to/app` | 不用新配置 |
+| 在另一台机器 `box` | `box:app` 或 `box:/path/to/app` | `box:/path/to/app` | 在 `box` 上做下面几步 |
+
+所有连接都由 `box` 发起：审核方不需要能连上它，`box` 也不需要 SSH 服务。只有这一部分要求 `box` 上有 drsg 二进制：
+
+```bash
+./setup.sh --repo /path/to/app --bin /path/to/drsg                  # 只做一次：在那台机器上建图
+~/.drsg-memory/tools/remote.py share-graph /path/to/app --to hub    # 打印要开的隧道
+ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -R 127.0.0.1:24817:127.0.0.1:32849 hub
+```
+
+`share-graph` 经 SSH 把代码图的地址和 token 发过去，不显示 token。最后一行照它的输出写，并像上面那样做成第二个服务，不要并进原来那条隧道：这条隧道占不到端口时，Event 照常收发。一条隧道里可以写多个 `-R`。之后审核方照常查：
+
+```text
+graph_repos
+graph_impact  repo=box:app  name=parse  depth=6
+```
+
+- **不带机器名就是本机。** 即使只有 `box` 上有 `app`，写 `app` 也不会查到另一台机器。
+- **Event 的 `symbols`** 用收件方的图核对。要指自己代码里的符号，就传 `plane`：写明的图先在发件方本机找，并告诉收件方它在哪台机器。对方没有共享代码图，或者隧道断了，Event 照样发出，并注明没有核对。
+- **没有回答**，说明隧道断了，或 `box` 上的 daemon 没运行，报错会这样写。审核方的机器启动不了那个 daemon：在那个仓库开一个 Claude Code 会话，或在 `box` 上运行 `codegraph.sh start --dir /path/to/app`。
+- **daemon 换了端口或 token** 时，重新运行 `share-graph`。在审核方的机器上运行 `remote.py drop-graph box:/path/to/app`，就不再使用那张图。
+- **信任范围。** 审核方的机器保存那张图的 token（0600）。它能读图覆盖的源码，也能改图，改不了仓库。
+
 ## 密钥
 
 `tools/templates/hooks/secret_redact.py` 按形状给密钥打码（`sk-…` 这类 API key、GitHub 和 Slack token、AWS access key、JWT、私钥块、`Bearer …` 和 `Authorization: Basic|Token …`、URL 里的口令、预签名 URL 的签名和 access key id，以及 `password=` / `token=` / `api_key=` 这类赋值），用在文本离开会话的三个地方，并且从源头上不让它进命令和 settings：

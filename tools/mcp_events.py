@@ -164,7 +164,8 @@ TOOLS = [
                         "recipient's repository, then to this one — right for "
                         "work about the recipient's code, and for reporting "
                         "back about yours. Set it when the symbols are in "
-                        "neither."},
+                        "neither, and when you report about your own code to "
+                        "a project on another machine."},
             },
             "required": ["recipient", "summary"],
         },

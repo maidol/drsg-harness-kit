@@ -273,6 +273,15 @@ python3 migrate.py load --api <目标端 RPC URL> --token <目标端 token> \
 
 之后 `install.sh` 从这个文件取地址和 token；它和 `serve.sh` 都不会在这台机器上启动 daemon。
 
+同一个脚本也用来让另一台机器查本机的代码图（[说明](../README.zh-CN.md#另一台机器的代码图)）：
+
+```bash
+./remote.py share-graph /path/to/app --to hub          # 在仓库所在的机器上；`hub` 是 SSH 名字
+./remote.py drop-graph box:/path/to/app                # 在收到共享的那台机器上
+```
+
+`share-graph` 会经 SSH 运行 `remote.py add-graph`，后者不要手工运行。它把每张图存进 `~/.drsg-memory/remote-graphs/`（0600），并在 20000～29999 里选隧道在那一头的端口。本机代码图的登记表 `~/.drsg-memory/graphs` 不会改动。
+
 ## 修复 Project key 索引
 
 只有在 `WHERE key(p) = …` 查不到 Project、但 `WHERE p.path = …` 仍能查到时，才使用 `repair_project_key.py`。`DRSG_PROJECT_DIR` 用来选择提供 `DRSG_API` 和 `DRSG_TOKEN` 的项目 `.drsg/env`，工具会使用其中的 daemon 地址。先运行 dry run 并检查它记录的节点和全部关联边。执行修复前，先停止 daemon、复制数据库目录作为备份，然后重新启动 daemon；工具的 `--apply` 需要通过 RPC 连接正在运行的 daemon。默认会在当前目录写入 JSON 快照，也可通过 `--snapshot` 指定路径。

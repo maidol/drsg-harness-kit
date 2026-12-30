@@ -738,6 +738,49 @@ If only the hub can open connections, run the tunnel there instead:
   so; `setup.sh` and `serve.sh` refuse to start a second daemon.
 - An idle session sees a new Event within about a minute (on one machine: seconds).
 
+### Code graph of the other machine
+
+The graph stays next to its repository. How the reviewer reaches it depends on where
+the executor is:
+
+| Executor | `repo` in `graph_*` | Recipient of an Event | To set up |
+|---|---|---|---|
+| on the reviewer's machine | `app` | `/path/to/app` | nothing new |
+| on another machine, `box` | `box:app` or `box:/path/to/app` | `box:/path/to/app` | the steps below, on `box` |
+
+`box` opens every connection; the reviewer's machine needs no way in, and `box` needs
+no SSH server. This part does need a drsg binary on `box`:
+
+```bash
+./setup.sh --repo /path/to/app --bin /path/to/drsg                  # once: build the graph there
+~/.drsg-memory/tools/remote.py share-graph /path/to/app --to hub    # prints the tunnel to open
+ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -R 127.0.0.1:24817:127.0.0.1:32849 hub
+```
+
+`share-graph` sends the graph's address and token over SSH; the token is not shown.
+Take the last line from its output, and keep it running as a second service like the
+one above, not as part of it: when this tunnel cannot open its port, Events still flow.
+Several `-R` fit in one tunnel. The reviewer then asks as usual:
+
+```text
+graph_repos
+graph_impact  repo=box:app  name=parse  depth=6
+```
+
+- **Bare names are local.** `app` never leads to another machine, even when only `box`
+  has an `app`.
+- **`symbols` of an Event** are checked in the recipient's graph. For symbols of your own
+  code pass `plane`: a graph you name is looked for on your machine first, and the
+  recipient is told where it is. Without a shared graph,
+  or while the tunnel is down, the Event goes out and says that they were not checked.
+- **No answer** means that the tunnel or the daemon on `box` is down, and the error says
+  so. The reviewer's machine cannot start that daemon: a Claude Code session in the
+  repository does, or `codegraph.sh start --dir /path/to/app` on `box`.
+- **Run `share-graph` again** when the daemon moved to another port or has a new token.
+  `remote.py drop-graph box:/path/to/app` on the reviewer's machine forgets a graph.
+- **Trust.** The reviewer's machine keeps the token of that graph (0600). It can read the
+  source the graph covers and change the graph, not the repository.
+
 ## Secrets
 
 `tools/templates/hooks/secret_redact.py` masks secret-shaped values (API keys such as `sk-…`, GitHub and Slack tokens, AWS access keys, JWTs, private-key blocks, `Bearer …` and `Authorization: Basic|Token …`, URL passwords, presigned-URL signatures and access key ids, and `password=` / `token=` / `api_key=` style assignments) at the three places text leaves a session, and keeps it out of commands and settings in the first place:

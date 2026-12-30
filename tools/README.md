@@ -473,6 +473,19 @@ reads the daemon's token from stdin, checks it, and writes token, address and
 `install.sh` then takes address and token from that file, and neither it nor
 `serve.sh` starts a daemon on this machine.
 
+The same script lets the other machine ask a code graph of this one
+([how it works](../README.md#code-graph-of-the-other-machine)):
+
+```bash
+./remote.py share-graph /path/to/app --to hub          # on the repository's machine; `hub` is an SSH name
+./remote.py drop-graph box:/path/to/app                # on the machine it was shared with
+```
+
+`share-graph` runs `remote.py add-graph` over SSH; do not run that one by hand. It
+stores each graph in `~/.drsg-memory/remote-graphs/` (0600) and picks the tunnel's
+port there, from 20000 to 29999. The registry of this machine's own graphs,
+`~/.drsg-memory/graphs`, is not touched.
+
 ## Repairing a Project key index
 
 Use `repair_project_key.py` only when `WHERE key(p) = …` no longer finds a

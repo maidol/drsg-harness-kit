@@ -195,7 +195,7 @@ def plane_for(path):
     missing the symbol."""
     if not path:
         return ""
-    path = os.path.abspath(os.path.normpath(path))
+    path = os.path.abspath(os.path.normpath(split_address(path)[1]))
     try:
         with open(GRAPHS, encoding="utf-8") as fh:
             lines = fh.readlines()
@@ -223,8 +223,25 @@ def resolve_plane(target, from_path):
     registered planes; neither is invented.
 
     When the symbols belong to neither, the sender passes `plane` — the rule
-    above is a default, and the field is what makes it correctable."""
+    above is a default, and the field is what makes it correctable.
+
+    A recipient on another machine is only looked up among the graphs shared from
+    there. That it has none here says nothing about whose code this is, and the
+    sender's graph would refuse, or worse accept, a name of someone else's."""
+    if is_remote(target):
+        return next((e["plane"] for e in _shared_graphs() if e["path"] == full_address(target)), "")
     return plane_for(target) or plane_for(from_path)
+
+
+def _shared_graphs():
+    router = _router()
+    return router.load_remote() if router else []
+
+
+def full_address(given):
+    """`given` with its machine always written out, as the shared graphs are named."""
+    host, path = split_address(given)
+    return "%s:%s" % (host or HUB, path)
 
 
 def check_secrets(summary, ref):
@@ -339,9 +356,9 @@ def _post_preflight(target, sender_path, token, summary, ref, symbols, verb, pla
         symbols = []
     unverified = None
     if symbols:
-        plane = plane or resolve_plane(target, sender_path)
+        named, plane = plane, plane or resolve_plane(target, sender_path)
         try:
-            symbols, unverified = verify_symbols(symbols, plane)
+            symbols, unverified = verify_symbols(symbols, plane, target, named)
         except AddressRejected as error:
             telemetry(sender_path, {"event": "refused", "to": target, "from": from_project,
                       "plane": plane, "verb": verb, "symbols": symbols, "problems": error.problems})
@@ -436,11 +453,24 @@ def _router():
     return None
 
 
-def _entry_for_plane(router, plane):
-    for e in router.load_registry():
-        if e["plane"] == plane:
-            return e
-    return None
+def _entry_for_plane(router, plane, target="", named=None):
+    """The graph called `plane`. When the sender did not name it, it is that of a
+    recipient on another machine; a name the sender wrote is looked for on this
+    machine first, which is how one says "mine" when both have a graph of that name."""
+    found = [e for e in router.load_registry() if e["plane"] == plane]
+    theirs = [e for e in found if not named and is_remote(target) and e["path"] == full_address(target)]
+    return next(iter(theirs + found), None)
+
+
+def graph_elsewhere(target, plane, named=None):
+    """`machine:/path` of the graph when it is not on the recipient's machine, where
+    the plane's name alone would lead to another repository's; else ""."""
+    router = _router() if plane else None
+    entry = _entry_for_plane(router, plane, target, named) if router else None
+    if entry is None:
+        return ""
+    where = entry["path"] if entry.get("machine") else "%s:%s" % (local_host() or HUB, entry["path"])
+    return "" if where.split(":")[0] == full_address(target).split(":")[0] else where
 
 
 def _classify(text, symbol):
@@ -470,7 +500,7 @@ def _classify(text, symbol):
     return head.split()[0], [], False
 
 
-def verify_symbols(symbols, plane):
+def verify_symbols(symbols, plane, target="", named=None):
     """Resolve every symbol against the plane it claims to live in.
 
     The point of doing it HERE rather than leaving it to the recipient: the
@@ -488,11 +518,14 @@ def verify_symbols(symbols, plane):
     if not symbols:
         return symbols, None
     if not plane:
+        if is_remote(target):
+            return symbols, ("no graph of %s is shared with this machine; pass `plane` when "
+                             "the symbols are in a graph listed here" % target)
         return symbols, "no plane to check against"
     router = _router()
     if router is None:
         return symbols, "codegraph-router.py not installed"
-    entry = _entry_for_plane(router, plane)
+    entry = _entry_for_plane(router, plane, target, named)
     if entry is None:
         return symbols, "plane %r is not in %s" % (plane, GRAPHS)
 
@@ -532,7 +565,7 @@ def _problem_line(p, plane):
         p["symbol"], plane, ", ".join(p["candidates"]) or "(none shown)")
 
 
-def graph_hint(symbols, verb, plane, verified=True):
+def graph_hint(symbols, verb, plane, verified=True, elsewhere=""):
     """The imperative line the recipient sees, rendered from the fields.
 
     Rendered once here rather than in each hook: there are two renderers
@@ -548,7 +581,7 @@ def graph_hint(symbols, verb, plane, verified=True):
         return ""
     quoted = ["`%s`" % s for s in symbols]
     body = " → ".join(quoted) if verb == "trace" else ", ".join(quoted)
-    where = " (plane %s)" % plane if plane else ""
+    where = " (plane %s%s)" % (plane, ", repo " + elsewhere if elsewhere else "") if plane else ""
     # An address the sender could not check is still worth sending, but the
     # recipient has to be told which kind it is holding: an unchecked one that
     # misses is indistinguishable from the graph not modelling the symbol.
@@ -802,6 +835,7 @@ def post(target, pid, summary, kind, ref, from_project, token,
     on what a well-formed to-do is."""
     target = canon_path(target)
     sender_path = canon_path(from_path or address(os.getcwd()))
+    named = plane
     symbols, verb, plane, unverified = _post_preflight(
         target, sender_path, token, summary, ref, symbols, verb, plane,
         from_project, reply_to, supersedes)
@@ -840,7 +874,8 @@ def post(target, pid, summary, kind, ref, from_project, token,
         # it is holding — an unchecked address that misses looks exactly like a
         # gap in the graph.
         props["symbols_verified"] = not unverified
-        props["graph_hint"] = graph_hint(symbols, verb, plane, not unverified)
+        props["graph_hint"] = graph_hint(symbols, verb, plane, not unverified,
+                                         graph_elsewhere(target, plane, named))
     # From everything the Event says: two short receipts in one second differ only in reply_to.
     h = hashlib.sha1(json.dumps(props, sort_keys=True).encode()).hexdigest()[:6]
     key = f"evt-{os.path.basename(target)}-{ts}-{h}"

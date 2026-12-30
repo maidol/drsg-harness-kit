@@ -39,8 +39,14 @@ Addresses and tokens are NOT stored here — they are read out of each repo's
 `.mcp.json` at call time, the same file the MCP clients read. Copying a token
 into a second place only creates a second place for it to rot and to leak.
 
+A repository on another machine is not in that file: `remote.py share-graph` there
+leaves its plane, address and token in ~/.drsg-memory/remote-graphs, and its daemon
+is reached through an SSH tunnel. It is always named with its machine, `box:repo`,
+so a bare name keeps meaning the repository on this one.
+
 Transport is stdio JSON-RPC, stdlib only, like the other memory-layer servers.
 """
+import glob
 import json
 import os
 import re
@@ -85,7 +91,7 @@ def load_registry():
         with open(REGISTRY, encoding="utf-8") as fh:
             lines = fh.readlines()
     except OSError:
-        return out
+        lines = []
     for raw in lines:
         line = raw.split("#", 1)[0].strip()
         if not line:
@@ -99,6 +105,27 @@ def load_registry():
             # Matches codegraph.sh's default: PLANE=$(basename "$REPO").
             "plane": plane or os.path.basename(path),
         })
+    return out + load_remote()
+
+
+def load_remote():
+    """Graphs on other machines, as `remote.py add-graph` stored them. Two of one
+    machine with the same directory name are only known by their full path."""
+    out = []
+    pattern = os.path.join(os.path.dirname(REGISTRY), "remote-graphs", "*", ".mcp.json")
+    for config in sorted(glob.glob(pattern)):
+        try:
+            with open(config, encoding="utf-8") as fh:
+                about = json.load(fh)["graph"]
+            machine, path = about["address"].split(":", 1)
+            out.append({"path": about["address"], "plane": about["plane"], "machine": machine,
+                        "name": "%s:%s" % (machine, os.path.basename(path)), "config": config})
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+    names = [e["name"] for e in out]
+    for e in out:
+        if names.count(e["name"]) > 1:
+            e["name"] = e["path"]
     return out
 
 
@@ -132,7 +159,7 @@ def endpoint(entry):
     Same source codegraph.sh reads, and for the same reason: a token minted or
     copied anywhere else silently disagrees with every client config that
     `drsg init` wrote."""
-    path = os.path.join(entry["path"], ".mcp.json")
+    path = entry.get("config") or os.path.join(entry["path"], ".mcp.json")
     try:
         with open(path, encoding="utf-8") as fh:
             cfg = json.load(fh)["mcpServers"]["drsg-watch"]
@@ -142,6 +169,25 @@ def endpoint(entry):
             "%s has no usable drsg-watch entry in .mcp.json (%s) — that repo "
             "has never been digested; run `codegraph.sh install --dir %s`."
             % (entry["name"], type(e).__name__, entry["path"]))
+
+
+def no_answer(entry):
+    return ("%s's graph does not answer: the SSH tunnel is down, or the graph "
+            "daemon on %s is not running (there: `codegraph.sh start --dir %s`)  "
+            "(nothing was queried — this is not an empty result)"
+            % (entry["name"], entry["machine"], entry["path"].split(":", 1)[1]))
+
+
+def is_up(entry, url):
+    """The near end of a tunnel accepts whether or not the daemon behind it is
+    there, so for another machine only the daemon's own answer counts."""
+    if not entry.get("machine"):
+        return is_listening(url)
+    try:
+        with _urlopen(urllib.request.Request(urllib.parse.urljoin(url, "/health")), 3) as resp:
+            return resp.status == 200
+    except OSError:
+        return False
 
 
 def is_listening(url):
@@ -254,10 +300,16 @@ def call_upstream(entry, tool, args):
         if e.code in (400, 404):
             SESSIONS.pop(url, None)
             msg = attempt()
+        elif e.code == 401 and entry.get("machine"):
+            raise ValueError(
+                "%s's graph refused the token: run `remote.py share-graph` for "
+                "it again on %s" % (entry["name"], entry["machine"]))
         else:
             raise ValueError("%s graph returned HTTP %d" % (entry["name"], e.code))
     except (urllib.error.URLError, OSError):
         SESSIONS.pop(url, None)
+        if entry.get("machine"):
+            raise ValueError(no_answer(entry))
         why = start_daemon(entry)
         if why:
             raise ValueError(
@@ -512,7 +564,9 @@ def tool_repos():
             url, _ = endpoint(e)
             u = urllib.parse.urlparse(url)
             addr = "%s:%s" % (u.hostname, u.port)
-            state = "" if is_listening(url) else "  (down — starts on first use)"
+            state = ("" if is_up(e, url) else
+                     "  (no answer — tunnel or daemon there is down)" if e.get("machine")
+                     else "  (down — starts on first use)")
         except ValueError:
             addr, state = "-", "  (never digested)"
         rows.append("%-14s %-14s %-18s %s%s"
