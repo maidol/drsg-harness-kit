@@ -307,6 +307,103 @@ done = tool("", clone, "commit_auth_apply", event_key=grant)
 check("the other way round", (done[1], done[0].splitlines()[-1], git(clone, "rev-parse", "HEAD^{tree}")),
       (False, 'receipt: post kind="notice" to box:%s with reply_to=%s' % (app, grant), tree))
 
+# 6c. A repository that stays where it is: no remote, so only the diff goes. The reviewer has no clone.
+for machine in ("hub", "box"):
+    write(T + "/home-%s/.drsg-memory/commit-auth.json" % machine, json.dumps({"reviewer": reviewer}))
+alone = T + "/box/alone"
+write(alone + "/a.txt", "".join("line %d\n" % n for n in range(40)))
+write(alone + "/old.txt", KEY + "\nold\n")
+write(alone + "/.gitignore", ".drsg/\n")
+git(alone, "init", "-q")
+git(alone, "add", "-A")
+git(alone, "commit", "-qm", "first, with " + KEY)
+write(alone + "/.drsg/env", read(reviewer + "/.drsg/env"))
+rpc("node.create", plane="memory", key="alone", labels=["Project"], properties={"path": "box:" + alone})
+write(alone + "/a.txt", read(alone + "/a.txt").replace("line 20\n", "line twenty\n"))
+write(alone + "/old.txt", KEY + "\nnew\n")
+write(alone + "/new.txt", "new\n")
+
+
+def offer(where, files, **more):
+    return tool("box", where, "event_post", recipient=reviewer, summary="please review", kind="handoff",
+                candidate={"files": files}, **more)
+
+
+write(alone + "/bad.txt", KEY + "\n")
+check("a new token is refused in a diff too", action(offer(alone, ["bad.txt"])), SECRET % "bad.txt")
+os.remove(alone + "/bad.txt")
+three = ["a.txt", "new.txt", "old.txt"]
+receipt = key_of(offer(alone, three))
+parent = git(alone, "rev-parse", "HEAD")
+tree = re.search(r"候选 tree ([0-9a-f]{40})", event(receipt)["ref"]).group(1)
+check("the reader is told that it is a diff", event(receipt)["ref"].endswith(
+      "（候选 tree %s 的 diff，先调用 event_fetch 取到本机）" % tree), True)
+check("no pack is stored", stored(receipt), [["candidate.diff"]])
+got = tool("", reviewer, "event_fetch", event_key=receipt)
+where = reviewer + "/.drsg/inbox/%s/candidate.diff" % receipt
+check("fetched as a file", (got[1], got[0].splitlines()), (False, [
+    "candidate: tree " + tree, "  parent " + parent, "  branch main", '  files ["a.txt", "new.txt", "old.txt"]',
+    "  force_paths []", "  read:  " + where, "  masked in it: github-token",
+    "  test:  the repository stays on its machine: go by the results in the receipt, and ask its code graph"]))
+text = read(where) if os.path.exists(where) else ""
+check("it is the change", [line for line in text.splitlines() if line.startswith(("+", "-")) and line[:3] not in ("+++", "---")],
+      ["-line 20", "+line twenty", "+new", "-old", "+new"])
+check("with ten lines around it", ["\n line %d\n" % n in text for n in (9, 10, 30, 31)], [False, True, True, False])
+check("a token that was there before is masked", (KEY in text, "a.txt" in text), (False, True))
+order = dict(recipient="box:" + alone, tree=tree, parent=parent, target_branch="main", files=three, force_paths=[],
+             message="feat: three")
+before = events()
+not_that = "ValueError: parent, files or force_paths are not those of the candidate in " + receipt
+for name, change in (("another parent", {"parent": "0" * 40}), ("a file list that leaves one out", {"files": three[:2]}),
+                     ("another force_paths", {"force_paths": ["new.txt"]})):
+    check("authorizing " + name, tool("", reviewer, "commit_auth_post", **dict(order, **change)), (not_that, True))
+no_clone = ("ValueError: the recipient is on another machine: pass repo, the local clone that event_fetch put the candidate into", True)
+check("a tree that never came", tool("", reviewer, "commit_auth_post", **dict(order, tree="1" * 40)), no_clone)
+check("a tree that came from another project", tool("", reviewer, "commit_auth_post", **dict(order, recipient="box:" + app)), no_clone)
+check("nothing was posted for these", events(), before)
+tool("", reviewer, "event_done", key=receipt)
+grant = key_of(tool("", reviewer, "commit_auth_post", **order))
+write(alone + "/new.txt", "newer\n")
+check("changed since: refused where the repository is", tool("box", alone, "commit_auth_apply", event_key=grant)[1], True)
+write(alone + "/new.txt", "new\n")
+done = tool("box", alone, "commit_auth_apply", event_key=grant)
+check("committed there", (done[1], git(alone, "rev-parse", "HEAD^{tree}"), git(alone, "rev-parse", "HEAD^")), (False, tree, parent))
+# Ten lines of context can cut a secret in two, and half of one has no shape to know it by.
+pem = "".join(["-----BEGIN PRIVATE" + " KEY-----\n"] + ["Zm9v%02d\n" % n for n in range(20)] + ["-----END PRIVATE" + " KEY-----\n"])
+below = "".join(" %d\n" % n for n in range(15))
+split = "pass" + "word =\n"
+was = {"far.txt": pem + "x = 1\n", "into.txt": pem, "gone.txt": pem, "value.txt": split + "none\n",
+       "head.txt": "w" * 60 + " " + KEY + "\n" + below + " x\n"}
+now = {"far.txt": pem + "x = 2\n", "into.txt": pem.replace("Zm9v07\n", "Zm9v07\nplain\n"), "gone.txt": "none\n",
+       "value.txt": split + "abc123def\n", "head.txt": was["head.txt"].replace(" x\n", " y\n")}
+for name in was:
+    write(alone + "/" + name, was[name])
+git(alone, "add", "-A")
+git(alone, "commit", "-qm", "second")
+for name in was:
+    write(alone + "/" + name, now[name])
+before = events()
+for name, what in (("far.txt", "a change below a private key"), ("into.txt", "a line put into one"), ("gone.txt", "one taken out"),
+                   ("value.txt", "a value on the line after its name")):
+    check(what + " is refused", action(offer(alone, [name])), name + " has a secret that runs over several lines, and a diff "
+          "can show a part of it that is not recognized; leave this file out, the user has to commit it")
+check("nothing was posted for these either", events(), before)
+headed = key_of(offer(alone, ["head.txt"]))
+tool("", reviewer, "event_fetch", event_key=headed)
+text = read(reviewer + "/.drsg/inbox/%s/candidate.diff" % headed)
+check("nor does the line git puts after @@ show half a token", (KEY[:12] in text, " x\n+ y\n" in text.replace("\n-", "\n")), (False, True))
+# A repository with a remote sends a pack as before, unless it is told not to.
+write(app + "/a.txt", "one\ntwo\nthree\nfour\n")
+packed = key_of(offer(app, ["a.txt"]))
+check("a repository with a remote sends a pack", stored(packed), [["candidate.pack"]])
+check("whoever has no clone is told what to ask for", tool("", reviewer, "event_fetch", event_key=packed)[0].splitlines()[-2],
+      "  no clone, because the repository has to stay there: after `git config drsg.candidate diff` in it, "
+      "the same candidate comes as a diff")
+git(app, "config", "drsg.candidate", "diff")
+check("unless it is set to diff", stored(key_of(offer(app, ["a.txt"]))), [["candidate.diff"]])
+git(app, "config", "drsg.candidate", "dif")
+check("another value is not guessed", action(offer(app, ["a.txt"])), "git config drsg.candidate is dif; it can only be diff")
+
 # 7. A name from the graph cannot lead out of the inbox; damage is noticed.
 sys.path.insert(0, repo + "/tools")
 import event_files                                                          # noqa: E402

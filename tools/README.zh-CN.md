@@ -483,6 +483,7 @@ python3 ~/.drsg-memory/tools/event.py post box:/path/to/project "请看一下 X"
 
 - `event_post` 和 `event_reply` 可以带 `attach`（本项目里的文本文件或目录，最多 20 个文件、每个 1 MiB）。收件方在另一台机器上时，`ref` 里点到的本项目文件会自动附上。
 - `candidate: {"files": [...], "force_paths": [...]}` 把这些文件未提交的状态发去评审：以 HEAD 为基础算出的 tree，加上一个 Git pack，只含远端仓库没有的对象（最多 16 MiB）。不会暂存任何东西。
+- 仓库没有远端，或设了 `git config drsg.candidate diff` 时，只发 diff，每处改动带前后十行：不发 pack，也不发它下面的提交。原来就有、看起来像凭据的值会在 diff 里打码。文件里有跨行的凭据（例如私钥）时拒发：把它从候选里去掉，由你自己提交。
 - 两种方式都会拒绝可能含凭据的文件和看起来像凭据的内容；候选还会检查它下面那些远端没有的提交。和其他凭据检查一样，只看文件名和形状，可能漏掉。
 - 收件方调用 `event_fetch(event_key)`。文档落在 `.drsg/inbox/<event-key>/`。带候选时用 `repo` 传本机的克隆：只往里加 Git 对象，返回里写明查看和测试这棵 tree 的 `git diff`、`git archive` 命令。
 - 关闭 Event 会删掉 daemon 里的这些文件，所以要先取再关。
@@ -531,7 +532,7 @@ tree；反向切换也禁止。
 ! printf '{"reviewer": "%s"}\n' /path/to/reviewer-project > ~/.drsg-memory/commit-auth.json
 ```
 
-审核方和执行方在两台机器上时，两边都要有这个文件，内容是同一行，写审核方项目在记忆里的地址：项目在 daemon 那台机器上写 `/path/to/reviewer-project`，在 `box` 上写 `box:/path/to/reviewer-project`。这时 `commit_auth_post` 还要传 `repo`，也就是 `event_fetch` 放入候选的那个克隆：tree、父提交和文件清单在那里核对，分支和 HEAD 由执行方机器上的 `commit_auth_apply` 核对。
+审核方和执行方在两台机器上时，两边都要有这个文件，内容是同一行，写审核方项目在记忆里的地址：项目在 daemon 那台机器上写 `/path/to/reviewer-project`，在 `box` 上写 `box:/path/to/reviewer-project`。这时 `commit_auth_post` 还要传 `repo`，也就是 `event_fetch` 放入候选的那个克隆：tree、父提交和文件清单在那里核对，分支和 HEAD 由执行方机器上的 `commit_auth_apply` 核对。候选是 diff 时不传 `repo`：授权必须和随 diff 来的 tree、父提交、文件清单一致，tree 由 `commit_auth_apply` 重算。
 
 想让授权过的提交不再弹权限确认，只在 `~/.claude/settings.json` 里放行 apply 这一个工具。
 Bash 的 `git commit` 仍保留 `ask` 规则，照样会问你：

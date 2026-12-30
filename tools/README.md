@@ -794,6 +794,10 @@ On another machine the path in `ref` leads nowhere, so files can travel along
 - `candidate: {"files": [...], "force_paths": [...]}` sends the uncommitted state of
   those files for review: the tree on top of HEAD and a Git pack with what no remote
   has (at most 16 MiB). Nothing is staged.
+- From a repository without a remote, or with `git config drsg.candidate diff`, only the
+  diff goes, with ten lines around each change: no pack, no commits below it. Values that
+  look like a secret and were there before are masked in it. A file with a secret of
+  several lines, such as a private key, is refused: leave it out and commit it yourself.
 - Files that may hold credentials, and text that looks like one, are refused in both; for
   a candidate also in the commits below it that no remote has. Like the
   other checks for secrets it goes by names and shapes, so it can miss one.
@@ -872,7 +876,9 @@ the reviewer project as the memory stores it, `/path/to/reviewer-project` when i
 next to the daemon and `box:/path/to/reviewer-project` when it is on `box`.
 `commit_auth_post` then also needs `repo`, the clone `event_fetch` put the candidate
 into: tree, parent and file list are checked there, and branch and HEAD by
-`commit_auth_apply` on the executor's machine.
+`commit_auth_apply` on the executor's machine. For a candidate that came as a diff leave
+`repo` out: the authorization has to name what came with that diff, and
+`commit_auth_apply` computes the tree.
 
 To let an authorized commit go through without a permission prompt, allow only
 the apply tool in `~/.claude/settings.json`. Bash `git commit` keeps its `ask`

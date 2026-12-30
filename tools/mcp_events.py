@@ -117,7 +117,10 @@ TOOLS = [
                 "candidate": {
                     "type": "object", "additionalProperties": False, "description":
                         "Send the uncommitted state of these files for review on another machine. The "
-                        "tree is computed from HEAD with a temporary index; nothing is staged.",
+                        "tree is computed from HEAD with a temporary index; nothing is staged. From a "
+                        "repository without a remote, or with git config drsg.candidate=diff, only the "
+                        "diff goes: the reviewer cannot run tests then, so give yours in the receipt, "
+                        "each command with the end of its output.",
                     "properties": {"files": {"type": "array", "items": {"type": "string"}},
                                    "force_paths": {"type": "array", "items": {"type": "string"}}},
                     "required": ["files"]},
@@ -187,7 +190,10 @@ TOOLS = [
                 "candidate": {
                     "type": "object", "additionalProperties": False, "description":
                         "Send the uncommitted state of these files for review on another machine. The "
-                        "tree is computed from HEAD with a temporary index; nothing is staged.",
+                        "tree is computed from HEAD with a temporary index; nothing is staged. From a "
+                        "repository without a remote, or with git config drsg.candidate=diff, only the "
+                        "diff goes: the reviewer cannot run tests then, so give yours in the receipt, "
+                        "each command with the end of its output.",
                     "properties": {"files": {"type": "array", "items": {"type": "string"}},
                                    "force_paths": {"type": "array", "items": {"type": "string"}}},
                     "required": ["files"]},
@@ -203,7 +209,8 @@ TOOLS = [
             ".drsg/inbox/<event-key>/ here. For a candidate pass `repo`, a clone of the "
             "same repository on this machine: its Git objects are added there, no "
             "branch, index or file of that clone changes, and the answer names the "
-            "commands to read and test it."),
+            "commands to read and test it. A candidate whose `ref` calls it a diff "
+            "needs no clone."),
         "inputSchema": {
             "type": "object", "additionalProperties": False,
             "properties": {
@@ -236,7 +243,8 @@ TOOLS = [
                 "message": {"type": "string"},
                 "repo": {"type": "string", "description":
                          "Only for a recipient on another machine: the local clone that "
-                         "event_fetch put the candidate into."},
+                         "event_fetch put the candidate into. Leave it out when the "
+                         "candidate came as a diff."},
             },
             "required": ["recipient", "tree", "parent", "target_branch", "files",
                          "force_paths", "message"],
@@ -617,7 +625,8 @@ def _commit_auth_post(args, proj, token):
 
     steps = []
     if ev.is_remote(target):
-        _check_remote_candidate(args.get("repo"), auth, steps)
+        if args.get("repo") is not None or not _check_received_diff(target, auth, proj, token, steps):
+            _check_remote_candidate(args.get("repo"), auth, steps)
         return _send_commit_auth(target, pid, auth, proj, token, steps)
     if args.get("repo") is not None:
         raise ValueError("repo is only for a recipient on another machine")
@@ -642,6 +651,27 @@ def _commit_auth_post(args, proj, token):
         raise ValueError("recomputed tree does not match authorization")
     steps.append("recomputed tree matches authorization")
     return _send_commit_auth(ev.address(target), pid, auth, proj, token, steps)
+
+
+def _check_received_diff(target, auth, proj, token, steps):
+    """True when this tree came here from `target` as a diff and the authorization is
+    for just that. Nothing here can compute it; the recipient's machine does so again
+    (_commit_auth_apply). False when there is no such candidate."""
+    nodes = ev.rpc("plane.cypher", {"plane": ev.PLANE,
+        "query": ("MATCH (p:Project)<-[:NOTIFY]-(e:Event) WHERE p.path = $path "
+                  "AND e.from_path = $sender AND e.candidate_tree = $tree RETURN e"),
+        "params": {"path": ev.address(proj), "sender": target, "tree": auth["tree"]}}, token).get("nodes", [])
+    for node in nodes:
+        props = node["properties"]
+        if all(props["candidate_" + name] == auth[name] if name == "parent" else
+               sorted(props["candidate_" + name]) == sorted(auth[name]) for name in ("parent", "files", "force_paths")):
+            steps.append("the tree is the candidate in %s, seen here as a diff only; tree, branch and HEAD "
+                         "are checked by commit_auth_apply on the other machine" % node.get("external_key"))
+            return True
+    if nodes:
+        raise ValueError("parent, files or force_paths are not those of the candidate in %s"
+                         % nodes[0].get("external_key"))
+    return False
 
 
 def _check_remote_candidate(repo, auth, steps):
@@ -854,7 +884,8 @@ def _to_send(args, proj, target):
 
 
 def _candidate(given, proj):
-    """The uncommitted state of `files` as a tree on HEAD, with a pack of its objects."""
+    """The uncommitted state of `files` as a tree on HEAD, with a pack of its objects
+    or, from a repository that stays on this machine, the diff."""
     if not isinstance(given, dict) or not {"files"} <= set(given) <= {"files", "force_paths"}:
         raise ValueError("candidate takes files and force_paths only")
     paths = _validate_paths(given["files"], "files")
@@ -871,9 +902,14 @@ def _candidate(given, proj):
         tree = _git(repo, ["write-tree"], env)
     if ev.files().changed(repo, parent, tree) != sorted(paths):
         raise ValueError("files has paths that do not differ from HEAD")
-    ev.files().refuse_secrets(ev.check_secrets, repo, tree, parent, _sensitive())
-    return {"tree": tree, "parent": parent, "branch": _git(repo, ["branch", "--show-current"]),
-            "files": paths, "force_paths": force, "pack": ev.files().pack(repo, tree, parent)}
+    only_diff = ev.files().stays_here(repo)
+    ev.files().refuse_secrets(ev.check_secrets, repo, tree, parent, _sensitive(), below=not only_diff)
+    out = {"tree": tree, "parent": parent, "branch": _git(repo, ["branch", "--show-current"]),
+           "files": paths, "force_paths": force}
+    if only_diff:
+        text, masked = ev.files().diff(ev.redactor(), repo, tree, parent)
+        return dict(out, diff=text, masked=", ".join(masked))
+    return dict(out, pack=ev.files().pack(repo, tree, parent))
 
 
 def _event_fetch(args, proj, token):
@@ -903,8 +939,18 @@ def _event_fetch(args, proj, token):
         lines += ["candidate: tree %s" % candidate["tree"], "  parent %s" % candidate["parent"],
                   "  branch %s" % (candidate["branch"] or "(detached)"), "  files %s" % json.dumps(candidate["files"]),
                   "  force_paths %s" % json.dumps(candidate["force_paths"])]
+    if candidate and "diff" in candidate:
+        (_, path), = ev.files().save(proj, key, [("candidate.diff", candidate["diff"])])
+        lines.append("  read:  " + path)
+        if candidate["masked"]:
+            lines.append("  masked in it: " + candidate["masked"])
+        lines.append("  test:  the repository stays on its machine: go by the results in the receipt, "
+                     "and ask its code graph")
+    elif candidate:
         repo = args.get("repo")
         if not repo:
+            lines.append("  no clone, because the repository has to stay there: after `git config "
+                         "drsg.candidate diff` in it, the same candidate comes as a diff")
             lines.append("  not unpacked: call event_fetch again with repo=<a clone of that repository here>")
         else:
             if not os.path.isabs(repo):

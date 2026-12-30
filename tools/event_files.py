@@ -5,7 +5,9 @@ An Event's `ref` names a path, which is worth nothing on a machine that does not
 have it. Documents are stored as `EventFile` nodes next to the Event; a candidate
 (an uncommitted tree for review) as one node with a Git pack of the objects the
 other side lacks. A pack needs no trust: a tree is named by its content, so what
-arrives is the tree that was announced or it is refused.
+arrives is the tree that was announced or it is refused. From a repository that has
+to stay on its machine only the diff goes: there the reader trusts the tools that
+made it, and commit_auth_apply computes the tree again before it commits.
 
 Everything here is deleted when the Event is closed. `rpc` is that of event.py.
 """
@@ -95,11 +97,44 @@ def pack(repo, tree, parent):
     return data
 
 
-def refuse_secrets(check_secrets, repo, tree, parent, sensitive):
-    """ValueError when what pack() sends may hold credentials: in the files the
-    candidate changes, or in the commits below it that no remote has. Lines that
-    were there before are not looked at."""
-    unpushed = [parent, "--not", "--remotes"]
+def stays_here(repo):
+    """Whether only a diff may leave `repo`: nobody can have a clone when it has no
+    remote (a pack would be its whole history), or its owner says so."""
+    done = subprocess.run(["git", "-C", repo, "config", "--get", "drsg.candidate"], capture_output=True, text=True)
+    said = done.stdout.strip()
+    if said not in ("", "diff"):
+        raise ValueError("git config drsg.candidate is %s; it can only be diff" % said)
+    return bool(said) or not git(repo, ["for-each-ref", "--count=1", "refs/remotes"])
+
+
+def diff(redact, repo, tree, parent):
+    """(diff to read, kinds of secrets masked in it). Its new lines passed
+    refuse_secrets(); the old ones around them are masked instead, line by line, so
+    no new line is hidden from the reader. A secret of several lines cannot be masked
+    that way, and the context can cut it: ValueError for a file that has one."""
+    options = ["-r", "-p", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", parent, tree]
+    whole = git(repo, ["diff-tree", "-U%d" % MAX_PACK] + options).decode("utf-8", "replace")
+    for part in re.split(r"(?m)^(?=diff --)", whole):
+        head, _, body = part.partition("\n")
+        for side in (" ", "-"), (" ", "+"):
+            lines = [line[1:] for line in body.split("\n") if line.startswith(side)]
+            if redact("\n".join(lines))[0] != "\n".join(redact(line)[0] for line in lines):
+                raise ValueError("%s has a secret that runs over several lines, and a diff can show a part of it that "
+                                 "is not recognized; leave this file out, the user has to commit it"
+                                 % re.sub(r"^diff --git .* b/", "", head))
+    data = git(repo, ["diff-tree", "--stat", "-U10"] + options)
+    if len(data) > MAX_PACK:
+        raise ValueError("the diff is %d MiB, at most %d" % (len(data) >> 20, MAX_PACK >> 20))
+    lines = [re.sub(r"^(@@ .*? @@).*", r"\1", line) for line in data.decode("utf-8", "replace").split("\n")]
+    masked = [redact(line) for line in lines]       # what git puts after @@ is a line from further up, cut short
+    return "\n".join(text for text, _ in masked), sorted({kind for _, kinds in masked for kind in kinds})
+
+
+def refuse_secrets(check_secrets, repo, tree, parent, sensitive, below=True):
+    """ValueError when what is sent may hold credentials: in the files the candidate
+    changes, or, with `below`, in the commits under it that no remote has, which a
+    pack takes along. Lines that were there before are not looked at."""
+    unpushed = [parent, "--not", "--remotes"] if below else ["--max-count=0", parent]
     options = ["--no-renames", "--diff-filter=d"]
     names = (git(repo, ["diff-tree", "-r", "-z", "--name-only"] + options + [parent, tree])
              + git(repo, ["log", "-z", "--format=", "--name-only", "--cc"] + options + unpushed))
@@ -146,9 +181,14 @@ def unpack(repo, candidate):
 def store(rpc, plane, key, docs, candidate, token):
     rows = [{"name": name, "sha256": hashlib.sha256(text.encode()).hexdigest(), "text": text} for name, text in docs]
     if candidate:
-        data = candidate["pack"]
-        rows.append(dict(candidate, name="candidate.pack", sha256=hashlib.sha256(data).hexdigest(),
-                         pack=base64.b64encode(data).decode()))
+        row = dict(candidate)
+        if "diff" in row:
+            data = row.pop("diff").encode()
+            row.update(name="candidate.diff", text=data.decode())
+        else:
+            data = row["pack"]
+            row.update(name="candidate.pack", pack=base64.b64encode(data).decode())
+        rows.append(dict(row, sha256=hashlib.sha256(data).hexdigest()))
     for number, row in enumerate(rows):
         node = "%s/file/%d" % (key, number)
         rpc("node.create", {"plane": plane, "key": node, "labels": [LABEL], "properties": dict(row, event=key)}, token, TIMEOUT)
@@ -164,8 +204,8 @@ def load(rpc, plane, key, token):
         data = base64.b64decode(row["pack"]) if "pack" in row else row["text"].encode()
         if hashlib.sha256(data).hexdigest() != row["sha256"]:
             raise ValueError("%s arrived damaged" % row["name"])
-        if "pack" in row:
-            candidate = dict(row, pack=data)
+        if "tree" in row:
+            candidate = dict(row, **{"pack" if "pack" in row else "diff": data})
         else:
             docs.append((row["name"], data))
     return sorted(docs), candidate

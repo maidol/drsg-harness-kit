@@ -244,15 +244,9 @@ def full_address(given):
     return "%s:%s" % (host or HUB, path)
 
 
-def check_secrets(summary, ref):
-    """Refuse a to-do whose summary or ref carries a secret-shaped value.
-
-    An Event is injected verbatim into another project's session and printed
-    to its terminal, so a key written here leaks twice. Refused rather than
-    masked: the sender rewrites it with the variable name or `<hidden>`, and
-    nothing secret is ever written. Looked for next to this file (the parked
-    copy) or in templates/hooks/ (the checkout); without it, posting fails
-    closed instead of skipping the check."""
+def redactor():
+    """redact() of secret_redact.py, next to this file (the parked copy) or in
+    templates/hooks/ (the checkout)."""
     here = os.path.dirname(os.path.abspath(__file__))
     for d in (here, os.path.join(here, "templates", "hooks")):
         path = os.path.join(d, "secret_redact.py")
@@ -260,11 +254,21 @@ def check_secrets(summary, ref):
             spec = importlib.util.spec_from_file_location("secret_redact", path)
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
-            break
-    else:
-        raise ValueError("secret check unavailable: secret_redact.py is missing next to "
-                         "%s — re-run install.sh for this project" % __file__)
-    kinds = sorted(set(mod.redact(summary or "")[1] + mod.redact(ref or "")[1]))
+            return mod.redact
+    raise ValueError("secret check unavailable: secret_redact.py is missing next to "
+                     "%s — re-run install.sh for this project" % __file__)
+
+
+def check_secrets(summary, ref):
+    """Refuse a to-do whose summary or ref carries a secret-shaped value.
+
+    An Event is injected verbatim into another project's session and printed
+    to its terminal, so a key written here leaks twice. Refused rather than
+    masked: the sender rewrites it with the variable name or `<hidden>`, and
+    nothing secret is ever written. Without the module, posting fails closed
+    instead of skipping the check."""
+    redact = redactor()
+    kinds = sorted(set(redact(summary or "")[1] + redact(ref or "")[1]))
     if kinds:
         raise ValueError("refused: summary/ref looks like it carries a secret (%s). "
                          "Write the variable name or <hidden> instead of the value."
@@ -856,7 +860,10 @@ def post(target, pid, summary, kind, ref, from_project, token,
         props["attached"] = len(docs) + bool(candidate)
         parts = ["附件 %d 个，先调用 event_fetch 取到本机" % len(docs)] if docs else []
         if candidate:
-            parts.append("候选 tree %s，调用 event_fetch 时用 repo 传本机的克隆" % candidate["tree"])
+            parts.append(("候选 tree %s 的 diff，先调用 event_fetch 取到本机" if "diff" in candidate else
+                          "候选 tree %s，调用 event_fetch 时用 repo 传本机的克隆") % candidate["tree"])
+            if "diff" in candidate:     # what commit_auth_post compares with, also after the Event is closed
+                props.update({"candidate_" + name: candidate[name] for name in ("tree", "parent", "files", "force_paths")})
         ref = "%s（%s）" % (ref, "；".join(parts))
     if ref:
         props["ref"] = ref

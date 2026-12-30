@@ -737,6 +737,12 @@ If only the hub can open connections, run the tunnel there instead:
 - **While the tunnel is down** a session starts without briefing and Events and says
   so; `setup.sh` and `serve.sh` refuse to start a second daemon.
 - An idle session sees a new Event within about a minute (on one machine: seconds).
+- **Review without a clone.** The executor's uncommitted code comes with its receipt. When
+  the reviewer's machine may have a clone, `event_fetch` adds the candidate to it. When the
+  repository has to stay where it is, only the diff is sent, and the reviewer authorizes
+  the commit from that. This is so for a repository without a remote; for one with a
+  remote, run `git config drsg.candidate diff` in it. The reviewer cannot run the tests
+  then and goes by the results in the receipt.
 
 ### Code graph of the other machine
 
