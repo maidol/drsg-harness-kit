@@ -515,6 +515,13 @@ WantedBy=default.target
 - **隧道断了的时候**，会话启动时没有简报和 Event，并会明说；`setup.sh` 和 `serve.sh` 拒绝另起一个 daemon。
 - 空闲会话大约一分钟内看到新 Event（同一台机器上是几秒）。
 - **没有克隆也能验收。** 执行方未提交的代码随回执一起来。审核方机器上可以有克隆时，`event_fetch` 把候选放进克隆。仓库不能离开执行方的机器时，只发 diff，审核方凭 diff 授权提交：没有远端的仓库自动这样做；有远端的仓库，在里面运行 `git config drsg.candidate diff`。这时审核方跑不了测试，只能看回执里的结果。
+- **按授权提交之前**，两台机器的 `~/.drsg-memory/commit-auth.json` 要写同一行，执行方的仓库还要有 Git 提交身份（`git config user.name` 和 `user.email`）。缺了身份，授权提交会失败，审核方要重新授权一次。审核方项目在 hub 上时写它的路径，在 `box` 上时写 `box:/path`：
+
+  ```json
+  {"reviewer": "/path/to/reviewer"}
+  ```
+
+- **加入的机器上恰好也有审核方那个路径的目录时**，`setup.sh` 会把它当成审核方仓库，让会话把计划和回执写到那里，审核方看不到。在这台机器上对项目运行 `./setup.sh --no-superpowers-docs /path/to/project`，这些文件就写在项目里，在 `ref` 里写明就会随 Event 发出。
 
 ### 另一台机器的代码图
 
@@ -543,6 +550,7 @@ graph_impact  repo=box:app  name=parse  depth=6
 - **不带机器名就是本机。** 即使只有 `box` 上有 `app`，写 `app` 也不会查到另一台机器。
 - **Event 的 `symbols`** 用收件方的图核对。要指自己代码里的符号，就传 `plane`：写明的图先在发件方本机找，并告诉收件方它在哪台机器。对方没有共享代码图，或者隧道断了，Event 照样发出，并注明没有核对。
 - **没有回答**，说明隧道断了，或 `box` 上的 daemon 没运行，报错会这样写。审核方的机器启动不了那个 daemon：在那个仓库开一个 Claude Code 或 Codex 会话，或在 `box` 上运行 `codegraph.sh start --dir /path/to/app`。
+- **图里少了某种语言的文件**，说明 `box` 上没装那个插件。装好后要重建，否则已在运行的 daemon 不会重读旧文件：`drsg plugin install ts`，再运行 `~/.drsg-memory/tools/codegraph.sh restart --dir /path/to/app --force`。端口和 token 不变，不用重新共享。
 - **daemon 换了端口或 token** 时，重新运行 `share-graph`。在审核方的机器上运行 `remote.py drop-graph box:/path/to/app`，就不再使用那张图。
 - **信任范围。** 审核方的机器保存那张图的 token（0600）。它能读图覆盖的源码，也能改图，改不了仓库。
 

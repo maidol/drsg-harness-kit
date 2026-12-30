@@ -744,6 +744,20 @@ If only the hub can open connections, run the tunnel there instead:
   the commit from that. This is so for a repository without a remote; for one with a
   remote, run `git config drsg.candidate diff` in it. The reviewer cannot run the tests
   then and goes by the results in the receipt.
+- **Before an authorized commit** `~/.drsg-memory/commit-auth.json` has to hold the same line
+  on both machines, and the executor's repository needs a Git identity (`git config
+  user.name` and `user.email`). Without the identity the commit fails and the reviewer has to
+  authorize it again. For a reviewer on the hub write its path, for one on `box` `box:/path`:
+
+  ```json
+  {"reviewer": "/path/to/reviewer"}
+  ```
+
+- **When the machine that joined also has a directory at the reviewer's path**, `setup.sh`
+  takes it for the reviewer's repository, and sessions write plans and receipts there, where
+  the reviewer never sees them. Run `./setup.sh --no-superpowers-docs /path/to/project` for
+  the project on that machine: the files then stay in the project, and one that `ref` names
+  goes along with the Event.
 
 ### Code graph of the other machine
 
@@ -783,6 +797,10 @@ graph_impact  repo=box:app  name=parse  depth=6
 - **No answer** means that the tunnel or the daemon on `box` is down, and the error says
   so. The reviewer's machine cannot start that daemon: a Claude Code or Codex session that
   starts in the repository does, or `codegraph.sh start --dir /path/to/app` on `box`.
+- **Files of a language are missing from the graph** when `box` lacks its plugin. After
+  installing it, rebuild, because a running daemon does not read old files again:
+  `drsg plugin install ts`, then `~/.drsg-memory/tools/codegraph.sh restart --dir
+  /path/to/app --force`. Port and token stay, so there is nothing to share again.
 - **Run `share-graph` again** when the daemon moved to another port or has a new token.
   `remote.py drop-graph box:/path/to/app` on the reviewer's machine forgets a graph.
 - **Trust.** The reviewer's machine keeps the token of that graph (0600). It can read the
