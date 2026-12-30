@@ -864,9 +864,23 @@ def _sensitive():
     return module.category
 
 
+def _no_files(candidate):
+    """Whether `candidate` was only filled in, as some models do with every optional
+    field. One that names something but not its files is a mistake, and refused."""
+    return (isinstance(candidate, dict) and set(candidate) <= {"files", "force_paths"}
+            and all(value in (None, []) for value in candidate.values()))
+
+
+def _sent_without(args):
+    """What the answer adds when the candidate had no files: the sender may have meant some."""
+    return "\nno candidate was sent: its `files` is empty" if args.get("candidate") and _no_files(args["candidate"]) else ""
+
+
 def _to_send(args, proj, target):
     """The keyword arguments of post() for `attach`, `candidate` and, when the
     recipient is on another machine, the files that `ref` names."""
+    if _no_files(args.get("candidate")):
+        args = dict(args, candidate=None)
     given = args.get("attach") or []
     if not isinstance(given, list) or any(not isinstance(path, str) or not path for path in given):
         raise ev.FieldRejected("attach", "attach must be a list of paths", "invalid_argument")
@@ -988,7 +1002,7 @@ def call_tool(name, args, token):
             raise ev.FieldRejected("ref", "ref must be a string", "invalid_argument")
         return ev.reply(args["event_key"], args["summary"], args.get("kind") or "notice",
                         args.get("ref") or "", ev.address(proj), token,
-                        lambda target: _to_send(args, proj, target))
+                        lambda target: _to_send(args, proj, target)) + _sent_without(args)
 
     if name == "event_post":
         for field in ("recipient", "summary"):
@@ -1028,7 +1042,7 @@ def call_tool(name, args, token):
                     reply_to=args.get("reply_to") or None,
                     supersedes=args.get("supersedes") or None,
                     **_to_send(args, proj, target)),
-            target)
+            target) + _sent_without(args)
 
     if name == "event_list":
         path = ev.stored_address(args["project"], token) if args.get("project") else ev.address(proj)

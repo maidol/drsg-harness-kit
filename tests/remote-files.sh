@@ -428,6 +428,26 @@ check("a changed text", tool("box", app, "event_fetch", event_key=bad), ("ValueE
 rpc("node.delete", plane="memory", key=bad + "/file/0")
 check("a missing one", tool("box", app, "event_fetch", event_key=bad),
       ("ValueError: 0 of 1 files arrived; ask the sender to send them again", True))
+
+# 6. A model that fills in every optional field gives a candidate without files.
+nothing = "\nno candidate was sent: its `files` is empty"
+question = key_of(tool("", reviewer, "event_post", recipient="box:" + app, summary="which branch?"))
+for name, empty in (("empty lists", {"files": [], "force_paths": []}), ("no force_paths", {"files": []}),
+                    ("null", {"files": None, "force_paths": None})):
+    answer = tool("box", app, "event_reply", event_key=question, summary="main, " + name, candidate=empty, attach=[], ref="")
+    check("a reply with an empty candidate, " + name, (answer[0][-len(nothing):], answer[1]), (nothing, False))
+    check("nothing goes with it, " + name, stored(key_of(answer)) if not answer[1] else "refused", [])
+answer = tool("box", app, "event_post", recipient="hub:" + reviewer, summary="main", candidate={"files": []})
+check("a post with one", (answer[0][-len(nothing):], answer[1]), (nothing, False))
+answer = tool("box", app, "event_reply", event_key=question, summary="main")
+check("a reply without one says nothing about it", ("candidate" in answer[0], answer[1]), (False, False))
+before = events()
+for name, wrong, want in (
+        ("only force_paths", {"files": [], "force_paths": ["keep.log"]}, "files must be a non-empty list of relative file paths"),
+        ("another field", {"files": [], "tree": []}, "candidate takes files and force_paths only"),
+        ("files that is no list", {"files": ""}, "files must be a non-empty list of relative file paths")):
+    check("still refused, " + name, action(tool("box", app, "event_reply", event_key=question, summary="s", candidate=wrong)), want)
+check("nothing was posted for these", events(), before)
 print("PASS %d" % passed if not failed else "FAILED %d of %d" % (failed, passed + failed))
 sys.exit(1 if failed else 0)
 PY
