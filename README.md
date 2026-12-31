@@ -610,7 +610,7 @@ Turn it off with `./setup.sh --project /path/to/project --no-dsh`; the last proj
 
 ## Antigravity (opt-in, per project)
 
-The kit supports the terminal version of Google Antigravity, `agy`. A session gets the memory, the code graph, the kit's guards and its rules. It can send and answer Events, and a window started with `agy --no-server` is woken for new ones.
+The kit supports the terminal version of Google Antigravity, `agy`. A session gets the memory, the code graph, the kit's guards and its rules. It can send and answer Events, and an open window is woken for new ones.
 
 It needs `agy`, signed in. The kit was tested with 1.6.7; another version is reported by the audit, not refused:
 
@@ -633,7 +633,20 @@ Turn it off with `./setup.sh --project /path/to/project --no-antigravity`; the l
   | `--dangerously-skip-permissions` | runs |
 
 - For Events every session has the tools `event_list`, `event_post`, `event_reply` and `event_fetch`; tell it “send this to project X”. A sub-agent can only read them.
-- To receive Events, start the window with `agy --no-server` (`agy --no-server -c` to continue a session) and send a first message: the hooks of `agy` begin with it. `DRSG_EVENT_LANES=a,b agy --no-server` takes the lanes `a` and `b` instead of the default one. An idle session begins a turn by itself when an Event arrives; a busy one gets the text at its next step. It closes the Events of its lane with `event_done`. When you use several sessions in one window, the one you last spoke to receives them. Windows on a shared `agy server`, `agy -p`, the desktop app and the IDE only read Events.
+- To receive Events, open a new shell after setup and start the window as usual:
+
+  ```bash
+  cd /path/to/project
+  agy                                # asks for the Event lane when .drsg/lanes exists
+  agy -c                             # the same for the last session
+  DRSG_EVENT_LANES=api agy           # a lane without the menu
+  AGY_PICK_LANES=0 agy               # no menu once
+  command agy                        # agy as it is: Events read-only
+  ```
+
+  `~/.bashrc` defines `agy` as a shell function that adds `--no-server`, the lane in the status line, and, when you gave no prompt, the opening line `接待办（由 kit 自动发送）`: the hooks of `agy` begin with the first message. The model answers it in a sentence or two, which is one call of the model. A status line of your own, or `--settings` on the command line, is left as it is; the lane is not shown then. `agy -p`, subcommands such as `agy mcp`, `--hub`, `--server`, `--remote-agent` and other directories run as you typed them. Comment the line in `~/.bashrc` out to turn the function off; then start with `agy --no-server` and send a first message yourself.
+
+  An idle session begins a turn by itself when an Event arrives; a busy one gets the text at its next step. It closes the Events of its lane with `event_done`. When you use several sessions in one window, the one you last spoke to receives them. Windows on a shared `agy server`, `agy -p`, the desktop app and the IDE only read Events.
 - Such a session keeps one background command, `: waits for Events; …`, in its list of tasks. It costs nothing while it waits; its end is what wakes the session, and the model starts it again. If you stop it, the model starts it again at the end of the next turn.
 - To let it commit once when the configured reviewer authorizes a tree, copy the commit exception from your `~/.claude/CLAUDE.md` (its text is under [Cross-project review](#cross-project-review-and-acceptance-optional)) into `~/.gemini/AGENTS.md`, outside the kit's block. That commit asks no question: the tool checks reviewer, branch, parent, files and tree. Any other commit still asks.
 - In the projects you turned on, these tools, `codegraph` queries and the memory's read-only lookups run without a question. `agy` itself asks before its other MCP tools, such as those that write memories.
@@ -642,6 +655,13 @@ Turn it off with `./setup.sh --project /path/to/project --no-antigravity`; the l
 - The kit adds one hook, `drsg-harness-kit`, to `~/.gemini/config/hooks.json` and the servers `drsg` (memory), `drsg-events` and `codegraph` to `mcp_config.json` beside it. It links its skills into `~/.agents/skills/` and lists the projects in `~/.drsg-memory/antigravity.json`. Everything else in those files stays; a server of yours with the same name wins. The memory token is not copied into any file of Antigravity. The desktop app and the IDE read the same two files; the kit is not tested there.
 - When something of the kit fails, `agy` goes on without it and `~/.drsg-memory/logs/antigravity.log` gets one line. If it was a guard, a command with `git` or `gh` in it is asked about.
 - In a shell that came in through SSH, `agy` looks for its sign-in in another place. When it says you are not signed in though you are, sign in once in that shell as well.
+- The auto mode of `agy` runs commands in a sandbox. Ubuntu 23.10 and later keep programs from making one unless an AppArmor profile allows it; then `agy` offers no auto mode, and `--audit` prints a note. This profile allows it for `agy` alone (the kit does not install it, and has checked only its syntax):
+
+  ```bash
+  printf 'abi <abi/4.0>,\ninclude <tunables/global>\n\nprofile agy %s flags=(unconfined) {\n  userns,\n  include if exists <local/agy>\n}\n' \
+    "$(readlink -f "$(type -P agy)")" | sudo tee /etc/apparmor.d/agy
+  sudo apparmor_parser -r /etc/apparmor.d/agy     # undo: sudo apparmor_parser -R /etc/apparmor.d/agy && sudo rm /etc/apparmor.d/agy
+  ```
 
 ## Other agents (opencode and any other with MCP)
 

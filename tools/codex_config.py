@@ -315,14 +315,14 @@ def bashrc():
     return os.path.join(os.path.expanduser("~"), ".bashrc")
 
 
-def bashrc_edit(text, enable):
-    """The line that makes a plain `codex` start as an Event owner. Commented out
+def bashrc_edit(text, enable, name="codex-shell.sh"):
+    """The line that makes a plain `codex` (`agy`) start as an Event owner. Commented out
     by the user, it stays that way."""
-    path, text = os.path.join(TOOLS, "codex-shell.sh"), text or ""
+    path, text = os.path.join(TOOLS, name), text or ""
     line = '[ -f "%s" ] && . "%s"' % (path, path)
     lines = text.splitlines(keepends=True)
     if enable:
-        if any(row.strip() == line or row.lstrip().startswith("#") and "codex-shell.sh" in row for row in lines):
+        if any(row.strip() == line or row.lstrip().startswith("#") and name in row for row in lines):
             return text
         return text + ("\n" if text and not text.endswith("\n") else "") + line + "\n"
     return "".join(row for row in lines if row.strip() != line)

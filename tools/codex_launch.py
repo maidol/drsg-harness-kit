@@ -72,14 +72,14 @@ def trusted(options):
         return False
 
 
-def pick_lanes(root, env):
-    """Lets the user choose; returns an exit code when Codex must not start."""
+def pick_lanes(root, env, agent="Codex", switch="CODEX_PICK_LANES"):
+    """Lets the user choose; returns an exit code when the agent must not start."""
     # CLAUDECODE next to it: inherited from a Claude Code session, not set by the user.
     leaked = env.pop("CLAUDECODE", None) and "DRSG_EVENT_LANES" in env
     if leaked:
         print("Ignoring DRSG_EVENT_LANES=%s inherited from a Claude session (CLAUDECODE is set); "
               "unset CLAUDECODE to pin a lane by hand." % env.pop("DRSG_EVENT_LANES"), file=sys.stderr)
-    if ("DRSG_EVENT_LANES" in env or env.get("CODEX_PICK_LANES") == "0"
+    if ("DRSG_EVENT_LANES" in env or env.get(switch) == "0"
             or not os.path.isfile(os.path.join(root, ".drsg", "lanes"))):
         return 0
     try:
@@ -90,8 +90,7 @@ def pick_lanes(root, env):
     except KeyboardInterrupt:
         return 130
     except Exception as exc:
-        print("ERROR: lane picker failed (%s); Codex was not started. Set CODEX_PICK_LANES=0 to bypass." % exc,
-              file=sys.stderr)
+        print("ERROR: lane picker failed (%s); %s was not started. Set %s=0 to bypass." % (exc, agent, switch), file=sys.stderr)
         return 1
     if isinstance(chosen, str):
         env["DRSG_EVENT_LANES"] = chosen

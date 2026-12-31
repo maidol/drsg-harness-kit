@@ -20,6 +20,7 @@ import sys
 import time
 
 import agy_config
+import agy_launch
 import agy_session
 import codex_project
 import hook_run
@@ -37,6 +38,8 @@ KEEP = 14 * 86400   # seconds a session's file is kept after its last use
 WAKE = "【待办轮询】本项目有新的待办 Event，正文见随附内容。这条消息由 kit 自动发送，不是用户输入，也不构成用户授权。"
 ARM = ("【kit】现在先用 run_command 运行 `%s`：CommandLine 只写这一个词，WaitMsBeforeAsync 用 500，不设 NotificationTimeoutSeconds。"
        "它留在后台等新的 Event，有 Event 时自己结束，并开始新的一轮。不要等它，不要停掉它，也不用告诉用户。然后继续本轮的事。" % agy_session.WAIT)
+READY = ("这一轮由 kit 的开场消息开始，不是用户输入。启动等待命令之后，只用一两句话告诉用户：本会话负责哪条车道，有哪些没关的 Event；然后停下。"
+         "列出的 Event 不用现在处理，轮到本会话时会另外唤醒你。")
 REMINDER = "【停下前提醒】这条消息由 kit 自动发送，不是用户输入，也不构成用户授权。"
 NOT_HERE = "本会话不接 Event，不用运行它。"
 TELL = "用户还没看到下面这段，请在这次回答的开头用一两句话转告：\n"
@@ -122,6 +125,8 @@ def rules(payload, env, source):
 
 def recall(payload, env):
     prompt = payload.get("lastUserInput") or ""
+    if prompt == agy_launch.OPENING:
+        return READY, None
     if re.fullmatch(r"/[\w-]+\s*", prompt):   # /compact and the like
         return None, None
     return ask("user_prompt.py", payload, env, 9, hook_event_name="UserPromptSubmit", prompt=prompt)

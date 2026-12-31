@@ -1,15 +1,19 @@
+#!/usr/bin/env python3
 """Which Antigravity (agy) session a hook or an MCP call belongs to, and how it waits for Events.
 
 One agy process holds several sessions, so the process and the session id together name
 one (event.py, NAMED). agy cannot be woken from outside its sandbox: the session has a
 background command that waits for a file of the project to go away, and agy begins a new
 turn when a command ends. The poller, which runs outside, removes that file.
+
+Run as a program it is the status line of agy: it prints the Event lane of the window.
 """
 import glob
 import hashlib
 import json
 import os
 import re
+import sys
 
 import codex_project
 
@@ -55,13 +59,17 @@ def owner(argv):
     return "--no-server" in argv and not (ONCE | {"hub", "remote-agent"}) & _options(argv)
 
 
-def name(env, session, current):
-    """Names the session in `env` for the kit's scripts, with the lanes agy was started with;
-    those of a Claude Code session around it are not its own."""
+def lanes(current):
+    """The lanes agy was started with; those of a Claude Code session around it are not its own."""
     with open("/proc/%d/environ" % current[0], "rb") as stream:
         started = dict(item.split(b"=", 1) for item in stream.read().split(b"\0") if b"=" in item)
+    return "" if b"CLAUDECODE" in started else started.get(b"DRSG_EVENT_LANES", b"").decode("utf-8", "replace")
+
+
+def name(env, session, current):
+    """Names the session in `env` for the kit's scripts, with its lanes."""
     env["DRSG_AGENT_SESSION"] = "%d:%s" % (current[0], session)
-    env["DRSG_EVENT_LANES"] = "" if b"CLAUDECODE" in started else started.get(b"DRSG_EVENT_LANES", b"").decode("utf-8", "replace")
+    env["DRSG_EVENT_LANES"] = lanes(current)
 
 
 def staged(root, session, current):
@@ -111,3 +119,17 @@ def waiting(root, session, pid):
             except OSError:
                 pass
     return False
+
+
+def label(state):
+    current, argv = process()
+    if not codex_project.find(state["cwd"], "antigravity"):
+        return ""
+    return "lane:" + ((lanes(current) or "default") if owner(argv) else "只读")
+
+
+if __name__ == "__main__":
+    try:
+        print(label(json.load(sys.stdin)))
+    except Exception:
+        print("lane:?")

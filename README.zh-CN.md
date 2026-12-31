@@ -401,7 +401,7 @@ cd /path/to/project && dsh web
 
 ## Antigravity（可选，按项目开启）
 
-kit 支持 Google Antigravity 的终端版 `agy`。会话能用上记忆、代码图、kit 的守卫和规则，能发送和回复 Event；用 `agy --no-server` 开的窗口还会被新的 Event 唤醒。
+kit 支持 Google Antigravity 的终端版 `agy`。会话能用上记忆、代码图、kit 的守卫和规则，能发送和回复 Event；开着的窗口还会被新的 Event 唤醒。
 
 需要装好 `agy` 并登录。kit 用 1.6.7 测过；其他版本只在检查时提示，不拒绝：
 
@@ -424,7 +424,20 @@ cd /path/to/project && agy
   | `--dangerously-skip-permissions` | 直接执行 |
 
 - 每个会话都有四个 Event 工具：`event_list`、`event_post`、`event_reply`、`event_fetch`，对它说“把这件事发给某项目”即可。子 agent 只能看。
-- 要接 Event，用 `agy --no-server` 开窗口（继续上次的会话用 `agy --no-server -c`），再发出第一句话：`agy` 的钩子从第一句话开始才运行。`DRSG_EVENT_LANES=a,b agy --no-server` 接 `a`、`b` 两条车道，不写就是默认车道。来了新 Event，空闲的会话自己开始新一轮；正在干活的会话在下一步收到正文。处理完用 `event_done` 关闭。一个窗口里换着用几个会话时，由你最后说过话的那个接。连在共享 `agy server` 上的窗口、`agy -p`、桌面版和 IDE 只能看。
+- 要接 Event，安装后开一个新的 shell，照常启动窗口：
+
+  ```bash
+  cd /path/to/project
+  agy                                # 有 .drsg/lanes 时先问用哪条 Event 车道
+  agy -c                             # 继续上次的会话，其余相同
+  DRSG_EVENT_LANES=api agy           # 直接指定车道，不出菜单
+  AGY_PICK_LANES=0 agy               # 这一次不出菜单
+  command agy                        # 原样启动：Event 只能看
+  ```
+
+  `~/.bashrc` 把 `agy` 定义成 shell 函数，补上 `--no-server`、状态行里的车道；没写提示词时再补开场消息 `接待办（由 kit 自动发送）`，因为 `agy` 的钩子从第一句话开始才运行。模型用一两句话回答它，这会调用一次模型。你自己配了状态行，或命令行里写了 `--settings` 时，kit 不改，也就不显示车道。`agy -p`、`agy mcp` 这类子命令、`--hub`、`--server`、`--remote-agent` 和其他目录都原样运行。不想要这个函数，把 `~/.bashrc` 里那行注释掉，再用 `agy --no-server` 启动并自己发第一句话。
+
+  来了新 Event，空闲的会话自己开始新一轮；正在干活的会话在下一步收到正文。处理完用 `event_done` 关闭。一个窗口里换着用几个会话时，由你最后说过话的那个接。连在共享 `agy server` 上的窗口、`agy -p`、桌面版和 IDE 只能看。
 - 这样的会话在任务列表里有一条后台命令 `: waits for Events; …`。等待时不耗模型；它一结束会话就醒来，模型会再启动一条。你把它停掉的话，下一轮结束时模型会重新启动它。
 - 想让它在审核方授权后提交一次，把 `~/.claude/CLAUDE.md` 里的提交例外（原文见[跨项目审核](#跨项目审核与验收可选)）抄到 `~/.gemini/AGENTS.md`，写在 kit 的标记小节外面。这次提交不弹窗，由工具核对审核方、分支、父提交、文件和 tree；其他提交照旧弹窗。
 - 在开启了的项目里，这四个工具、`codegraph` 的查询和记忆的只读查询不弹窗。其他 MCP 工具，例如写记忆的，由 `agy` 自己询问。
@@ -433,6 +446,13 @@ cd /path/to/project && agy
 - kit 在 `~/.gemini/config/hooks.json` 里加一个名为 `drsg-harness-kit` 的钩子，在旁边的 `mcp_config.json` 里加 `drsg`（记忆）、`drsg-events` 和 `codegraph`（代码图）三组服务，把 skills 链接到 `~/.agents/skills/`，项目名单记在 `~/.drsg-memory/antigravity.json`。这两个文件里的其他内容不动；你自己有同名的服务时以你的为准。记忆的令牌不会写进 Antigravity 的任何文件。桌面版和 IDE 也读这两个文件，但 kit 没有在那里测过。
 - kit 的部分出错时，`agy` 照常工作，`~/.drsg-memory/logs/antigravity.log` 里记一行。出错的是守卫时，带 `git` 或 `gh` 的命令先问你。
 - 从 SSH 进来的 shell 里，`agy` 到另一个位置找登录信息。明明登录过却说没登录时，在那个 shell 里再登录一次。
+- `agy` 的自动模式在沙箱里运行命令。Ubuntu 23.10 起，没有 AppArmor 配置放行的程序不能建沙箱，这时 `agy` 不提供自动模式，`--audit` 会提示一行。下面的配置只放行 `agy`（kit 不会替你装，也只检查过它的语法）：
+
+  ```bash
+  printf 'abi <abi/4.0>,\ninclude <tunables/global>\n\nprofile agy %s flags=(unconfined) {\n  userns,\n  include if exists <local/agy>\n}\n' \
+    "$(readlink -f "$(type -P agy)")" | sudo tee /etc/apparmor.d/agy
+  sudo apparmor_parser -r /etc/apparmor.d/agy     # 撤销：sudo apparmor_parser -R /etc/apparmor.d/agy && sudo rm /etc/apparmor.d/agy
+  ```
 
 ## 其他 agent（opencode，以及任何支持 MCP 的）
 

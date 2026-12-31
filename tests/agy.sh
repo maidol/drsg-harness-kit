@@ -89,7 +89,7 @@ os.makedirs(BIN)
 os.symlink(sys.executable, BIN + "/python3")
 os.symlink(shutil.which("git"), BIN + "/git")
 ENV = {"PATH": BIN, "HOME": HOME, "DRSG_MEM_DIR": MEM, "PYTHONDONTWRITEBYTECODE": "1", "DRSG_EVENT_LANES": "outer-lane",
-       "CLAUDE_PROJECT_DIR": "/outer", "EVENT_POLL_OWNER_PID": str(os.getpid())}
+       "CLAUDE_PROJECT_DIR": "/outer", "EVENT_POLL_OWNER_PID": str(os.getpid()), "AGY_USERNS_FILE": T + "/userns"}
 AGAIN = "run setup.sh --project %s --antigravity" % PROJ
 
 
@@ -114,7 +114,10 @@ put(BIN + "/agy", "#!/bin/sh\necho 1.6.7\n", 0o755)
 check("C1 no memory layer", config("on", T + "/none"), (1, ERROR + T + "/none has no memory layer yet; run setup.sh --project first"))
 RULES, MD = HOME + "/.gemini/AGENTS.md", PROJ + "/AGENTS.md"
 LONG = [HOME + "/.gemini/drsg/%s.md" % name for name in ("AGENT-EFFICIENCY-TESTING", "AGENT-EFFICIENCY-OPERATIONS", "CROSS-PROJECT-EXECUTION", "CROSS-PROJECT-COMMIT")]
-WRITTEN = ["updated " + path for path in [HOOKS, SERVERS, RULES] + LONG]
+RC = HOME + "/.bashrc"
+WRITTEN = ["updated " + path for path in [HOOKS, SERVERS, RULES] + LONG] + ["updated %s (takes effect in a new shell)" % RC]
+SHELL = '[ -f "%s/agy-shell.sh" ] && . "%s/agy-shell.sh"\n' % (TOOLS, TOOLS)
+put(RC, "alias x=y\n")
 MADE = "created %s; git does not ignore it" % MD
 check("C2 on", config("on", PROJ), (0, "\n   ".join(WRITTEN + [MADE])))
 COMMAND = "python3 %s/agy-hook.py" % TOOLS
@@ -129,6 +132,19 @@ check("C2 the whole files", [get(HOOKS), get(SERVERS)], [pretty(MINE), pretty({"
 check("C2 the skills agy reads", os.path.islink(SKILL), True)
 check("C2 on again, refresh, check", [config("on", PROJ), config("refresh"), config("uses", PROJ)[0], config("uses", OTHER)[0], config("check")],
       [(0, ""), (0, ""), 0, 1, (0, "ok   Antigravity configuration in place for 1 project(s)")])
+check("S1 the line in ~/.bashrc, once", get(RC), "alias x=y\n" + SHELL)
+put(RC, "alias x=y\n#" + SHELL)
+check("S1 commented out by the user: it stays so", [config("refresh"), config("check")[0], get(RC)], [(0, ""), 0, "alias x=y\n#" + SHELL])
+put(RC, "alias x=y\n")
+check("S1 gone: the audit says so, refresh writes it", [config("check"), config("refresh"), get(RC)],
+      [(1, "FAIL %s: kit settings missing or outdated; %s" % (RC, AGAIN)), (0, WRITTEN[-1]), "alias x=y\n" + SHELL])
+put(T + "/userns", "1\n")
+BLOCKED = "note: this system blocks the sandbox of agy, so its auto mode is off; README.md, Antigravity, has the AppArmor profile"
+known = os.path.exists("/etc/apparmor.d/agy")   # on this machine; then there is nothing to say
+check("S2 Linux blocks the sandbox: a note", [config("check"), config("on", PROJ)],
+      [(0, "ok   " + ("Antigravity configuration in place for 1 project(s)" if known else BLOCKED)), (0, "" if known else BLOCKED)])
+put(T + "/userns", "0\n")
+check("S2 it does not: none", config("check"), (0, "ok   Antigravity configuration in place for 1 project(s)"))
 text, BLOCKS = get(RULES) or "", get(MD) or ""
 check("R1 the shared rules, between markers", [text.splitlines()[:1] + text.splitlines()[-1:], re.findall(r"^#+ .*", text, re.M)[:3], "跨项目审核与授权" in text],
       [["<!-- drsg-harness-kit:antigravity:begin -->", "<!-- drsg-harness-kit:antigravity:end -->"],
@@ -166,7 +182,7 @@ put(MEM + "/codex.json", json.dumps({"projects": [PROJ]}))
 config("off", OTHER)
 check("C4 off, the last one; Codex keeps its skills", [get(HOOKS), get(SERVERS), get(LIST), os.path.islink(SKILL), config("check")],
       [None, None, None, True, (0, "")])
-check("R4 no rules are left", [get(RULES), os.path.exists(HOME + "/.gemini/drsg")], [None, False])
+check("R4 no rules are left, nor the line in ~/.bashrc", [get(RULES), os.path.exists(HOME + "/.gemini/drsg"), get(RC)], [None, False, "alias x=y\n"])
 os.unlink(MEM + "/codex.json")
 config("on", PROJ)
 put(MEM + "/dsh.json", json.dumps({"projects": [PROJ]}))
@@ -289,6 +305,9 @@ check("H3 after a compaction the memory is there again, and nothing to pass on",
 check("H3 once", one.hook("PreInvocation", prompt=PROMPT), [])
 record("USER_INPUT")
 del asked[:]
+OPENED = one.hook("PreInvocation", prompt="接待办（由 kit 自动发送）")
+check("H3 the opening line of agy_launch.py is no prompt: what it is for", [len(OPENED), "".join(OPENED)[:30], asked], [1, "这一轮由 kit 的开场消息开始，不是用户输入。启动等待命令", []])
+record("USER_INPUT")
 check("H3 a command is no prompt", [one.hook("PreInvocation", prompt="/compact"), asked], [[], []])
 two = Agy()
 record("USER_INPUT")
