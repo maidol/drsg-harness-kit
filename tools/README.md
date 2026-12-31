@@ -491,6 +491,20 @@ stores each graph in `~/.drsg-memory/remote-graphs/` (0600) and picks the tunnel
 port there, from 20000 to 29999. The registry of this machine's own graphs,
 `~/.drsg-memory/graphs`, is not touched.
 
+## Restarting tunnels that carry nothing (`tunnel-watch.py`)
+
+Run it on the machine that opens the SSH tunnels
+([what it does](../README.md#tunnels-that-repair-themselves)):
+
+```bash
+./tunnel-watch.py check                                # exit 1 when a tunnel does not work
+./tunnel-watch.py install                              # writes ~/.config/systemd/user/drsg-keep-tunnels.service
+./tunnel-watch.py uninstall                            # the tunnels keep running
+```
+
+`run` is what the service runs. Inside an agent's sandbox `check` may fail to reach
+systemd or the ports; use an ordinary terminal.
+
 ## Repairing a Project key index
 
 Use `repair_project_key.py` only when `WHERE key(p) = …` no longer finds a

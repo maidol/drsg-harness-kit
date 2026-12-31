@@ -554,6 +554,34 @@ graph_impact  repo=box:app  name=parse  depth=6
 - **daemon 换了端口或 token** 时，重新运行 `share-graph`。在审核方的机器上运行 `remote.py drop-graph box:/path/to/app`，就不再使用那张图。
 - **信任范围。** 审核方的机器保存那张图的 token（0600）。它能读图覆盖的源码，也能改图，改不了仓库。
 
+### 会自己恢复的隧道
+
+`ssh` 退出时，systemd 会重新启动隧道。但还有一种情况它看不出来：`ssh` 还在运行，服务显示 `active`，数据却过不去。在发起隧道的那台机器上，用普通终端运行一次：
+
+```bash
+~/.drsg-memory/tools/tunnel-watch.py install      # 装成 systemd 用户服务；更新 kit 后再运行一次
+~/.drsg-memory/tools/tunnel-watch.py check        # 现在就逐条试一遍，不做任何改动
+journalctl --user -u drsg-keep-tunnels            # 它重启过什么，为什么
+~/.drsg-memory/tools/tunnel-watch.py uninstall
+```
+
+```text
+drsg-graph-tunnel.service: nothing listens on port 24817 there
+drsg-tunnel.service: works
+ERROR: 1 of 2 tunnels do not work
+```
+
+凡是名字符合 `drsg-*tunnel*.service`、用 `-L` 或 `-R` 运行 `ssh` 的用户服务，它每分钟都发一个请求走一遍，连续两次不通就重启，所以断掉的隧道大约两分钟内恢复。重启也没用时，间隔逐渐拉长，最长五分钟一次。
+
+- **它不动的：** 你自己停掉的隧道；隧道是通的、只是后面没有服务（要启动的是那个 daemon）；登录不了另一台机器时的所有隧道。
+- **检查 `-R` 时**，它每分钟登录一次另一台机器，从那边发请求。所以 SSH key 要和隧道自己用的一样，不需要输入口令。
+- **在隧道通向的那台机器上**，让 SSH 服务清掉已经断掉的连接。否则断掉的连接一直占着端口，新隧道用不了。写 `/etc/ssh/sshd_config.d/50-client-alive.conf`，再运行 `sudo sshd -t && sudo systemctl reload ssh`（有些系统的服务名是 `sshd`）：
+
+  ```text
+  ClientAliveInterval 30
+  ClientAliveCountMax 3
+  ```
+
 ## 密钥
 
 `tools/templates/hooks/secret_redact.py` 按形状给密钥打码（`sk-…` 这类 API key、GitHub 和 Slack token、AWS access key、JWT、私钥块、`Bearer …` 和 `Authorization: Basic|Token …`、URL 里的口令、预签名 URL 的签名和 access key id，以及 `password=` / `token=` / `api_key=` 这类赋值），用在文本离开会话的三个地方，并且从源头上不让它进命令和 settings：

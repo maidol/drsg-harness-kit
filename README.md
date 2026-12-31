@@ -806,6 +806,44 @@ graph_impact  repo=box:app  name=parse  depth=6
 - **Trust.** The reviewer's machine keeps the token of that graph (0600). It can read the
   source the graph covers and change the graph, not the repository.
 
+### Tunnels that repair themselves
+
+systemd starts a tunnel again when its `ssh` exits. It cannot see the other case: `ssh`
+runs, the service is `active`, and nothing comes through. For that, run this once on the
+machine that opens the tunnels, in an ordinary terminal:
+
+```bash
+~/.drsg-memory/tools/tunnel-watch.py install      # a systemd user service; again after updating the kit
+~/.drsg-memory/tools/tunnel-watch.py check        # ask through every tunnel now; changes nothing
+journalctl --user -u drsg-keep-tunnels            # what it restarted, and why
+~/.drsg-memory/tools/tunnel-watch.py uninstall
+```
+
+```text
+drsg-graph-tunnel.service: nothing listens on port 24817 there
+drsg-tunnel.service: works
+ERROR: 1 of 2 tunnels do not work
+```
+
+Once a minute it sends a request through every user service named `drsg-*tunnel*.service`
+that runs `ssh` with `-L` or `-R`, and restarts one that fails twice in a row, so a dead
+tunnel is back after about two minutes. While restarting does not help, it tries less
+often, down to every five minutes.
+
+- **What it leaves alone:** a tunnel you stopped, one that works but has no server behind
+  it (start that daemon instead), and all of them while it cannot log in to the other machine.
+- **For `-R`** it logs in to the other machine once a minute and asks from there, so the SSH
+  key has to work without a passphrase prompt, as the tunnel's own does.
+- **On the machine the tunnels lead to**, let the SSH server drop dead connections.
+  Otherwise a lost one keeps its port, and the new tunnel cannot have it. Write
+  `/etc/ssh/sshd_config.d/50-client-alive.conf`, then run
+  `sudo sshd -t && sudo systemctl reload ssh` (the service is `sshd` on some systems):
+
+  ```text
+  ClientAliveInterval 30
+  ClientAliveCountMax 3
+  ```
+
 ## Secrets
 
 `tools/templates/hooks/secret_redact.py` masks secret-shaped values (API keys such as `sk-…`, GitHub and Slack tokens, AWS access keys, JWTs, private-key blocks, `Bearer …` and `Authorization: Basic|Token …`, URL passwords, presigned-URL signatures and access key ids, and `password=` / `token=` / `api_key=` style assignments) at the three places text leaves a session, and keeps it out of commands and settings in the first place:

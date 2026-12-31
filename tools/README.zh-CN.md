@@ -285,6 +285,18 @@ python3 migrate.py load --api <目标端 RPC URL> --token <目标端 token> \
 
 `share-graph` 会经 SSH 运行 `remote.py add-graph`，后者不要手工运行。它把每张图存进 `~/.drsg-memory/remote-graphs/`（0600），并在 20000～29999 里选隧道在那一头的端口。本机代码图的登记表 `~/.drsg-memory/graphs` 不会改动。
 
+## 重启不通的隧道（`tunnel-watch.py`）
+
+在发起 SSH 隧道的那台机器上运行（[说明](../README.zh-CN.md#会自己恢复的隧道)）：
+
+```bash
+./tunnel-watch.py check                                # 有隧道不通时退出码为 1
+./tunnel-watch.py install                              # 写 ~/.config/systemd/user/drsg-keep-tunnels.service
+./tunnel-watch.py uninstall                            # 隧道继续运行
+```
+
+`run` 是给服务用的。在 agent 的沙箱里，`check` 可能连不上 systemd 或端口，请用普通终端。
+
 ## 修复 Project key 索引
 
 只有在 `WHERE key(p) = …` 查不到 Project、但 `WHERE p.path = …` 仍能查到时，才使用 `repair_project_key.py`。`DRSG_PROJECT_DIR` 用来选择提供 `DRSG_API` 和 `DRSG_TOKEN` 的项目 `.drsg/env`，工具会使用其中的 daemon 地址。先运行 dry run 并检查它记录的节点和全部关联边。执行修复前，先停止 daemon、复制数据库目录作为备份，然后重新启动 daemon；工具的 `--apply` 需要通过 RPC 连接正在运行的 daemon。默认会在当前目录写入 JSON 快照，也可通过 `--snapshot` 指定路径。
