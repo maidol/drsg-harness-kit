@@ -8,6 +8,8 @@ list first, so a cloned repository that brings its own .drsg/env is ignored.
 import json
 import os
 
+AGENTS = ("codex", "dsh", "antigravity")
+
 
 def memory_dir():
     return os.environ.get("DRSG_MEM_DIR") or os.path.join(os.path.expanduser("~"), ".drsg-memory")
@@ -33,6 +35,11 @@ def find(directory, agent="codex"):
     held = [path for path in projects(agent)
             if os.path.commonpath((here, os.path.realpath(path))) == os.path.realpath(path)]
     return max(held, key=lambda path: len(os.path.realpath(path)), default=None)
+
+
+def elsewhere(agent):
+    """Projects that use the kit from an agent other than `agent`: these share its skills and AGENTS.md blocks."""
+    return {path for name in AGENTS if name != agent for path in projects(name)}
 
 
 def session_env(root, agent="codex"):

@@ -1,10 +1,10 @@
-"""A project's AGENTS.md: the kit's project rules for Codex and dsh, one set for both.
+"""A project's AGENTS.md: the kit's project rules for Codex, dsh and Antigravity, one set for all.
 
 The same blocks CLAUDE.md gets, reworded, between the same markers.
 They are made from the kit's templates; CLAUDE.md is never a source. The only
 thing looked up in it is whether it pulls AGENTS.md in, because Claude Code
 would then read both sets. Such a project's AGENTS.md is left without them, and
-the session gets them instead: codex-hook.py and dsh-hook.py run this file for that.
+the session gets them instead: codex-hook.py, dsh-hook.py and agy-hook.py run this file.
 """
 import importlib.util
 import json
@@ -147,10 +147,10 @@ def apply(project, planned):
     return ["updated %s%s" % (path, "; the change shows in git diff" if tracked else "")]
 
 
-def plans(projects, tools, other, enable=True):
+def plans(projects, tools, agent, enable=True):
     """What to do to each AGENTS.md, worked out before any file is written. The blocks
-    stay where the `other` agent still uses them."""
-    kept = codex_project.projects(other)
+    stay where another agent than `agent` still uses them."""
+    kept = codex_project.elsewhere(agent)
     return [(path, plan(path, tools, enable or path in kept)) for path in projects if os.path.isdir(path)]
 
 
@@ -164,7 +164,7 @@ def check(project, tools):
 
 
 def main():
-    """The rules, where AGENTS.md must not hold them: Codex's SessionStart hook, and dsh-plugin.mjs."""
+    """The rules, where AGENTS.md must not hold them, for the hooks of each agent."""
     project = os.environ["CLAUDE_PROJECT_DIR"]
     # A resumed session still has the ones it started with.
     if json.load(sys.stdin).get("source") == "resume" or not imported(project):

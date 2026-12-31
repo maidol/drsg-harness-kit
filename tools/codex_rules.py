@@ -1,4 +1,4 @@
-"""The kit's shared rules, worded for Codex, and from that for dsh.
+"""The kit's shared rules, worded for Codex, and from that for dsh and Antigravity.
 
 `claude/*.md` is the only copy anyone edits. Claude Code gets those files as they
 are; Codex gets what this table makes of them. The two results never refer to
@@ -159,6 +159,37 @@ DSH = {
         ("# 沙箱里 .git 只读，所以索引和新对象都写到临时目录", "# 索引和新对象都写到临时目录，不动仓库"),
     ],
 }
+# The same for Antigravity.
+AGY = {
+    "MAIN-BRANCH-WORKFLOW.md": [],
+    "AGENT-EFFICIENCY.md": [
+        ("同一轮要改的几处放进一个 `apply_patch`。", "同一个文件同一轮要改的几处放进一个 `edit_file`（用 `Edits`）。"),
+        ("- `apply_patch` 成功不重读；", "- `edit_file` 成功不重读；"),
+        ("- `apply_patch` 报上下文不匹配时，", "- `edit_file` 报找不到 `Target` 时，"),
+        ("可能带凭据的文件（`~/.codex/config.toml`、MCP 配置、", "可能带凭据的文件（`~/.codex` 下的登录文件、`mcp_config.json`、"),
+        ("再提醒用户运行 `/compact` 或 `/new`。", "再提醒用户运行 `/compact` 或新开会话。"),
+        ("Codex 会话还不支持", "Antigravity 会话还不支持"),
+    ],
+    "AGENT-EFFICIENCY-TESTING.md": [
+        ("遇到 `apply_patch` 上下文不匹配，", "遇到 `edit_file` 找不到 `Target`，"),
+        ("- **发之前**：补丁只放", "- **发之前**：一次 `edit_file` 只放"),
+        ("上下文行从最近一次读到的原文里抄，不凭记忆写；同一个补丁里前一处改过的文字，后一处不要再拿来当上下文。",
+         "`Target` 从最近一次读到的原文里抄，不凭记忆写；同一次修改里前一处改过的文字，后一处不要再拿来当 `Target`。"),
+        ("- 报 `apply_patch verification failed`、`Failed to find expected lines` 或 `Failed to find context`，说明",
+         "- `edit_file` 报找不到 `Target`，说明"),
+    ],
+    "AGENT-EFFICIENCY-OPERATIONS.md": [
+        ("凡是可能带凭据的文件（`~/.codex/config.toml`、MCP 配置、", "凡是可能带凭据的文件（`~/.codex` 下的登录文件、`mcp_config.json`、"),
+        ("改 `~/.codex/config.toml` 写成脚本，请用户用 `!` 运行。", "改 `mcp_config.json` 写成脚本，请用户用 `!` 运行。"),
+    ],
+    "CROSS-PROJECT-EXECUTION.md": [
+        ("只有用 `codex --no-daemon` 启动的会话能接和关闭 Event；其他 Codex 会话只能看、发、回复，下文要求关闭或 `event_done` 的地方，改为告诉用户哪一条该关。",
+         "Antigravity 会话还没有 Event 工具：下文要求发送、回复、关闭 Event 的地方，改为告诉用户。"),
+    ],
+    "CROSS-PROJECT-COMMIT.md": [
+        ("# 沙箱里 .git 只读，所以索引和新对象都写到临时目录", "# 索引和新对象都写到临时目录，不动仓库"),
+    ],
+}
 VERBS = re.compile(r"`(context|impact|trace|describe|snippet|grep|describe_plane|cypher)`")
 INLINE = {"MAIN-BRANCH-WORKFLOW.md": MAIN_BRANCH, "AGENT-EFFICIENCY.md": EFFICIENCY}
 FILES = {"AGENT-EFFICIENCY-TESTING.md": TESTING, "AGENT-EFFICIENCY-OPERATIONS.md": OPERATIONS,
@@ -197,6 +228,6 @@ def rule(source, name, home="~/.codex", agent="codex"):
     except FileNotFoundError:
         raise ValueError("%s is missing from %s; run setup.sh" % (name, source)) from None
     text = reword(text, {**INLINE, **FILES}[name], name)
-    if agent == "dsh":
-        text = reword(text, DSH[name], name, "dsh")
+    if agent != "codex":
+        text = reword(text, {"dsh": DSH, "antigravity": AGY}[agent][name], name, agent)
     return text.replace("~/.codex", home)

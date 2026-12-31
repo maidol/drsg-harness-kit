@@ -87,6 +87,7 @@ SKILL = HOME + "/.agents/skills/codegraph"
 os.makedirs(HOME + "/.claude/skills/codegraph")
 os.makedirs(BIN)
 os.symlink(sys.executable, BIN + "/python3")
+os.symlink(shutil.which("git"), BIN + "/git")
 ENV = {"PATH": BIN, "HOME": HOME, "DRSG_MEM_DIR": MEM, "PYTHONDONTWRITEBYTECODE": "1", "DRSG_EVENT_LANES": "outer-lane",
        "CLAUDE_PROJECT_DIR": "/outer", "EVENT_POLL_OWNER_PID": str(os.getpid())}
 AGAIN = "run setup.sh --project %s --antigravity" % PROJ
@@ -111,7 +112,11 @@ check("C1 agy is not there", [config("on", PROJ), get(HOOKS), get(SERVERS), get(
       [(1, ERROR + "agy is not installed; see https://antigravity.google/docs/cli/install"), None, None, None, False])
 put(BIN + "/agy", "#!/bin/sh\necho 1.6.7\n", 0o755)
 check("C1 no memory layer", config("on", T + "/none"), (1, ERROR + T + "/none has no memory layer yet; run setup.sh --project first"))
-check("C2 on", config("on", PROJ), (0, "updated %s\n   updated %s" % (HOOKS, SERVERS)))
+RULES, MD = HOME + "/.gemini/AGENTS.md", PROJ + "/AGENTS.md"
+LONG = [HOME + "/.gemini/drsg/%s.md" % name for name in ("AGENT-EFFICIENCY-TESTING", "AGENT-EFFICIENCY-OPERATIONS", "CROSS-PROJECT-EXECUTION", "CROSS-PROJECT-COMMIT")]
+WRITTEN = ["updated " + path for path in [HOOKS, SERVERS, RULES] + LONG]
+MADE = "created %s; git does not ignore it" % MD
+check("C2 on", config("on", PROJ), (0, "\n   ".join(WRITTEN + [MADE])))
 COMMAND = "python3 %s/agy-hook.py" % TOOLS
 MINE = {"drsg-harness-kit": {"SessionStart": [{"type": "command", "command": COMMAND, "timeout": 15}],
                              "PreInvocation": [{"type": "command", "command": COMMAND, "timeout": 25}],
@@ -122,6 +127,28 @@ check("C2 the whole files", [get(HOOKS), get(SERVERS)], [pretty(MINE), pretty({"
 check("C2 the skills agy reads", os.path.islink(SKILL), True)
 check("C2 on again, refresh, check", [config("on", PROJ), config("refresh"), config("uses", PROJ)[0], config("uses", OTHER)[0], config("check")],
       [(0, ""), (0, ""), 0, 1, (0, "ok   Antigravity configuration in place for 1 project(s)")])
+text, BLOCKS = get(RULES) or "", get(MD) or ""
+check("R1 the shared rules, between markers", [text.splitlines()[:1] + text.splitlines()[-1:], re.findall(r"^#+ .*", text, re.M)[:3], "跨项目审核与授权" in text],
+      [["<!-- drsg-harness-kit:antigravity:begin -->", "<!-- drsg-harness-kit:antigravity:end -->"],
+       ["## drsg-harness-kit in Antigravity", "# 主分支工作流", "## 在主工作区、当前检出的分支上工作"], True])
+OURS = "Rule files of other tools, such as `CLAUDE.md`, are not yours"
+check("R1 nothing meant for another agent", [line for path in [RULES] + LONG for line in (get(path) or "-").splitlines()
+      if re.search(r"[Cc]odex|dsh|~/\.claude|CLAUDE|/new|apply_patch", line) and OURS not in line], [])
+check("R1 files it names are there", sorted(set(re.findall(r"~/\.gemini/drsg/[\w-]+\.md", text))), sorted(path.replace(HOME, "~") for path in LONG if os.path.isfile(path)))
+check("R1 agy reads all of it", len(text.encode()) < 24000, True)
+check("R2 the project's blocks", re.findall(r"^## .*", BLOCKS, re.M)[:1], ["## Cross-project Events"])
+put(RULES, "mine\r\n" + text.replace("主分支", "x"))
+put(LONG[0], "old\n")
+put(MD, BLOCKS.replace("an `Event`, not a `Fact`", "OLD"))
+check("R3 the audit sees old rules", config("check"), (1, "\n".join(
+    ["FAIL %s: kit rules missing or outdated; %s" % (path, AGAIN) for path in (RULES, LONG[0])]
+    + ["FAIL %s: kit rules missing or outdated; run setup.sh --project %s" % (MD, PROJ)])))
+config("refresh")
+check("R3 refresh repairs them, the user's text stays", [get(RULES), get(MD), get(LONG[0]) != "old\n"], ["mine\r\n\n" + text, BLOCKS, True])
+put(PROJ + "/GEMINI.md", "ü" * 12001)
+check("R3 a file agy cuts off is a note", config("check"), (0, "ok   note: %s/GEMINI.md has 24002 bytes; agy reads the first 24000" % PROJ))
+os.unlink(PROJ + "/GEMINI.md")
+put(RULES, text)
 put(HOOKS, pretty(MINE).replace("agy-hook", "old-hook"))
 check("C3 the audit sees an old hook", config("check"), (1, "FAIL %s: kit settings missing or outdated; %s" % (HOOKS, AGAIN)))
 config("refresh")
@@ -132,24 +159,33 @@ check("C3 another version is only a note", [config("check"), config("on", PROJ)]
 put(BIN + "/agy", "#!/bin/sh\necho 1.6.7\n", 0o755)
 config("on", OTHER)
 config("off", PROJ)
-check("C4 off, another project left", [get(HOOKS), config("uses", PROJ)[0], config("uses", OTHER)[0]], [pretty(MINE), 1, 0])
+check("C4 off, another project left", [get(HOOKS), config("uses", PROJ)[0], config("uses", OTHER)[0], get(MD)], [pretty(MINE), 1, 0, None])
 put(MEM + "/codex.json", json.dumps({"projects": [PROJ]}))
 config("off", OTHER)
 check("C4 off, the last one; Codex keeps its skills", [get(HOOKS), get(SERVERS), get(LIST), os.path.islink(SKILL), config("check")],
       [None, None, None, True, (0, "")])
+check("R4 no rules are left", [get(RULES), os.path.exists(HOME + "/.gemini/drsg")], [None, False])
 os.unlink(MEM + "/codex.json")
 config("on", PROJ)
 put(MEM + "/dsh.json", json.dumps({"projects": [PROJ]}))
 script("dsh_config.py", "off", PROJ)
-check("C4 dsh goes, Antigravity keeps the skills", os.path.islink(SKILL), True)
+check("C4 dsh goes, Antigravity keeps the skills and the project's blocks", [os.path.islink(SKILL), get(MD)], [True, BLOCKS])
+put(MEM + "/codex.json", json.dumps({"projects": [PROJ]}))
+script("codex_config.py", "off", PROJ)
+check("C4 so when Codex goes", [os.path.islink(SKILL), get(MD)], [True, BLOCKS])
+put(MEM + "/dsh.json", json.dumps({"projects": [PROJ]}))
 config("off", PROJ)
-check("C4 the last agent takes them away", os.path.lexists(SKILL), False)
+check("C4 and the other way round", [os.path.islink(SKILL), get(MD)], [True, BLOCKS])
+os.unlink(MEM + "/dsh.json")
+config("on", PROJ)
+config("off", PROJ)
+check("C4 the last agent takes them away", [os.path.lexists(SKILL), get(MD)], [False, None])
 OWN = '{"mine": {"Stop": []},\n "n": "ü"}'
 YOURS = '{"theme": 1, "mcpServers": {"drsg": {"url": "mine"}, "x": {"command": "x"}}}'
 put(HOOKS, OWN, 0o600)
 put(SERVERS, YOURS)
 check("C5 the user's part stays", [config("on", PROJ), json.loads(get(HOOKS)), json.loads(get(SERVERS)), oct(os.stat(HOOKS).st_mode & 0o777), config("check")],
-      [(0, "updated %s\n   updated %s\n   kept your own MCP server drsg; the kit's was not written" % (HOOKS, SERVERS)),
+      [(0, "\n   ".join(WRITTEN + ["kept your own MCP server drsg; the kit's was not written", MADE])),
        dict(json.loads(OWN), **MINE), {"theme": 1, "mcpServers": {"drsg": {"url": "mine"}, "x": {"command": "x"}, "codegraph": KIT["codegraph"]}},
        "0o600", (0, "ok   note: %s has your own MCP server drsg; the kit's is not used" % SERVERS)])
 config("off", PROJ)
@@ -217,6 +253,7 @@ def logged():
 
 
 PROMPT = "zebra deployment gotcha"   # in s-1 not one of the 15% user_prompt.py keeps silent on purpose
+RULED = "Rules of this project, in addition to its AGENTS.md:\n\n"
 RECALL = "# Relevant memory\n- (fact-1) zebra deployment gotcha"
 ONLY = ("本会话是 Antigravity 会话，不接 Event，只读：可以看，不能发送、回复和关闭；除非用户明确要求，不要执行这些 Event。"
         "要处理它们，请用户打开 Claude Code 或 Codex。")
@@ -260,13 +297,49 @@ check("H5 a one-shot run is not asked to tell", [TELL in text for text in once.h
 once.end()
 del asked[:]
 record("USER_INPUT", "s-3")
+put(PROJ + "/CLAUDE.md", "@AGENTS.md\n")
+record("CHECKPOINT")
+got = one.hook("SessionStart", session="s-7") + one.hook("PreInvocation", prompt=PROMPT)
+check("R5 where CLAUDE.md imports AGENTS.md the session gets the blocks, again when it was compacted and resumed",
+      [[text == RULED + BLOCKS.strip() for text in got], [text.startswith("# dr-strange memory") for text in got]],
+      [[True, False, True, False], [False, True, False, True]])
+three = Agy()
+record("CHECKPOINT")
+check("R5 also in the process it compacted in", [text.startswith(RULED) for text in one.hook("PreInvocation", prompt=PROMPT)], [True, False])
+check("R5 not when it is only resumed", [text[:19] for text in three.hook("PreInvocation", prompt=PROMPT)], ["# dr-strange memory"])
+three.end()
+one.hook("PreInvocation", prompt=PROMPT)
+os.unlink(PROJ + "/CLAUDE.md")
+del asked[:]
 check("H6 an unlisted project and a sub-agent get nothing",
       [one.hook(event, session="s-3", prompt=PROMPT, **more) for event in ("SessionStart", "PreInvocation")
        for more in ({"cwd": OTHER}, {"cwd": ""}, {"root": "s-1"})] + [asked, get(MEM + "/antigravity/s-3.json")], [[]] * 6 + [[], None])
 put(MEM + "/antigravity/old.json", "{}")
 os.utime(MEM + "/antigravity/old.json", (1, 1))
 one.hook("SessionStart", session="s-4")
-check("H7 files of old sessions go", sorted(os.listdir(MEM + "/antigravity")), ["s-1.json", "s-2.json", "s-4.json"])
+state = {"__name__": "agy_hook", "__file__": TOOLS + "/agy-hook.py"}
+sys.path.insert(0, TOOLS)
+os.environ["DRSG_MEM_DIR"] = MEM
+exec(compile(get(TOOLS + "/agy-hook.py"), "agy-hook.py", "exec"), state)
+put(MEM + "/antigravity/old.json", "{}")
+os.utime(MEM + "/antigravity/old.json", (1, 1))
+gone, unlink = [], os.unlink
+
+
+def twice(path):
+    gone.append(path)
+    unlink(path)
+    unlink(path)
+
+
+state["os"].unlink = twice
+try:
+    state["State"]("s-8").save()
+except OSError as error:
+    gone = repr(error)
+os.unlink = unlink
+check("H7 two sessions clean up at once", [gone, os.path.exists(MEM + "/antigravity/s-8.json")], [[MEM + "/antigravity/old.json"], True])
+check("H7 files of old sessions go", sorted(os.listdir(MEM + "/antigravity")), ["s-1.json", "s-2.json", "s-4.json", "s-7.json", "s-8.json"])
 check("H8 nothing was logged so far", logged(), [])
 check("H8 what is not understood is logged by its kind only", [one.raw("not json"), one.raw('{"hookEventName": "Stop"}'), one.hook("SessionStart", session="../x"), logged()],
       [{}, {}, [], ["?: JSONDecodeError", "Stop: KeyError", "SessionStart: ValueError"]])

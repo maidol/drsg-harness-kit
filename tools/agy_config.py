@@ -9,7 +9,9 @@
 
 Two JSON files in ~/.gemini/config, which the desktop app and the IDE read as well:
 one named hook in hooks.json and the kit's servers in mcp_config.json. Everything
-else in them is the user's and stays.
+else in them is the user's and stays. The shared rules are a marked block in ~/.gemini/AGENTS.md,
+the longer ones files in ~/.gemini/drsg/; the kit leaves GEMINI.md alone.
+A project's AGENTS.md is shared with Codex and dsh: codex_agents.py.
 """
 import json
 import os
@@ -19,11 +21,22 @@ import shutil
 import subprocess
 import sys
 
+import codex_agents
 import codex_config
 import codex_project
+import codex_rules
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 AGENT, HOOK, TESTED = "antigravity", "drsg-harness-kit", "1.6.7"
+MARKS = ("<!-- drsg-harness-kit:antigravity:begin -->", "<!-- drsg-harness-kit:antigravity:end -->")
+LIMIT = 24000   # bytes; agy cuts off what a rule file has beyond that
+AGENTS = """## drsg-harness-kit in Antigravity
+
+- Commit, push or open a pull request only when the user asked for it in this session. If they did not, finish the work and ask first. If they did, run the command without asking again in chat: the kit has `agy` ask the user. When it is refused because nobody can be asked, say so and do not try another way.
+- A review verdict such as `验收通过并授权提交：tree …` is no permission to commit here: tell the user what it says and let them decide.
+- Work for another project is an `Event`. This session has no Event tools: where a rule says to send, answer or close an Event, tell the user instead. Do not write Cypher for it and do not run `event.py`.
+- Your rules are this file, `GEMINI.md`, the `AGENTS.md` files of the project, and the files in `~/.gemini/drsg/` that they name. Rule files of other tools, such as `CLAUDE.md`, are not yours: do not look there for what applies to you.
+- “权限检查” and “分类器” in the rules below mean this session's permission mode."""
 
 
 def home(*names):
@@ -97,6 +110,27 @@ def edits(enable):
     return out, yours
 
 
+def shared_rule(name):
+    return codex_rules.rule(os.path.join(os.path.dirname(TOOLS), "claude"), name, "~/.gemini", AGENT)
+
+
+def rules(enable):
+    """{path: (old text, new text)} of the shared rules."""
+    path = home("AGENTS.md")
+    old = codex_agents.load(path)
+    out = {path: (old, codex_config.agents_edit(old, enable, AGENTS, shared_rule, MARKS))}
+    for name in codex_rules.FILES:
+        out[home("drsg", name)] = (codex_agents.load(home("drsg", name)), shared_rule(name) if enable else None)
+    return out
+
+
+def cut_off(projects):
+    """A note for each rule file agy reads only in part."""
+    paths = [home("AGENTS.md"), home("GEMINI.md")] + [os.path.join(path, name) for path in projects for name in ("AGENTS.md", "GEMINI.md")]
+    return ["note: %s has %d bytes; agy reads the first %d" % (path, os.path.getsize(path), LIMIT)
+            for path in paths if os.path.isfile(path) and os.path.getsize(path) > LIMIT]
+
+
 def untested():
     try:
         found = subprocess.run(["agy", "--version"], capture_output=True, text=True, timeout=20).stdout
@@ -110,15 +144,21 @@ def unmet():
     return None if shutil.which("agy") else "agy is not installed; see https://antigravity.google/docs/cli/install"
 
 
-def apply(enable):
+def apply(enable, project_plans):
     changes, yours = edits(enable)
+    changes.update(rules(enable))
     for path, (old, new) in changes.items():
         if old != new:
             codex_config.write(path, new)
             print("   %s %s" % ("updated" if new else "removed", path))
-    codex_config.link_skills(enable or any(codex_project.projects(agent) for agent in ("codex", "dsh")))
+    if not enable and os.path.isdir(home("drsg")) and not os.listdir(home("drsg")):
+        os.rmdir(home("drsg"))
+    codex_config.link_skills(enable or bool(codex_project.elsewhere(AGENT)))
     for name in yours if enable else ():
         print("   kept your own MCP server %s; the kit's was not written" % name)
+    for project, planned in project_plans:
+        for line in codex_agents.apply(project, planned):
+            print("   " + line)
 
 
 def check():
@@ -135,6 +175,13 @@ def check():
                  % (home("config", "mcp_config.json"), name)) for name in yours]
     except ValueError as exc:
         out.append((False, str(exc)))
+    try:
+        out += [(False, "%s: kit rules missing or outdated; %s" % (path, again))
+                for path, (old, new) in rules(True).items() if old != new]
+        out += [(False, line) for line in (codex_agents.check(path, TOOLS) for path in projects if os.path.isdir(path)) if line]
+    except ValueError as exc:
+        out.append((False, "the kit's rules for Antigravity cannot be checked: %s" % exc))
+    out += [(True, line) for line in cut_off(projects)]
     reason = unmet()
     note = None if reason else untested()
     if reason or note:
@@ -151,7 +198,7 @@ def main(argv):
     projects = codex_project.projects(AGENT)
     if argv == ["refresh"]:
         if projects:
-            apply(True)
+            apply(True, codex_agents.plans(projects, TOOLS, AGENT))
         return 0
     if len(argv) == 2 and argv[0] == "uses":
         return 0 if os.path.realpath(argv[1]) in projects else 1
@@ -168,7 +215,8 @@ def main(argv):
         projects = projects + ([] if project in projects else [project])
     else:
         projects = [path for path in projects if path != project]
-    apply(bool(projects))
+    apply(bool(projects), codex_agents.plans(projects, TOOLS, AGENT)
+          + ([] if argv[0] == "on" else codex_agents.plans([project], TOOLS, AGENT, False)))
     if argv[0] == "on" and untested():
         print("   " + untested())
     codex_config.write(codex_project.registry_path(AGENT),

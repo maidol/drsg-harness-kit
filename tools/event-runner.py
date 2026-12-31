@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Let an agent without kit hooks (opencode, Antigravity) work on Events.
+"""Let an agent without kit hooks (such as opencode) work on Events.
 
   event-runner.py DIR [--minutes N] -- COMMAND [ARG...]
 

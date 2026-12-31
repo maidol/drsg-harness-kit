@@ -140,7 +140,7 @@ def apply(enable, project_plans):
             print("   %s %s" % ("updated" if new else "removed", path))
     if not enable and os.path.isdir(home("drsg")) and not os.listdir(home("drsg")):
         os.rmdir(home("drsg"))
-    codex_config.link_skills(enable or any(codex_project.projects(agent) for agent in ("codex", "antigravity")))
+    codex_config.link_skills(enable or bool(codex_project.elsewhere("dsh")))
     for name in yours:
         print("   kept your own MCP server %s; the kit's was not written" % name)
     for project, planned in project_plans:
@@ -185,7 +185,7 @@ def main(argv):
     projects = codex_project.projects("dsh")
     if argv == ["refresh"]:
         if projects:
-            apply(True, codex_agents.plans(projects, TOOLS, "codex"))
+            apply(True, codex_agents.plans(projects, TOOLS, "dsh"))
         return 0
     if len(argv) == 2 and argv[0] == "uses":
         return 0 if os.path.realpath(argv[1]) in projects else 1
@@ -202,8 +202,8 @@ def main(argv):
         projects = projects + ([] if project in projects else [project])
     else:
         projects = [path for path in projects if path != project]
-    apply(bool(projects), codex_agents.plans(projects, TOOLS, "codex")
-          + ([] if argv[0] == "on" else codex_agents.plans([project], TOOLS, "codex", False)))
+    apply(bool(projects), codex_agents.plans(projects, TOOLS, "dsh")
+          + ([] if argv[0] == "on" else codex_agents.plans([project], TOOLS, "dsh", False)))
     if argv[0] == "on" and untested():
         print("   " + untested())
     codex_config.write(codex_project.registry_path("dsh"),

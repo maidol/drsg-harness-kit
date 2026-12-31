@@ -79,8 +79,11 @@ class State:
         if not os.path.exists(self.path):
             os.makedirs(directory, exist_ok=True)
             for entry in os.scandir(directory):
-                if time.time() - entry.stat().st_mtime > KEEP:
-                    os.unlink(entry.path)
+                try:
+                    if time.time() - entry.stat(follow_symlinks=False).st_mtime > KEEP:
+                        os.unlink(entry.path)
+                except FileNotFoundError:
+                    pass   # another new session was quicker
         temporary = "%s.%d" % (self.path, os.getpid())
         with open(temporary, "w", encoding="utf-8") as stream:
             json.dump(self.data, stream)
@@ -117,6 +120,11 @@ def ask(name, payload, env, timeout, **fields):
 
 def briefing(payload, env, source):
     return ask("session_start.py", payload, env, 14, hook_event_name="SessionStart", source=source)
+
+
+def rules(payload, env, source):
+    """The project's rules, when its CLAUDE.md imports AGENTS.md, which then cannot hold them."""
+    return ask(os.path.join(HERE, "codex_agents.py"), payload, env, 9, hook_event_name="SessionStart", source=source)
 
 
 def recall(payload, env):
@@ -192,12 +200,14 @@ def main(payload):
     env, state, found = codex_project.session_env(root, AGENT), State(session), []
     current, argv = process()
     if event == "SessionStart":
-        found.append(briefing(payload, env, "startup"))
+        found += [rules(payload, env, "startup"), briefing(payload, env, "startup")]
         state.data["process"] = current
         state.save()
     elif event == "PreInvocation":
         before = dict(state.data)
         prompt, compacted = state.read(payload.get("transcriptPath") or "")
+        if compacted:
+            found.append(rules(payload, env, "compact"))
         if "process" not in before or before["process"] != current:
             state.data["process"] = current
             found.append(briefing(payload, env, "resume"))

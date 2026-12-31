@@ -94,7 +94,7 @@ switches the footer; `refresh` leaves that choice alone.
 `codex_rules.py` makes the Codex wording of the shared rules in `claude/*.md`, which
 `setup.sh` copies next to the tools. Edit only `claude/*.md`. When a sentence its table
 replaces has changed, `tests/codex-config.sh`, `tests/codex-agents.sh` or `tests/dsh.sh` fails; update the table
-with it. dsh gets the Codex wording with the few changes in the table `DSH`.
+with it. dsh and Antigravity get the Codex wording with the few changes in the tables `DSH` and `AGY`.
 
 `dsh_config.py` does for dsh (deepseek-harness) what `codex_config.py` does for Codex, in one marked
 block of `~/.dsh/cordis.patch.yml`. dsh has no hook commands, only plugins in its own process:

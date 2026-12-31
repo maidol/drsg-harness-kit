@@ -202,10 +202,10 @@ if tracked:
 PYEOF
 }
 
-# The same switches apply to the AGENTS.md of a project that uses Codex or dsh.
+# The same switches apply to the AGENTS.md of a project that uses another agent.
 refresh_agents() {
   local script
-  for script in codex_config.py dsh_config.py; do
+  for script in codex_config.py dsh_config.py agy_config.py; do
     [ -f "$TOOLS_DIR/$script" ] || continue
     python3 "$TOOLS_DIR/$script" refresh ||
       echo "   WARNING: $script refresh failed (see above)" >&2

@@ -392,7 +392,7 @@ def apply(enable, project_plans, status=None):
             os.rmdir(os.path.join(codex_home(), "drsg"))
         except OSError:
             pass  # something of the user's is in it
-    link_skills(enable or any(codex_project.projects(agent) for agent in ("dsh", "antigravity")))
+    link_skills(enable or bool(codex_project.elsewhere("codex")))
     for name in yours if enable else ():
         print("   kept your own %s in config.toml; the kit's was not written" % name)
     for project, planned in project_plans:
@@ -451,7 +451,7 @@ def check():
 
 
 def plans(projects, enable=True):
-    return codex_agents.plans(projects, TOOLS, "dsh", enable)
+    return codex_agents.plans(projects, TOOLS, "codex", enable)
 
 
 def main(argv):
