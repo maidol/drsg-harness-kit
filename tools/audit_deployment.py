@@ -8,6 +8,7 @@ A simple hook comparison is necessary but insufficient. A full audit verifies:
   Layer 2: Global Configuration & Skills (~/.claude/ rules, skills, hooks, permissions)
   Layer 2b: Codex configuration (~/.codex, only when a project uses Codex)
   Layer 2c: dsh configuration (~/.dsh, only when a project uses dsh)
+  Layer 2d: Antigravity configuration (~/.gemini, only when a project uses it)
   Layer 3: Project Memory Hooks (<proj>/.claude/hooks/ vs templates/hooks/)
   Layer 4: Project Settings & Docs (settings.local.json, CLAUDE.md Event block, .drsg/env)
   Layer 5: Code Graph Health (daemon connectivity & status where deployed)
@@ -31,10 +32,11 @@ import project_registry
 import workflow_permissions
 
 try:
+    import agy_config
     import codex_config
     import dsh_config
 except ImportError:
-    codex_config = dsh_config = None
+    agy_config = codex_config = dsh_config = None
 
 
 def digest(data_bytes):
@@ -956,8 +958,8 @@ def main():
     l2 = check_layer2(repo_dir, claude_dir, deployed_tools)
     report["layers"].append(l2)
 
-    # Layers 2b and 2c, only when `setup.sh --codex` or `--dsh` listed a project
-    for name, agent in (("L2b: Codex", codex_config), ("L2c: dsh", dsh_config)):
+    # Layers 2b to 2d, only when `setup.sh --codex`, `--dsh` or `--antigravity` listed a project
+    for name, agent in (("L2b: Codex", codex_config), ("L2c: dsh", dsh_config), ("L2d: Antigravity", agy_config)):
         if not agent:
             continue
         agent.TOOLS = deployed_tools

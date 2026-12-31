@@ -67,6 +67,16 @@ python3 ~/.drsg-memory/tools/dsh_config.py check
 这七个工具本身在自动审查模式下不经过审查，和 Codex 里一样：审查只认用户亲口说的话，否则每次回复 Event 都要等人点一下。工具自己的检查都还在：
 只有负责车道的会话能关单和提交，`commit_auth_apply` 照样核对审核方、分支、父提交、文件和 tree。这个模式下，dsh 实验性的 `hooks-claude-code`、`hooks-codex` 包里的钩子也看不到这几次调用。
 
+`agy_config.py` 对 Antigravity（`agy`）做同样的事，写在 `~/.gemini/config` 的两个 JSON 文件里，里面用户自己的内容不动。
+`agy` 每个事件运行一条命令 `agy-hook.py`，由它运行同样的钩子脚本，再按 `agy` 要的格式回答。`agy` 没有提问、恢复会话、
+压缩这几种事件，所以 `agy-hook.py` 在每次调用模型之前读会话记录里新增的几行，读到哪里记在
+`~/.drsg-memory/antigravity/<会话 id>.json`。`agy-mcp.py memory` 把标准输入里的 MCP 消息转给记忆服务并带上令牌；
+`agy` 自己只能从配置文件里取令牌：
+
+```bash
+python3 ~/.drsg-memory/tools/agy_config.py check
+```
+
 要再支持一种 agent：在 `setup.sh` 的 `AGENT_TABLE` 里加一行，再写一个像 `codex_config.py` 那样的脚本，
 支持带目录的 `on`、`off`、`uses` 和不带目录的 `refresh`。
 

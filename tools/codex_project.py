@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Projects that use the kit from Codex or dsh: `setup.sh --project DIR --codex`, `--dsh`.
+"""Projects that use the kit from another agent: `setup.sh --project DIR --codex`, `--dsh`, `--antigravity`.
 
 Codex runs user-level hooks and MCP servers in every directory, and starts them
 in the session's directory, not the project root. Everything here asks this

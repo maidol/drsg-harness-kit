@@ -608,6 +608,25 @@ Turn it off with `./setup.sh --project /path/to/project --no-dsh`; the last proj
 - When something of the kit fails, dsh goes on without it and `~/.drsg-memory/logs/dsh.log` gets one line. If it was a guard, a command with `git` or `gh` in it is treated like a commit.
 - With DeepSeek's own API, dsh by default also uploads complete session logs, which include the memories and Events shown in them. Switch it off under Settings → General → Data management.
 
+## Antigravity (opt-in, per project)
+
+The kit supports the terminal version of Google Antigravity, `agy`. A session gets the memory and the code graph. The kit's guards do not run in it yet, and it receives no Events.
+
+It needs `agy`, signed in. The kit was tested with 1.6.7; another version is reported by the audit, not refused:
+
+```bash
+./setup.sh --project /path/to/project --antigravity      # together with --codex or --dsh if you like
+cd /path/to/project && agy
+```
+
+Turn it off with `./setup.sh --project /path/to/project --no-antigravity`; the last project removes everything. `~/.drsg-memory/tools/install.sh --audit` shows whether it is current.
+
+- At the start of a session it gets the memory briefing and the list of open Events, and a prompt recalls related memories, as in Claude Code. A session you continue with `agy -c` or `agy -r`, and one that was compacted, gets the briefing again.
+- The window of `agy` shows nothing a hook says to you. So the model begins its answer with what you should know, such as open Events; not with `agy -p`, whose output stays clean.
+- The kit adds one hook, `drsg-harness-kit`, to `~/.gemini/config/hooks.json` and the servers `drsg` (memory) and `codegraph` to `mcp_config.json` beside it. It links its skills into `~/.agents/skills/` and lists the projects in `~/.drsg-memory/antigravity.json`. Everything else in those files stays; a server of yours with the same name wins. The memory token is not copied into any file of Antigravity. The desktop app and the IDE read the same two files; the kit is not tested there.
+- When something of the kit fails, `agy` goes on without it and `~/.drsg-memory/logs/antigravity.log` gets one line.
+- In a shell that came in through SSH, `agy` looks for its sign-in in another place. When it says you are not signed in though you are, sign in once in that shell as well.
+
 ## Other agents (opencode and any other with MCP)
 
 An agent for which the kit has no hooks can still be the executor. It needs two things:

@@ -140,7 +140,7 @@ def apply(enable, project_plans):
             print("   %s %s" % ("updated" if new else "removed", path))
     if not enable and os.path.isdir(home("drsg")) and not os.listdir(home("drsg")):
         os.rmdir(home("drsg"))
-    codex_config.link_skills(enable or bool(codex_project.projects()))
+    codex_config.link_skills(enable or any(codex_project.projects(agent) for agent in ("codex", "antigravity")))
     for name in yours:
         print("   kept your own MCP server %s; the kit's was not written" % name)
     for project, planned in project_plans:

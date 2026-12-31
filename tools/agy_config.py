@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Write, remove and check the kit's part of the user's Antigravity (agy) configuration.
+
+  agy_config.py on DIR     use the kit from agy in DIR (setup.sh --project DIR --antigravity)
+  agy_config.py off DIR    stop; the last project also removes everything here
+  agy_config.py uses DIR   exit 0 when DIR uses it, 1 when not
+  agy_config.py refresh    rewrite for the listed projects; nothing when none is
+  agy_config.py check      print what is missing; exit 1 when something is
+
+Two JSON files in ~/.gemini/config, which the desktop app and the IDE read as well:
+one named hook in hooks.json and the kit's servers in mcp_config.json. Everything
+else in them is the user's and stays.
+"""
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+
+import codex_config
+import codex_project
+
+TOOLS = os.path.dirname(os.path.abspath(__file__))
+AGENT, HOOK, TESTED = "antigravity", "drsg-harness-kit", "1.6.7"
+
+
+def home(*names):
+    return os.path.join(os.path.expanduser("~"), ".gemini", *names)
+
+
+def hook():
+    def handler(timeout):
+        return {"type": "command", "command": codex_config.tool("agy-hook.py"), "timeout": timeout}
+    return {"SessionStart": [handler(15)], "PreInvocation": [handler(25)]}
+
+
+def servers():
+    return {"drsg": {"command": "python3", "args": [os.path.join(TOOLS, "agy-mcp.py"), "memory"]},
+            "codegraph": {"command": "python3", "args": [os.path.join(TOOLS, "codegraph-router.py")]}}
+
+
+def ours(server):
+    """Whether an entry of mcp_config.json is one the kit wrote, for any tools directory."""
+    args = server.get("args") if isinstance(server, dict) else None
+    return isinstance(args, list) and bool(args) and os.path.basename(str(args[0])) in ("agy-mcp.py", "codegraph-router.py")
+
+
+def load(name):
+    """(text, object) of a file in ~/.gemini/config."""
+    text = codex_config.read(home("config", name))
+    try:
+        data = json.loads(text) if (text or "").strip() else {}
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("mcpServers", {}), dict):
+        raise ValueError("%s is not plain JSON of the usual shape" % home("config", name))
+    return text, data
+
+
+def edits(enable):
+    """({path: (old text, new text)}, servers left alone because they are the user's)."""
+    out, yours = {}, []
+
+    def put(name, text, before, data):
+        new = text if data == before else json.dumps(data, indent=2, ensure_ascii=False) + "\n" if data else None
+        out[home("config", name)] = (text, new)
+
+    text, data = load("hooks.json")
+    before = dict(data)
+    data.pop(HOOK, None)
+    if enable:
+        data = {**before, HOOK: hook()}
+    put("hooks.json", text, before, data)
+    text, data = load("mcp_config.json")
+    before = json.loads(json.dumps(data))
+    there = data.setdefault("mcpServers", {})
+    for name, server in servers().items():
+        if name in there and not ours(there[name]):
+            yours.append(name)
+        elif enable:
+            there[name] = server
+        else:
+            there.pop(name, None)
+    if not there and not before.get("mcpServers"):
+        data = before
+    elif not there:
+        del data["mcpServers"]
+    put("mcp_config.json", text, before, data)
+    return out, yours
+
+
+def untested():
+    try:
+        found = subprocess.run(["agy", "--version"], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        found = ""
+    version = (re.findall(r"\d+(?:\.\d+)+", found) or ["unknown"])[0]
+    return None if version == TESTED else "note: the kit was tested with agy %s, this is %s" % (TESTED, version)
+
+
+def unmet():
+    return None if shutil.which("agy") else "agy is not installed; see https://antigravity.google/docs/cli/install"
+
+
+def apply(enable):
+    changes, yours = edits(enable)
+    for path, (old, new) in changes.items():
+        if old != new:
+            codex_config.write(path, new)
+            print("   %s %s" % ("updated" if new else "removed", path))
+    codex_config.link_skills(enable or any(codex_project.projects(agent) for agent in ("codex", "dsh")))
+    for name in yours if enable else ():
+        print("   kept your own MCP server %s; the kit's was not written" % name)
+
+
+def check():
+    """[(ok, line)] for the audit; empty when no project uses agy."""
+    projects = codex_project.projects(AGENT)
+    if not projects:
+        return []
+    out, again = [], "run setup.sh --project %s --antigravity" % shlex.quote(projects[0])
+    try:
+        changes, yours = edits(True)
+        out += [(False, "%s: kit settings missing or outdated; %s" % (path, again))
+                for path, (old, new) in changes.items() if old != new]
+        out += [(True, "note: %s has your own MCP server %s; the kit's is not used"
+                 % (home("config", "mcp_config.json"), name)) for name in yours]
+    except ValueError as exc:
+        out.append((False, str(exc)))
+    reason = unmet()
+    note = None if reason else untested()
+    if reason or note:
+        out.append((not reason, reason or note))
+    return out or [(True, "Antigravity configuration in place for %d project(s)" % len(projects))]
+
+
+def main(argv):
+    if argv == ["check"]:
+        lines = check()
+        for ok, line in lines:
+            print("%s %s" % ("ok  " if ok else "FAIL", line))
+        return 0 if all(ok for ok, _ in lines) else 1
+    projects = codex_project.projects(AGENT)
+    if argv == ["refresh"]:
+        if projects:
+            apply(True)
+        return 0
+    if len(argv) == 2 and argv[0] == "uses":
+        return 0 if os.path.realpath(argv[1]) in projects else 1
+    if len(argv) != 2 or argv[0] not in ("on", "off"):
+        print(__doc__, file=sys.stderr)
+        return 2
+    project = os.path.realpath(argv[1])
+    if argv[0] == "on":
+        reason = unmet() if os.path.isfile(os.path.join(project, ".drsg", "env")) else \
+            "%s has no memory layer yet; run setup.sh --project first" % project
+        if reason:
+            print("ERROR: nothing was set up for Antigravity: %s" % reason, file=sys.stderr)
+            return 1
+        projects = projects + ([] if project in projects else [project])
+    else:
+        projects = [path for path in projects if path != project]
+    apply(bool(projects))
+    if argv[0] == "on" and untested():
+        print("   " + untested())
+    codex_config.write(codex_project.registry_path(AGENT),
+                       json.dumps({"projects": projects}, indent=2) + "\n" if projects else None)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except ValueError as error:
+        print("ERROR: nothing was written for Antigravity: %s" % error, file=sys.stderr)
+        sys.exit(1)

@@ -399,6 +399,25 @@ cd /path/to/project && dsh web
 - kit 的部分出错时，dsh 照常工作，`~/.drsg-memory/logs/dsh.log` 里记一行。出错的是守卫时，带 `git` 或 `gh` 的命令按提交处理。
 - 用 DeepSeek 官方接口时，dsh 默认还会上传完整的会话日志，里面包括会话中出现的记忆和 Event。可以在 设置 → 通用 → 数据管理 里关掉。
 
+## Antigravity（可选，按项目开启）
+
+kit 支持 Google Antigravity 的终端版 `agy`。会话能用上记忆和代码图。kit 的守卫在里面还不运行，会话也不接 Event。
+
+需要装好 `agy` 并登录。kit 用 1.6.7 测过；其他版本只在检查时提示，不拒绝：
+
+```bash
+./setup.sh --project /path/to/project --antigravity      # 可以和 --codex、--dsh 一起写
+cd /path/to/project && agy
+```
+
+关闭用 `./setup.sh --project /path/to/project --no-antigravity`，最后一个项目关闭时全部移除。`~/.drsg-memory/tools/install.sh --audit` 能看出配置是不是最新的。
+
+- 会话开始时收到记忆摘要和没关的 Event，提问时召回相关记忆，和 Claude Code 一样。用 `agy -c`、`agy -r` 继续的会话，以及压缩过的会话，会重新收到摘要。
+- `agy` 的窗口不显示钩子给用户的话，所以由模型在回答开头转告，例如有哪些没关的 Event；`agy -p` 不转告，输出保持干净。
+- kit 在 `~/.gemini/config/hooks.json` 里加一个名为 `drsg-harness-kit` 的钩子，在旁边的 `mcp_config.json` 里加 `drsg`（记忆）和 `codegraph`（代码图）两组服务，把 skills 链接到 `~/.agents/skills/`，项目名单记在 `~/.drsg-memory/antigravity.json`。这两个文件里的其他内容不动；你自己有同名的服务时以你的为准。记忆的令牌不会写进 Antigravity 的任何文件。桌面版和 IDE 也读这两个文件，但 kit 没有在那里测过。
+- kit 的部分出错时，`agy` 照常工作，`~/.drsg-memory/logs/antigravity.log` 里记一行。
+- 从 SSH 进来的 shell 里，`agy` 到另一个位置找登录信息。明明登录过却说没登录时，在那个 shell 里再登录一次。
+
 ## 其他 agent（opencode，以及任何支持 MCP 的）
 
 kit 没有为它写钩子的 agent 也能当执行方，需要两样东西：

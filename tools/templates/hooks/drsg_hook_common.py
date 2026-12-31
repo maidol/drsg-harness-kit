@@ -91,7 +91,9 @@ CODEX_EVENTS = ("本会话是 Codex 会话，对 Event 只读：可以看，可�
                 "要接 Event，请用户改用 codex --no-daemon 启动（恢复会话用 codex --no-daemon resume）。")
 DSH_EVENTS = ("本会话不接 Event，只读：可以看，不能发送、回复和关闭；除非用户明确要求，不要执行这些 Event。"
               "要处理它们，请用户打开 dsh web（会话还没选车道的，输入 /lane 选一条）、Claude Code 或 Codex。")
-READ_ONLY = {"codex": ("Codex", CODEX_EVENTS), "dsh": ("dsh", DSH_EVENTS)}
+AGY_EVENTS = ("本会话是 Antigravity 会话，不接 Event，只读：可以看，不能发送、回复和关闭；除非用户明确要求，不要执行这些 Event。"
+              "要处理它们，请用户打开 Claude Code 或 Codex。")
+READ_ONLY = {"codex": ("Codex", CODEX_EVENTS), "dsh": ("dsh", DSH_EVENTS), "antigravity": ("Google Antigravity", AGY_EVENTS)}
 
 
 @contextlib.contextmanager
@@ -144,6 +146,8 @@ def _claude_pid():
         # Many sessions in one process: dsh-hook.py names it and the session, as in tools/event.py.
         pid, _, sid = os.environ.get("DRSG_DSH_SESSION", "").partition(":")
         return int(pid) if pid.isdigit() and sid else None
+    if os.environ.get("DRSG_HARNESS") == "antigravity":
+        return None   # its sessions own no Events
     override = os.environ.get("EVENT_POLL_OWNER_PID")   # tests only
     if override:
         try:

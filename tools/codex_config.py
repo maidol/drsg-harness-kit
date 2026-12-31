@@ -335,7 +335,7 @@ def skill_links():
 
 
 def link_skills(enable):
-    """~/.agents/skills, which Codex and dsh both read."""
+    """~/.agents/skills, which Codex, dsh and Antigravity read."""
     for link, target in skill_links().items():
         ours = os.path.islink(link) and os.readlink(link) == target
         if enable and not os.path.lexists(link):
@@ -392,7 +392,7 @@ def apply(enable, project_plans, status=None):
             os.rmdir(os.path.join(codex_home(), "drsg"))
         except OSError:
             pass  # something of the user's is in it
-    link_skills(enable or bool(codex_project.projects("dsh")))
+    link_skills(enable or any(codex_project.projects(agent) for agent in ("dsh", "antigravity")))
     for name in yours if enable else ():
         print("   kept your own %s in config.toml; the kit's was not written" % name)
     for project, planned in project_plans:

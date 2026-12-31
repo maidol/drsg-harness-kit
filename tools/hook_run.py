@@ -1,4 +1,4 @@
-"""Run several hook scripts for one event and join what they say (codex-hook.py, dsh-hook.py)."""
+"""Run several hook scripts for one event and join what they say (codex-hook.py, dsh-hook.py, agy-hook.py)."""
 import json
 import subprocess
 import sys

@@ -132,6 +132,16 @@ for consent, so every reply to an Event would wait for a click. The checks of th
 closes and commits, and `commit_auth_apply` compares reviewer, branch, parent, files and tree. In that mode a hook of the
 experimental `hooks-claude-code` or `hooks-codex` package does not see these calls either.
 
+`agy_config.py` does the same for Antigravity (`agy`), in two JSON files of `~/.gemini/config` that hold the user's entries as
+well. `agy` runs one command per event, `agy-hook.py`, which runs the same hook scripts and answers in the shape `agy` wants.
+It has no event for a prompt, a resumed session or a compaction, so `agy-hook.py` reads the new lines of the session record
+before each call of the model, and keeps how far it read in `~/.drsg-memory/antigravity/<session id>.json`. `agy-mcp.py memory`
+passes MCP messages from stdin to the memory daemon and adds the token, which `agy` could only take from its configuration:
+
+```bash
+python3 ~/.drsg-memory/tools/agy_config.py check
+```
+
 To add another agent, add its line to `AGENT_TABLE` in `setup.sh` and a script that takes
 `on`, `off` and `uses` with a directory, and `refresh`, like `codex_config.py`.
 

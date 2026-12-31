@@ -1,0 +1,302 @@
+#!/usr/bin/env bash
+# The kit in Antigravity (agy): its configuration, agy-hook.py and agy-mcp.py. A fake daemon
+# answers, and a process named agy runs the hooks. The last line is "PASS n/n".
+set -u
+unset CLAUDE_CONFIG_DIR CLAUDE_SKILLS_DIR CLAUDE_PROJECT_DIR CODEX_HOME DSH_HOME DRSG_MEM_DIR DRSG_HOST
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+TOOLS="$(cd "${TOOLS:-$HERE/../tools}" && pwd)" T="$(cd "$T" && pwd -P)" PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
+import json, os, re, shutil, subprocess, sys, threading, time, uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+T, TOOLS = os.environ["T"], os.environ["TOOLS"]
+asked, total, good = [], 0, 0
+EVENT = {"external_key": "evt-1", "properties": {
+    "status": "open", "kind": "handoff", "from_project": "sender", "summary": "SUMMARY-1", "created_at": 1}}
+
+
+class Daemon(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def answer(self, body, **headers):
+        self.send_response(200 if body else 202)
+        for name, value in dict(headers, Content_Length=str(len(body))).items():
+            self.send_header(name.replace("_", "-"), value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        query = str((request.get("params") or {}).get("query"))
+        if self.path == "/mcp":
+            asked.append((request["method"], self.headers.get("Authorization"), self.headers.get("Mcp-Session-Id")))
+            if request["method"] == "refused":
+                self.send_error(401)
+            elif "id" not in request:
+                self.answer(b"")
+            elif request["method"] == "plain":
+                self.answer(b'{"id": 3}', Content_Type="application/json")
+            else:
+                text = 'data: \nid: 0\nretry: 3000\n\ndata: {"id": %d, "result": "ü"}\n\n' % request["id"]
+                self.answer(text.encode(), Content_Type="text/event-stream", Mcp_Session_Id="m1")
+            return
+        asked.append(query)
+        result = {"nodes": [EVENT] if "NOTIFY" in query else [], "rows": [], "id": 1, "props_set": 1}
+        if query == "MATCH (p:Project) RETURN p":
+            result["nodes"] = [{"properties": {"path": PROJ}}]
+        if "f.summary, f.created_at" in query:
+            result["rows"] = [[PROJ, "fact-1", "zebra deployment gotcha", 1, None]]
+        self.answer(json.dumps({"jsonrpc": "2.0", "id": 1, "result": result}).encode())
+
+
+def check(name, got, want):
+    global total, good
+    total += 1
+    good += got == want
+    print("ok   " + name if got == want else "FAIL %s: got %r want %r" % (name, got, want))
+
+
+def put(path, text, mode=0o644):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", newline="") as stream:
+        stream.write(text)
+    os.chmod(path, mode)
+
+
+def get(path):
+    try:
+        with open(path, newline="") as stream:
+            return stream.read()
+    except FileNotFoundError:
+        return None
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Daemon)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+HOME, MEM, PROJ, OTHER, BIN = (T + name for name in ("/home", "/mem", "/proj", "/other", "/bin"))
+VALUE = uuid.uuid4().hex   # made up; only the fake daemon sees it
+settings = "".join("%s=%s\n" % pair for pair in (
+    ("DRSG_TOKEN", VALUE), ("DRSG_API", "http://127.0.0.1:%d/rpc" % server.server_port), ("DRSG_PLANE", "memory")))
+for path in (PROJ + "/.drsg", OTHER + "/.drsg", MEM):
+    put(path + "/env", settings)
+os.makedirs(PROJ + "/sub")
+HOOKS, SERVERS, LIST = HOME + "/.gemini/config/hooks.json", HOME + "/.gemini/config/mcp_config.json", MEM + "/antigravity.json"
+SKILL = HOME + "/.agents/skills/codegraph"
+os.makedirs(HOME + "/.claude/skills/codegraph")
+os.makedirs(BIN)
+os.symlink(sys.executable, BIN + "/python3")
+ENV = {"PATH": BIN, "HOME": HOME, "DRSG_MEM_DIR": MEM, "PYTHONDONTWRITEBYTECODE": "1", "DRSG_EVENT_LANES": "outer-lane",
+       "CLAUDE_PROJECT_DIR": "/outer", "EVENT_POLL_OWNER_PID": str(os.getpid())}
+AGAIN = "run setup.sh --project %s --antigravity" % PROJ
+
+
+def script(name, *args):
+    done = subprocess.run([sys.executable, TOOLS + "/" + name] + list(args), text=True, capture_output=True, env=ENV)
+    return done.returncode, (done.stdout + done.stderr).strip()
+
+
+def config(*args):
+    return script("agy_config.py", *args)
+
+
+def pretty(value):
+    return json.dumps(value, indent=2, ensure_ascii=False) + "\n"
+
+
+# C: configuration
+ERROR = "ERROR: nothing was set up for Antigravity: "
+check("C1 agy is not there", [config("on", PROJ), get(HOOKS), get(SERVERS), get(LIST), os.path.lexists(SKILL)],
+      [(1, ERROR + "agy is not installed; see https://antigravity.google/docs/cli/install"), None, None, None, False])
+put(BIN + "/agy", "#!/bin/sh\necho 1.6.7\n", 0o755)
+check("C1 no memory layer", config("on", T + "/none"), (1, ERROR + T + "/none has no memory layer yet; run setup.sh --project first"))
+check("C2 on", config("on", PROJ), (0, "updated %s\n   updated %s" % (HOOKS, SERVERS)))
+COMMAND = "python3 %s/agy-hook.py" % TOOLS
+MINE = {"drsg-harness-kit": {"SessionStart": [{"type": "command", "command": COMMAND, "timeout": 15}],
+                             "PreInvocation": [{"type": "command", "command": COMMAND, "timeout": 25}]}}
+KIT = {"drsg": {"command": "python3", "args": [TOOLS + "/agy-mcp.py", "memory"]},
+       "codegraph": {"command": "python3", "args": [TOOLS + "/codegraph-router.py"]}}
+check("C2 the whole files", [get(HOOKS), get(SERVERS)], [pretty(MINE), pretty({"mcpServers": KIT})])
+check("C2 the skills agy reads", os.path.islink(SKILL), True)
+check("C2 on again, refresh, check", [config("on", PROJ), config("refresh"), config("uses", PROJ)[0], config("uses", OTHER)[0], config("check")],
+      [(0, ""), (0, ""), 0, 1, (0, "ok   Antigravity configuration in place for 1 project(s)")])
+put(HOOKS, pretty(MINE).replace("agy-hook", "old-hook"))
+check("C3 the audit sees an old hook", config("check"), (1, "FAIL %s: kit settings missing or outdated; %s" % (HOOKS, AGAIN)))
+config("refresh")
+check("C3 refresh repairs it", get(HOOKS), pretty(MINE))
+put(BIN + "/agy", "#!/bin/sh\necho agy version 1.7.0\n", 0o755)
+NOTE = "note: the kit was tested with agy 1.6.7, this is 1.7.0"
+check("C3 another version is only a note", [config("check"), config("on", PROJ)], [(0, "ok   " + NOTE), (0, NOTE)])
+put(BIN + "/agy", "#!/bin/sh\necho 1.6.7\n", 0o755)
+config("on", OTHER)
+config("off", PROJ)
+check("C4 off, another project left", [get(HOOKS), config("uses", PROJ)[0], config("uses", OTHER)[0]], [pretty(MINE), 1, 0])
+put(MEM + "/codex.json", json.dumps({"projects": [PROJ]}))
+config("off", OTHER)
+check("C4 off, the last one; Codex keeps its skills", [get(HOOKS), get(SERVERS), get(LIST), os.path.islink(SKILL), config("check")],
+      [None, None, None, True, (0, "")])
+os.unlink(MEM + "/codex.json")
+config("on", PROJ)
+put(MEM + "/dsh.json", json.dumps({"projects": [PROJ]}))
+script("dsh_config.py", "off", PROJ)
+check("C4 dsh goes, Antigravity keeps the skills", os.path.islink(SKILL), True)
+config("off", PROJ)
+check("C4 the last agent takes them away", os.path.lexists(SKILL), False)
+OWN = '{"mine": {"Stop": []},\n "n": "ü"}'
+YOURS = '{"theme": 1, "mcpServers": {"drsg": {"url": "mine"}, "x": {"command": "x"}}}'
+put(HOOKS, OWN, 0o600)
+put(SERVERS, YOURS)
+check("C5 the user's part stays", [config("on", PROJ), json.loads(get(HOOKS)), json.loads(get(SERVERS)), oct(os.stat(HOOKS).st_mode & 0o777), config("check")],
+      [(0, "updated %s\n   updated %s\n   kept your own MCP server drsg; the kit's was not written" % (HOOKS, SERVERS)),
+       dict(json.loads(OWN), **MINE), {"theme": 1, "mcpServers": {"drsg": {"url": "mine"}, "x": {"command": "x"}, "codegraph": KIT["codegraph"]}},
+       "0o600", (0, "ok   note: %s has your own MCP server drsg; the kit's is not used" % SERVERS)])
+config("off", PROJ)
+check("C5 off leaves only that", [json.loads(get(HOOKS)), json.loads(get(SERVERS))], [json.loads(OWN), json.loads(YOURS)])
+put(HOOKS, "")
+put(SERVERS, '{"mcpServers": {}}')
+config("off", PROJ)
+check("C5 off with nothing of ours changes nothing", [get(HOOKS), get(SERVERS)], ["", '{"mcpServers": {}}'])
+for name, path, text in (("comments", HOOKS, "// x\n{}"), ("a list", HOOKS, "[]"), ("odd servers", SERVERS, '{"mcpServers": []}')):
+    put(HOOKS, "{}")
+    put(SERVERS, "{}")
+    put(path, text)
+    check("C6 %s: nothing is written" % name, [config("on", PROJ), get(path), get(LIST)],
+          [(1, "ERROR: nothing was written for Antigravity: %s is not plain JSON of the usual shape" % path), text, None])
+os.unlink(HOOKS)
+os.unlink(SERVERS)
+config("on", PROJ)
+check("C7 the token is in no file of agy", subprocess.run(["grep", "-rlF", VALUE, HOME], text=True, capture_output=True).stdout, "")
+
+
+# H: the hook, run by processes named agy
+LOOP = """import json, subprocess, sys
+for line in sys.stdin:
+    done = subprocess.run(json.loads(line)[0], input=json.loads(line)[1], text=True, capture_output=True)
+    print(json.dumps(done.stdout), flush=True)"""
+
+
+class Agy:
+    """One agy process. `flags` are its arguments."""
+
+    def __init__(self, *flags):
+        self.child = subprocess.Popen(["agy", "-c", LOOP] + list(flags), executable=sys.executable, text=True,
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=ENV, cwd=T)
+
+    def raw(self, text):
+        self.child.stdin.write(json.dumps([[sys.executable, TOOLS + "/agy-hook.py"], text]) + "\n")
+        self.child.stdin.flush()
+        return json.loads(json.loads(self.child.stdout.readline()) or "null")
+
+    def hook(self, event, cwd=PROJ, session="s-1", prompt="", root=None):
+        """The texts it adds for the model."""
+        got = self.raw(json.dumps({"hookEventName": event, "conversationId": session, "rootConversationId": root or session,
+                                   "cwd": cwd, "transcriptPath": T + "/%s.jsonl" % session, "lastUserInput": prompt}))
+        return [step["systemMessage"]["systemMessage"] for step in got.get("injectSteps", [])] if got else []
+
+    def end(self):
+        self.child.stdin.close()
+        self.child.wait()
+
+
+def record(kind, session="s-1", end="\n", **more):
+    with open(T + "/%s.jsonl" % session, "a") as stream:
+        stream.write(json.dumps(dict({"type": kind, "content": "x"}, **more)) + end)
+
+
+def brief(texts):
+    return ["memory" if text.startswith("# dr-strange memory (proj)\n") else "recall" if text == RECALL else text for text in texts]
+
+
+def logged():
+    text = get(MEM + "/logs/antigravity.log") or ""
+    if text:
+        os.unlink(MEM + "/logs/antigravity.log")
+    return [re.sub(r"^\S+Z ", "", line) for line in text.splitlines()]
+
+
+PROMPT = "zebra deployment gotcha"   # in s-1 not one of the 15% user_prompt.py keeps silent on purpose
+RECALL = "# Relevant memory\n- (fact-1) zebra deployment gotcha"
+ONLY = ("本会话是 Antigravity 会话，不接 Event，只读：可以看，不能发送、回复和关闭；除非用户明确要求，不要执行这些 Event。"
+        "要处理它们，请用户打开 Claude Code 或 Codex。")
+TELL = "用户还没看到下面这段，请在这次回答的开头用一两句话转告："
+LISTED = "- [handoff from sender] SUMMARY-1  <evt-1>"
+one = Agy()
+first = one.hook("SessionStart", cwd=PROJ + "/sub")
+lines = "".join(first).splitlines()
+check("H1 a session in a subdirectory gets the project's memory", [len(first), lines[:2]], [1, ["# dr-strange memory (proj)", ONLY]])
+check("H1 Events are listed read-only", [line for line in lines if "Open for" in line][:1], ["⏳ Open for this project (read-only in a Google Antigravity session):"])
+check("H1 and the model tells the user", lines[lines.index(TELL):][:4] if TELL in lines else lines, [TELL, "⏳ drsg memory — open for this project:", ONLY, LISTED])
+check("H1 seen_at is not written", [query for query in asked if "seen_at" in query and "SET" in query], [])
+record("USER_INPUT")
+check("H2 a prompt recalls", one.hook("PreInvocation", prompt=PROMPT), [RECALL])
+del asked[:]
+record("PLANNER_RESPONSE", tool_calls=["USER_INPUT", "CHECKPOINT"])
+begin = time.time()
+check("H2 once; the next call of the model gets nothing and asks nothing", [one.hook("PreInvocation", prompt=PROMPT), asked], [[], []])
+check("H2 and is quick", time.time() - begin < 0.5, True)
+record("SYSTEM_MESSAGE")
+check("H2 a wake-up is no prompt", one.hook("PreInvocation", prompt=PROMPT), [])
+record("USER_INPUT", end="")
+check("H2 a line still being written waits", one.hook("PreInvocation", prompt=PROMPT), [])
+with open(T + "/s-1.jsonl", "a") as stream:
+    stream.write("\n")
+check("H2 and counts when it is complete", one.hook("PreInvocation", prompt=PROMPT), [RECALL])
+record("CHECKPOINT")
+again = "".join(one.hook("PreInvocation", prompt=PROMPT))
+check("H3 after a compaction the memory is there again, and nothing to pass on", [again.count("# dr-strange memory (proj)"), TELL in again, LISTED in again], [1, False, True])
+check("H3 once", one.hook("PreInvocation", prompt=PROMPT), [])
+record("USER_INPUT")
+del asked[:]
+check("H3 a command is no prompt", [one.hook("PreInvocation", prompt="/compact"), asked], [[], []])
+two = Agy()
+record("USER_INPUT")
+check("H4 resumed in another process: the memory again, then the recall", brief(two.hook("PreInvocation", prompt=PROMPT)), ["memory", "recall"])
+check("H4 once", two.hook("PreInvocation", prompt=PROMPT), [])
+two.end()
+once = Agy("-p", "x")
+check("H5 a one-shot run is not asked to tell", [TELL in text for text in once.hook("SessionStart", session="s-2")], [False])
+once.end()
+del asked[:]
+record("USER_INPUT", "s-3")
+check("H6 an unlisted project and a sub-agent get nothing",
+      [one.hook(event, session="s-3", prompt=PROMPT, **more) for event in ("SessionStart", "PreInvocation")
+       for more in ({"cwd": OTHER}, {"cwd": ""}, {"root": "s-1"})] + [asked, get(MEM + "/antigravity/s-3.json")], [[]] * 6 + [[], None])
+put(MEM + "/antigravity/old.json", "{}")
+os.utime(MEM + "/antigravity/old.json", (1, 1))
+one.hook("SessionStart", session="s-4")
+check("H7 files of old sessions go", sorted(os.listdir(MEM + "/antigravity")), ["s-1.json", "s-2.json", "s-4.json"])
+check("H8 nothing was logged so far", logged(), [])
+check("H8 what is not understood is logged by its kind only", [one.raw("not json"), one.raw('{"hookEventName": "Stop"}'), one.hook("SessionStart", session="../x"), logged()],
+      [{}, {}, [], ["?: JSONDecodeError", "Stop: KeyError", "SessionStart: ValueError"]])
+os.rename(PROJ + "/.drsg/env", PROJ + "/.drsg/env.off")
+check("H8 a project without its env file still gets an answer", isinstance(one.raw(json.dumps({"hookEventName": "SessionStart", "conversationId": "s-5", "cwd": PROJ})), dict), True)
+os.rename(PROJ + "/.drsg/env.off", PROJ + "/.drsg/env")
+
+# M: the memory server
+requests = [{"method": "initialize", "id": 1}, {"method": "notifications/initialized"}, {"method": "tools/list", "id": 2}, {"method": "plain", "id": 3},
+            {"method": "refused", "id": 4}]
+
+
+def memory():
+    done = subprocess.run([sys.executable, TOOLS + "/agy-mcp.py", "memory"], input="\n".join(map(json.dumps, requests)) + "\n\n", text=True, capture_output=True, env=ENV)
+    return [json.loads(line) for line in done.stdout.splitlines()], done.stderr
+
+
+def failed(number, reason):
+    return {"jsonrpc": "2.0", "id": number, "error": {"code": -32603, "message": "the memory daemon did not answer (%s)" % reason}}
+
+
+del asked[:]
+check("M1 answers, streamed or not", memory(), ([{"id": 1, "result": "ü"}, {"id": 2, "result": "ü"}, {"id": 3}, failed(4, "HTTP 401")], ""))
+check("M1 with the token, and the daemon's session after the first", asked,
+      [(request["method"], "Bearer " + VALUE, None if number == 0 else "m1") for number, request in enumerate(requests)])
+server.shutdown()
+server.server_close()
+check("M2 the daemon is down", memory(), ([failed(number, "URLError") for number in (1, 2, 3, 4)], ""))
+down = one.hook("SessionStart", session="s-6")
+check("M2 the session starts, and is told", [len(down), "DrSG memory is unavailable" in "".join(down)], [1, True])
+one.end()
+print("PASS %d/%d" % (good, total))
+sys.exit(good != total)
+PY
