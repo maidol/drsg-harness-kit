@@ -14,12 +14,14 @@ import sys
 import urllib.error
 import urllib.request
 
+import agy_session
 import codex_config
 import codex_project
 
 AGENT, NAMES = "antigravity", "antigravity.google/"
 READS = ("event_list", "event_fetch")
 ALLOWED = READS + ("event_post", "event_reply")
+OWNER = ("event_done", "event_take", "commit_auth_apply")   # only in a window that may own Events
 
 
 def token():
@@ -73,7 +75,9 @@ def events():
     # Without a registered project nothing may be read from this directory.
     sys.argv = ["mcp_events.py", root or os.path.join(codex_project.memory_dir(), "no-project")]
     import mcp_events
-    offered, caller = ALLOWED if root else (), {}
+    current, argv = agy_session.process()
+    may = agy_session.owner(argv)
+    offered, caller = (ALLOWED + (OWNER if may else ())) if root else (), {}
     mcp_events.TOOLS[:] = [tool for tool in mcp_events.TOOLS if tool["name"] in offered]
     call = mcp_events.call_tool
 
@@ -90,10 +94,15 @@ def events():
     def call_allowed(name, args, token):
         session = caller.get(NAMES + "conversation_id")
         if name not in offered:
-            raise ValueError("%s is not available in an Antigravity session" % name)
-        if name not in READS and caller.get(NAMES + "root_conversation_id", session) not in ("", session):
+            raise ValueError("%s is not available in %s" % (name, "this Antigravity session; it needs one started with "
+                                                            "agy --no-server" if name in OWNER else "an Antigravity session"))
+        below = caller.get(NAMES + "root_conversation_id", session) not in ("", session)
+        if name not in READS and below:
             text = "%s is not available in a sub-agent; leave it to the agent that started you" % name
             raise mcp_events.ev.FieldRejected("arguments", text, "invalid_argument", text)
+        os.environ.pop("DRSG_AGENT_SESSION", None)
+        if may and session and not below:
+            agy_session.name(os.environ, session, current)
         return call(name, args, token)
 
     mcp_events.call_tool = call_allowed

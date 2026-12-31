@@ -136,7 +136,17 @@ experimental `hooks-claude-code` or `hooks-codex` package does not see these cal
 well. `agy` runs one command per event, `agy-hook.py`, which runs the same hook scripts and answers in the shape `agy` wants.
 It has no event for a prompt, a resumed session or a compaction, so `agy-hook.py` reads the new lines of the session record
 before each call of the model, and keeps how far it read in `~/.drsg-memory/antigravity/<session id>.json`. `agy-mcp.py memory`
-passes MCP messages from stdin to the memory daemon and adds the token, which `agy` could only take from its configuration:
+passes MCP messages from stdin to the memory daemon and adds the token, which `agy` could only take from its configuration.
+`agy-mcp.py events` is the Event server; `agy` runs one for all sessions of a window and names the session in each call.
+
+`agy_session.py` says which session a hook or a call belongs to and whether it may own Events (a window with `--no-server`), and
+passes that on in `DRSG_AGENT_SESSION`, as for dsh. The hook starts `event-poller.py`, which detaches as in Codex. To wake the
+session it removes `.drsg/agy-wait.<session id>.<pid>` in the project: the model was told to run `drsg-events-wait`, the hook put
+a loop that waits for that file in its place, and `agy` begins a turn when a background command ends. The poller stays outside
+the sandbox `agy` may run commands in, where neither the daemon nor other processes can be seen. The text of the Events comes
+from `event-wake-relay.py` before the next call of the model.
+
+To see whether the configuration is current:
 
 ```bash
 python3 ~/.drsg-memory/tools/agy_config.py check

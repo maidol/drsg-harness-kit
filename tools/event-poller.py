@@ -27,6 +27,10 @@ the session one fixed message through `codex queue` and keeps polling. That
 message arrives as the user's, so it carries nothing of an Event: the relay hook
 adds the text when it arrives, and stops it when nothing is left to do.
 
+In Antigravity it detaches in the same way. A background command of the session waits
+for a file to go away; the poller removes it, and that ends the command and begins a turn
+(agy_session.py). The hook adds the text.
+
 In dsh its plugin (dsh-plugin.mjs) runs this file for one session per directory
 and set of lanes, takes exit code 2 as the wake-up, and sends that same fixed message.
 
@@ -581,6 +585,13 @@ def codex_queue(project, state, sid, pid):
     return done.returncode == 0
 
 
+def agy_module():
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import agy_session
+    return agy_session
+
+
 def session_name(event):
     """For a session of Codex or dsh that began with this Event."""
     return "：".join(part for part in (event.get("from_project"), " ".join(event["summary"].split())[:40]) if part)
@@ -639,7 +650,7 @@ def detach():
 
 
 def newest_session(state, sid, pid, start, starting):
-    """One Codex process can hold several sessions (/new sends no SessionEnd). The one
+    """One Codex or agy process can hold several sessions (/new sends no SessionEnd). The one
     that started last, or that the user last spoke to (a fork starts without our hook),
     polls: it stops the others, and they do not return by themselves."""
     for other in session_ids(state, pid) - {sid}:
@@ -654,6 +665,7 @@ def poll(project, state, sid, owner=None):
     poll_started_at = time.monotonic()
     pid, start = owner or owner_process()
     codex = is_codex(cmdline(pid)) if pid else False
+    agy = os.environ.get("DRSG_HARNESS") == "antigravity"
     if not pid:
         log(state, "no claude ancestor for %s; not polling" % sid)
         diagnostic(state, "poll_no_owner", sid, pid)
@@ -679,6 +691,8 @@ def poll(project, state, sid, owner=None):
         if not alive(pid, start):
             log(state, "claude %d gone; poller for %s exits" % (pid, tag(sid, pid)))
             release(state, sid, pid, start)
+            if agy:
+                agy_module().ring(project, sid, pid)
             diagnostic(state, "poll_owner_gone", sid, pid)
             return 0
         raw_seen = read_json(seen_path, [])
@@ -778,7 +792,7 @@ def poll(project, state, sid, owner=None):
                         keys = [e["key"] for e in new + renudged]
                         log(state, "wake %s: %s" % (sid, ",".join(keys)))
                         try:
-                            if not codex:                # its poller keeps running
+                            if not codex and not agy:    # their poller keeps running
                                 os.remove(pidfile)
                         except OSError:
                             pass
@@ -791,6 +805,8 @@ def poll(project, state, sid, owner=None):
                     elif not named:
                         named = True
                         codex_name(project, state, sid, pid, (new or renudged)[0])
+                elif agy and (new or renudged):
+                    agy_module().ring(project, sid, pid)
                 elif new or renudged:
                     sys.stderr.write(wake_text(new, fresh=fresh, renudged=renudged) + "\n")
                     diagnostic(state, "poll_wake", sid, pid)
@@ -947,12 +963,12 @@ def main():
         diagnostic(state, "skip_non_interactive", sid, session_pid)
         return 0
     pid, start = owner_process()
-    codex = pid and is_codex(cmdline(pid))
-    if codex and (not newest_session(state, sid, pid, start, event in ("SessionStart", "UserPromptSubmit"))
+    stays = pid and (is_codex(cmdline(pid)) or os.environ.get("DRSG_HARNESS") == "antigravity")
+    if stays and (not newest_session(state, sid, pid, start, event in ("SessionStart", "UserPromptSubmit"))
                   or live_poller(state, sid, pid) or not detach()):
         return 0
     try:
-        rc = poll(project, state, sid, (pid, start) if codex else None)
+        rc = poll(project, state, sid, (pid, start) if stays else None)
     except Exception as e:
         diagnostic(state, "poll_crash:" + type(e).__name__, sid, None)
         raise

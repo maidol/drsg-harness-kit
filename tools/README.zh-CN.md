@@ -71,7 +71,15 @@ python3 ~/.drsg-memory/tools/dsh_config.py check
 `agy` 每个事件运行一条命令 `agy-hook.py`，由它运行同样的钩子脚本，再按 `agy` 要的格式回答。`agy` 没有提问、恢复会话、
 压缩这几种事件，所以 `agy-hook.py` 在每次调用模型之前读会话记录里新增的几行，读到哪里记在
 `~/.drsg-memory/antigravity/<会话 id>.json`。`agy-mcp.py memory` 把标准输入里的 MCP 消息转给记忆服务并带上令牌；
-`agy` 自己只能从配置文件里取令牌：
+`agy` 自己只能从配置文件里取令牌。`agy-mcp.py events` 是 Event 工具的服务：`agy` 为一个窗口只起一个，每次调用时说明是哪个会话。
+
+`agy_session.py` 判断一次钩子或调用属于哪个会话、能不能负责 Event（窗口带 `--no-server`），和 dsh 一样用
+`DRSG_AGENT_SESSION` 传下去。钩子启动 `event-poller.py`，它像在 Codex 里那样脱离会话。要唤醒会话时，它删掉项目里的
+`.drsg/agy-wait.<会话 id>.<pid>`：模型按提示运行 `drsg-events-wait`，钩子把它换成一个等这个文件消失的循环；后台命令一结束，
+`agy` 就开始新一轮。轮询器在沙箱外运行，`agy` 可能把命令放进沙箱，里面看不到记忆服务和别的进程。Event 正文由
+`event-wake-relay.py` 在下一次调用模型之前送到。
+
+检查配置是不是最新：
 
 ```bash
 python3 ~/.drsg-memory/tools/agy_config.py check

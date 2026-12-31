@@ -401,7 +401,7 @@ cd /path/to/project && dsh web
 
 ## Antigravity（可选，按项目开启）
 
-kit 支持 Google Antigravity 的终端版 `agy`。会话能用上记忆、代码图、kit 的守卫和规则，能发送和回复 Event，还不接 Event。
+kit 支持 Google Antigravity 的终端版 `agy`。会话能用上记忆、代码图、kit 的守卫和规则，能发送和回复 Event；用 `agy --no-server` 开的窗口还会被新的 Event 唤醒。
 
 需要装好 `agy` 并登录。kit 用 1.6.7 测过；其他版本只在检查时提示，不拒绝：
 
@@ -423,7 +423,10 @@ cd /path/to/project && agy
   | `agy -p` | 拒绝，这次运行到此结束 |
   | `--dangerously-skip-permissions` | 直接执行 |
 
-- Event 有四个工具：`event_list`、`event_post`、`event_reply`、`event_fetch`，对它说“把这件事发给某项目”即可。子 agent 只能看。关闭 Event、按授权提交，请在 Claude Code、Codex 或 `dsh web` 里做。
+- 每个会话都有四个 Event 工具：`event_list`、`event_post`、`event_reply`、`event_fetch`，对它说“把这件事发给某项目”即可。子 agent 只能看。
+- 要接 Event，用 `agy --no-server` 开窗口（继续上次的会话用 `agy --no-server -c`），再发出第一句话：`agy` 的钩子从第一句话开始才运行。`DRSG_EVENT_LANES=a,b agy --no-server` 接 `a`、`b` 两条车道，不写就是默认车道。来了新 Event，空闲的会话自己开始新一轮；正在干活的会话在下一步收到正文。处理完用 `event_done` 关闭。一个窗口里换着用几个会话时，由你最后说过话的那个接。连在共享 `agy server` 上的窗口、`agy -p`、桌面版和 IDE 只能看。
+- 这样的会话在任务列表里有一条后台命令 `: waits for Events; …`。等待时不耗模型；它一结束会话就醒来，模型会再启动一条。你把它停掉的话，下一轮结束时模型会重新启动它。
+- 想让它在审核方授权后提交一次，把 `~/.claude/CLAUDE.md` 里的提交例外（原文见[跨项目审核](#跨项目审核与验收可选)）抄到 `~/.gemini/AGENTS.md`，写在 kit 的标记小节外面。这次提交不弹窗，由工具核对审核方、分支、父提交、文件和 tree；其他提交照旧弹窗。
 - 在开启了的项目里，这四个工具、`codegraph` 的查询和记忆的只读查询不弹窗。其他 MCP 工具，例如写记忆的，由 `agy` 自己询问。
 - 规则：公共规则写在 `~/.gemini/AGENTS.md` 的一个标记小节里，较长的几份放在 `~/.gemini/drsg/`；你自己写在那个文件里的内容不动，`GEMINI.md` kit 不碰。项目的 `AGENTS.md` 得到和 [Codex](#codex可选按项目开启) 相同的几段，几种 agent 共用一份，全部关闭才删除。`CLAUDE.md` 里有 `@AGENTS.md` 时不写文件，由钩子把这几段加进会话。
 - `agy` 读 `AGENTS.md` 和 `GEMINI.md`，不读 `CLAUDE.md`；每份只读前 24,000 字节，超出时 `--audit` 会指出是哪一份。

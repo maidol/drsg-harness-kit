@@ -92,7 +92,8 @@ CODEX_EVENTS = ("本会话是 Codex 会话，对 Event 只读：可以看，可�
 DSH_EVENTS = ("本会话不接 Event，只读：可以看，不能发送、回复和关闭；除非用户明确要求，不要执行这些 Event。"
               "要处理它们，请用户打开 dsh web（会话还没选车道的，输入 /lane 选一条）、Claude Code 或 Codex。")
 AGY_EVENTS = ("本会话是 Antigravity 会话，对 Event 只读：可以看，可以用 event_post / event_reply 发送和回复；"
-              "除非用户明确要求，不要执行这些 Event，也不能关闭它们。要处理它们，请用户打开 Claude Code 或 Codex。")
+              "除非用户明确要求，不要执行这些 Event，也不能关闭它们。"
+              "要接 Event，请用户改用 agy --no-server 启动（恢复会话用 agy --no-server -c）。")
 READ_ONLY = {"codex": ("Codex", CODEX_EVENTS), "dsh": ("dsh", DSH_EVENTS), "antigravity": ("Google Antigravity", AGY_EVENTS)}
 
 

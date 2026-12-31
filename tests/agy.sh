@@ -120,6 +120,7 @@ check("C2 on", config("on", PROJ), (0, "\n   ".join(WRITTEN + [MADE])))
 COMMAND = "python3 %s/agy-hook.py" % TOOLS
 MINE = {"drsg-harness-kit": {"SessionStart": [{"type": "command", "command": COMMAND, "timeout": 15}],
                              "PreInvocation": [{"type": "command", "command": COMMAND, "timeout": 25}],
+                             "Stop": [{"type": "command", "command": COMMAND, "timeout": 15}],
                              "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": COMMAND, "timeout": 20}]}]}}
 KIT = {"drsg": {"command": "python3", "args": [TOOLS + "/agy-mcp.py", "memory"]},
        "drsg-events": {"command": "python3", "args": [TOOLS + "/agy-mcp.py", "events"]},
@@ -257,7 +258,8 @@ PROMPT = "zebra deployment gotcha"   # in s-1 not one of the 15% user_prompt.py 
 RULED = "Rules of this project, in addition to its AGENTS.md:\n\n"
 RECALL = "# Relevant memory\n- (fact-1) zebra deployment gotcha"
 ONLY = ("本会话是 Antigravity 会话，对 Event 只读：可以看，可以用 event_post / event_reply 发送和回复；"
-        "除非用户明确要求，不要执行这些 Event，也不能关闭它们。要处理它们，请用户打开 Claude Code 或 Codex。")
+        "除非用户明确要求，不要执行这些 Event，也不能关闭它们。"
+        "要接 Event，请用户改用 agy --no-server 启动（恢复会话用 agy --no-server -c）。")
 TELL = "用户还没看到下面这段，请在这次回答的开头用一两句话转告："
 LISTED = "- [handoff from sender] SUMMARY-1  <evt-1>"
 one = Agy()
@@ -457,7 +459,7 @@ check("E2 and nothing else", [(re.findall(r'"action": "([^"]*)"', text) or [text
       ["%s is not available in a sub-agent; leave it to the agent that started you" % name for name in ("event_reply", "event_post")])
 check("E2 the session itself may answer", ["sub-agent" in text for text in events(REPLY) + events(REPLY, root="")], [False, False])
 check("E3 closing and committing are not offered", events(("event_done", {"key": "evt-1"}), ("commit_auth_apply", {"event_key": "evt-1"})),
-      ["ValueError: %s is not available in an Antigravity session" % name for name in ("event_done", "commit_auth_apply")])
+      ["ValueError: %s is not available in this Antigravity session; it needs one started with agy --no-server" % name for name in ("event_done", "commit_auth_apply")])
 # Started from a Claude Code session: that session is not the one that asks.
 WHO = """import os, sys
 sys.path[:0] = [%r, %r]

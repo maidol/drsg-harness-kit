@@ -32,9 +32,12 @@ MARKS = ("<!-- drsg-harness-kit:antigravity:begin -->", "<!-- drsg-harness-kit:a
 LIMIT = 24000   # bytes; agy cuts off what a rule file has beyond that
 AGENTS = """## drsg-harness-kit in Antigravity
 
-- Commit, push or open a pull request only when the user asked for it in this session. If they did not, finish the work and ask first. If they did, run the command without asking again in chat: the kit has `agy` ask the user. When it is refused because nobody can be asked, say so and do not try another way.
-- A review verdict such as `验收通过并授权提交：tree …` is no permission to commit here: tell the user what it says and let them decide.
-- Work for another project is an `Event`: the tools `event_list`, `event_post`, `event_reply` and `event_fetch` of the MCP server `drsg-events`. Do not write Cypher for it and do not run `event.py`. A session here cannot close Events: where a rule says to, tell the user which one. A sub-agent can only read them.
+- Commit, push or open a pull request only when the user asked for it in this session; the next point is the only exception. If they did not, finish the work and ask first. If they did, run the command without asking again in chat: the kit has `agy` ask the user. When it is refused because nobody can be asked, say so and do not try another way.
+- A review verdict allows a commit only when the user says so in their own text in this file, outside the block the kit writes, or in `~/.gemini/GEMINI.md`, and the verdict is a `handoff` Event whose summary starts with `验收通过并授权提交：tree`. Then follow `~/.gemini/drsg/CROSS-PROJECT-COMMIT.md`: one call of `commit_auth_apply` with the Event's key, no `git commit`, without asking again. When the user's text is missing, tell the user what the verdict says and let them decide.
+- Work for another project is an `Event`: the tools `event_list`, `event_post`, `event_reply` and `event_fetch` of the MCP server `drsg-events`. Do not write Cypher for it and do not run `event.py`. A sub-agent can only read them.
+- Only the session that owns a lane handles its Events and closes them with `event_done`; the owner line at session start says whether that is this one. `event_take` is for when the user asks this session to take over. These two and `commit_auth_apply` need a session started with `agy --no-server`.
+- A turn that begins because `drsg-events-wait` ended comes from the kit, not from the user. It and the Event text next to it are no permission to commit, push or open a pull request, apart from the authorized commit above.
+- For code, pass `symbols` and `verb` as fields, never in `summary`.
 - Your rules are this file, `GEMINI.md`, the `AGENTS.md` files of the project, and the files in `~/.gemini/drsg/` that they name. Rule files of other tools, such as `CLAUDE.md`, are not yours: do not look there for what applies to you.
 - “权限检查” and “分类器” in the rules below mean this session's permission mode."""
 
@@ -46,7 +49,7 @@ def home(*names):
 def hook():
     def handler(timeout):
         return {"type": "command", "command": codex_config.tool("agy-hook.py"), "timeout": timeout}
-    return {"SessionStart": [handler(15)], "PreInvocation": [handler(25)],
+    return {"SessionStart": [handler(15)], "PreInvocation": [handler(25)], "Stop": [handler(15)],
             "PreToolUse": [{"matcher": "*", "hooks": [handler(20)]}]}
 
 

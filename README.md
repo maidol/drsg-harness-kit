@@ -610,7 +610,7 @@ Turn it off with `./setup.sh --project /path/to/project --no-dsh`; the last proj
 
 ## Antigravity (opt-in, per project)
 
-The kit supports the terminal version of Google Antigravity, `agy`. A session gets the memory, the code graph, the kit's guards and its rules. It can send and answer Events; it receives none yet.
+The kit supports the terminal version of Google Antigravity, `agy`. A session gets the memory, the code graph, the kit's guards and its rules. It can send and answer Events, and a window started with `agy --no-server` is woken for new ones.
 
 It needs `agy`, signed in. The kit was tested with 1.6.7; another version is reported by the audit, not refused:
 
@@ -632,7 +632,10 @@ Turn it off with `./setup.sh --project /path/to/project --no-antigravity`; the l
   | `agy -p` | refused, and the run ends there |
   | `--dangerously-skip-permissions` | runs |
 
-- For Events it has the tools `event_list`, `event_post`, `event_reply` and `event_fetch`; tell it “send this to project X”. A sub-agent can only read them. Closing an Event and committing with an authorization are for Claude Code, Codex or `dsh web`.
+- For Events every session has the tools `event_list`, `event_post`, `event_reply` and `event_fetch`; tell it “send this to project X”. A sub-agent can only read them.
+- To receive Events, start the window with `agy --no-server` (`agy --no-server -c` to continue a session) and send a first message: the hooks of `agy` begin with it. `DRSG_EVENT_LANES=a,b agy --no-server` takes the lanes `a` and `b` instead of the default one. An idle session begins a turn by itself when an Event arrives; a busy one gets the text at its next step. It closes the Events of its lane with `event_done`. When you use several sessions in one window, the one you last spoke to receives them. Windows on a shared `agy server`, `agy -p`, the desktop app and the IDE only read Events.
+- Such a session keeps one background command, `: waits for Events; …`, in its list of tasks. It costs nothing while it waits; its end is what wakes the session, and the model starts it again. If you stop it, the model starts it again at the end of the next turn.
+- To let it commit once when the configured reviewer authorizes a tree, copy the commit exception from your `~/.claude/CLAUDE.md` (its text is under [Cross-project review](#cross-project-review-and-acceptance-optional)) into `~/.gemini/AGENTS.md`, outside the kit's block. That commit asks no question: the tool checks reviewer, branch, parent, files and tree. Any other commit still asks.
 - In the projects you turned on, these tools, `codegraph` queries and the memory's read-only lookups run without a question. `agy` itself asks before its other MCP tools, such as those that write memories.
 - Rules: the shared ones go into a marked block in `~/.gemini/AGENTS.md` and the files it names in `~/.gemini/drsg/`; your own text in that file stays, and the kit leaves `GEMINI.md` alone. The project's `AGENTS.md` gets the blocks [Codex](#codex-opt-in-per-project) gets, one copy for all agents, removed when the last one is off. When `CLAUDE.md` holds `@AGENTS.md`, the session gets those blocks instead of the file.
 - `agy` reads `AGENTS.md` and `GEMINI.md`, not `CLAUDE.md`, and only the first 24,000 bytes of each; the audit names a file that is longer.

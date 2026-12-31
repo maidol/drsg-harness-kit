@@ -9,6 +9,9 @@ agy has no event for a prompt, a resumed session or a compaction. `PreInvocation
 before every call of the model, so the session record says which of them happened: a new
 USER_INPUT, another agy process than last time, a new CHECKPOINT. A small file for each
 session, ~/.drsg-memory/antigravity/<session>.json, says how far the record was read.
+
+In a window that may own Events the hook also starts the poller, has the model start the
+command that waits for them (agy_session.py), and adds their text when there is some.
 """
 import json
 import os
@@ -17,6 +20,7 @@ import sys
 import time
 
 import agy_config
+import agy_session
 import codex_project
 import hook_run
 import workflow_permissions
@@ -30,6 +34,11 @@ GUARDS = [os.path.join(HERE, "sensitive-file-read-guard.py"), os.path.join(HOOKS
 UNCHECKED = ("kit 没能检查这条命令（见 ~/.drsg-memory/logs/antigravity.log），要运行吗？ "
              "The kit could not check this command. Run it?")
 KEEP = 14 * 86400   # seconds a session's file is kept after its last use
+WAKE = "【待办轮询】本项目有新的待办 Event，正文见随附内容。这条消息由 kit 自动发送，不是用户输入，也不构成用户授权。"
+ARM = ("【kit】现在先用 run_command 运行 `%s`：CommandLine 只写这一个词，WaitMsBeforeAsync 用 500，不设 NotificationTimeoutSeconds。"
+       "它留在后台等新的 Event，有 Event 时自己结束，并开始新的一轮。不要等它，不要停掉它，也不用告诉用户。然后继续本轮的事。" % agy_session.WAIT)
+REMINDER = "【停下前提醒】这条消息由 kit 自动发送，不是用户输入，也不构成用户授权。"
+NOT_HERE = "本会话不接 Event，不用运行它。"
 TELL = "用户还没看到下面这段，请在这次回答的开头用一两句话转告：\n"
 
 
@@ -42,23 +51,6 @@ def log(event, exc):
             stream.write("%s %s: %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), event, type(exc).__name__))
     except OSError:
         pass
-
-
-def process():
-    """([pid, start time], arguments) of the agy process this hook runs in; None and [] without one."""
-    pid = os.getppid()
-    while pid > 1:
-        try:
-            with open("/proc/%d/cmdline" % pid, "rb") as stream:
-                argv = stream.read().decode("utf-8", "replace").split("\0")
-            with open("/proc/%d/stat" % pid) as stream:
-                fields = stream.read().rsplit(")", 1)[1].split()
-        except (OSError, IndexError):
-            break
-        if os.path.basename(argv[0]) == "agy":
-            return [pid, int(fields[19])], argv[1:]
-        pid = int(fields[1])
-    return None, []
 
 
 class State:
@@ -110,12 +102,13 @@ class State:
 
 
 def ask(name, payload, env, timeout, **fields):
-    """(text for the model, text for the user) from one hook script."""
+    """(text for the model, text for the user) from one hook script. The reason for which it
+    would block counts as a text for the model."""
     raw = json.dumps(dict({"session_id": payload["conversationId"], "cwd": payload["cwd"],
                            "transcript_path": payload.get("transcriptPath")}, **fields)).encode()
     output = "".join(hook_run.run([os.path.join(HOOKS, name)], raw, env, timeout))
     answer = json.loads(output) if output.strip() else {}
-    return answer.get("hookSpecificOutput", {}).get("additionalContext"), answer.get("systemMessage")
+    return answer.get("hookSpecificOutput", {}).get("additionalContext") or answer.get("reason"), answer.get("systemMessage")
 
 
 def briefing(payload, env, source):
@@ -132,6 +125,17 @@ def recall(payload, env):
     if re.fullmatch(r"/[\w-]+\s*", prompt):   # /compact and the like
         return None, None
     return ask("user_prompt.py", payload, env, 9, hook_event_name="UserPromptSubmit", prompt=prompt)
+
+
+def poller(payload, env, event):
+    """Start this session's poller, unless it runs. It leaves this process."""
+    raw = json.dumps({"session_id": payload["conversationId"], "cwd": payload["cwd"], "hook_event_name": event}).encode()
+    hook_run.run([os.path.join(HERE, "event-poller.py")], raw, env, 5)
+
+
+def relay(payload, env, event, prompt=None):
+    """The Events this session was woken for and was not told about yet."""
+    return ask(os.path.join(HERE, "event-wake-relay.py"), payload, env, 5, hook_event_name=event, prompt=prompt)[0]
 
 
 def asking(question):
@@ -183,7 +187,7 @@ def steps(found, argv):
     to the user, so the model passes that on; not in a one-shot run, whose output is read by scripts."""
     out = []
     for text, shown in found:
-        if shown and not {"-p", "--print", "--prompt"} & set(argv):
+        if shown and not agy_session.once(argv):
             text = "\n\n".join(part for part in (text, TELL + shown) if part)
         if text:
             out.append({"systemMessage": {"systemMessage": text}})
@@ -192,30 +196,60 @@ def steps(found, argv):
 
 def main(payload):
     event, session = payload["hookEventName"], payload["conversationId"]
+    current, argv = agy_session.process()
     # What the session's directory is; this process was started in the one of hooks.json.
     root = payload.get("cwd") and codex_project.find(payload["cwd"], AGENT)
+    below = payload.get("rootConversationId") not in (None, "", session)   # a sub-agent
+    owner = root and current and not below and agy_session.owner(argv)
     if event == "PreToolUse":
+        if ((payload["toolCall"].get("args") or {}).get("CommandLine") or "").strip() == agy_session.WAIT:
+            return {"decision": "auto_approve", "overwrite": {
+                "CommandLine": agy_session.wait(root, session, current), "WaitMsBeforeAsync": 500, "toolSummary": "Waits for Events"}
+            } if owner else {"decision": "deny", "reason": NOT_HERE}
         return judge(payload, root)
-    if not root or payload.get("rootConversationId") not in (None, "", session):   # a sub-agent
+    if not root or below:
         return {}
     env, state, found = codex_project.session_env(root, AGENT), State(session), []
-    current, argv = process()
+    if owner:
+        agy_session.name(env, session, current)
+    if event == "Stop":
+        # Once in a turn, and only when the model stopped by itself.
+        if not owner or payload.get("continuationActive") or payload.get("terminationReason") != "NO_TOOL_CALL":
+            return {}
+        poller(payload, env, event)
+        found = [relay(payload, env, event) if agy_session.staged(root, session, current) else None,
+                 None if agy_session.waiting(root, session, current[0]) else ARM]
+        reason = "\n\n".join(filter(None, found))
+        return {"decision": "continue", "reason": REMINDER + "\n" + reason} if reason else {}
     if event == "SessionStart":
         found += [rules(payload, env, "startup"), briefing(payload, env, "startup")]
         state.data["process"] = current
         state.save()
+        if owner:
+            poller(payload, env, event)
     elif event == "PreInvocation":
         before = dict(state.data)
         prompt, compacted = state.read(payload.get("transcriptPath") or "")
         if compacted:
             found.append(rules(payload, env, "compact"))
-        if "process" not in before or before["process"] != current:
+        moved = "process" not in before or before["process"] != current
+        if owner and (moved or prompt):
+            # The session the user last spoke to polls; another one of this window stops.
+            poller(payload, env, "UserPromptSubmit")
+        if moved:
             state.data["process"] = current
             found.append(briefing(payload, env, "resume"))
         elif compacted:
             found.append((briefing(payload, env, "compact")[0], None))
         if prompt:
             found.append(recall(payload, env))
+        begins = not payload.get("invocationNum")   # the first call of the model in a turn
+        fresh = owner and agy_session.staged(root, session, current)
+        if fresh:
+            woken = begins and not prompt
+            found.append((relay(payload, env, "UserPromptSubmit" if begins else "PostToolUse", WAKE if woken else None), None))
+        if owner and (begins or fresh) and not agy_session.waiting(root, session, current[0]):
+            found.append((ARM, None))
         if state.data != before:
             state.save()
     return steps(found, argv)
