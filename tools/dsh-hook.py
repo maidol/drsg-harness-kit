@@ -13,10 +13,8 @@ Nothing runs outside the projects `setup.sh --dsh` listed, and never a project's
 own scripts.
 """
 import glob
-import importlib.util
 import json
 import os
-import re
 import sys
 import tempfile
 
@@ -48,8 +46,6 @@ TOOLS = {"bash": ("Bash", {"command": "command"}),
          "edit": ("Edit", {"file_path": "file_path"}),
          "apply_patch": ("apply_patch", {"command": "input"})}
 GRAPH = "mcp__codegraph__graph_cypher"
-KINDS = ((r"\bgit\b[^\n;&|]*\bcommit\b", "commit", "提交"), (r"\bgit\b[^\n;&|]*\bpush\b", "push", "推送"),
-         (r"\bgh\b[^\n;&|]*\bpr\b[^\n;&|]*\bcreate\b", "open a pull request", "开 PR"))
 
 
 def translated(payload):
@@ -66,18 +62,9 @@ def translated(payload):
 def question(payload):
     """What the user has to agree to before this call, or None."""
     if payload["tool_name"] == GRAPH:
-        return {"en": "This query can change the code graph. Run it?", "zh": "这条查询可以改动代码图，要运行吗？"}
+        return hook_run.CYPHER
     command = payload["tool_input"].get("command")
-    if payload["tool_name"] != "bash" or not isinstance(command, str):
-        return None
-    spec = importlib.util.spec_from_file_location("commit_guard", os.path.join(HERE, "codex-commit-guard.py"))
-    guard = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(guard)
-    if not guard.denied(command, every=True):
-        return None
-    found = [kind for kind in KINDS if re.search(kind[0], command)] or KINDS
-    return {"en": "The command will %s. Did you ask for this?" % ", ".join(kind[1] for kind in found),
-            "zh": "这条命令会%s，是你要求的吗？" % "、".join(kind[2] for kind in found)}
+    return hook_run.consent(command) if payload["tool_name"] == "bash" and isinstance(command, str) else None
 
 
 def judge(payload, env):

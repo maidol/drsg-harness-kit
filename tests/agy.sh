@@ -114,7 +114,8 @@ check("C1 no memory layer", config("on", T + "/none"), (1, ERROR + T + "/none ha
 check("C2 on", config("on", PROJ), (0, "updated %s\n   updated %s" % (HOOKS, SERVERS)))
 COMMAND = "python3 %s/agy-hook.py" % TOOLS
 MINE = {"drsg-harness-kit": {"SessionStart": [{"type": "command", "command": COMMAND, "timeout": 15}],
-                             "PreInvocation": [{"type": "command", "command": COMMAND, "timeout": 25}]}}
+                             "PreInvocation": [{"type": "command", "command": COMMAND, "timeout": 25}],
+                             "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": COMMAND, "timeout": 20}]}]}}
 KIT = {"drsg": {"command": "python3", "args": [TOOLS + "/agy-mcp.py", "memory"]},
        "codegraph": {"command": "python3", "args": [TOOLS + "/codegraph-router.py"]}}
 check("C2 the whole files", [get(HOOKS), get(SERVERS)], [pretty(MINE), pretty({"mcpServers": KIT})])
@@ -272,6 +273,72 @@ check("H8 what is not understood is logged by its kind only", [one.raw("not json
 os.rename(PROJ + "/.drsg/env", PROJ + "/.drsg/env.off")
 check("H8 a project without its env file still gets an answer", isinstance(one.raw(json.dumps({"hookEventName": "SessionStart", "conversationId": "s-5", "cwd": PROJ})), dict), True)
 os.rename(PROJ + "/.drsg/env.off", PROJ + "/.drsg/env")
+
+# G: the guards, the question before a commit, and the consent for tools that only read
+REVIEWER = T + "/reviewer"
+ARCHIVE = REVIEWER + "/reviews/proj/docs/superpowers"
+os.makedirs(ARCHIVE)
+put(MEM + "/commit-auth.json", json.dumps({"reviewer": REVIEWER}))
+
+
+def tool(name, cwd=PROJ, root=None, **args):
+    """The answer to a tool call; a refusal by the name of its category."""
+    got = one.raw(json.dumps({"hookEventName": "PreToolUse", "conversationId": "s-1", "rootConversationId": root or "s-1", "cwd": cwd,
+                              "transcriptPath": T + "/s-1.jsonl", "toolCall": {"id": "1", "name": name, "args": args}}))
+    if got.get("decision") != "deny":
+        return got
+    kind = re.search(r"\(category: ([\w-]+)", got["reason"])
+    return kind[1] if kind else "reviewer" if "reviewer repository" in got["reason"] else got["reason"].splitlines()[0]
+
+
+def run(command, **more):
+    return tool("run_command", CommandLine=command, WaitMsBeforeAsync=500, **more)
+
+
+def mcp(server, name, **more):
+    return tool("call_mcp_tool", ServerName=server, ToolName=name, Arguments={}, **more)
+
+
+def ask(text):
+    return {"decision": "force_ask", "reason": text}
+
+
+SECRET = HOME + "/.claude.json"
+COMMIT = ask("这条命令会提交，是你要求的吗？ The command will commit. Did you ask for this?")
+check("G1 ordinary calls are left to agy", [run("ls; git status; git log --grep commit; echo git commit; gh pr view 1"), tool("read_file", Path="a.txt"),
+                                            tool("write_file", Path=PROJ + "/a.txt", Content="x"), tool("invoke_subagent", Prompt="git commit"), tool("update_steps")], [{}] * 5)
+check("G2 credential files, by any tool name, in a sub-agent and in any directory",
+      [run("cat " + SECRET), tool("read_file", Path=SECRET), tool("view_file", Path=SECRET), run("cat " + SECRET, root="s-0"),
+       run("cat " + SECRET, cwd=OTHER), tool("read_file", Path=SECRET, cwd="")], ["claude-config"] * 6)
+check("G2 agy's own", [tool("read_file", Path=HOME + "/.gemini/" + name) for name in ("config/mcp_config.json", "oauth_creds.json", "antigravity-cli/antigravity-oauth-token-unified")],
+      ["mcp-config", "antigravity-login", "antigravity-login"])
+BAD, FINE = REVIEWER + "/reviews/x/a.md", ARCHIVE + "/a.md"
+check("G3 the reviewer's repository", [tool("write_file", Path=BAD, Content="x"), tool("edit_file", Path="../reviewer/reviews/x/a.md", Target="a", Replacement="b"),
+                                       tool("edit_file", Path=BAD, Edits=[]), run("touch " + BAD), tool("write_file", Path=FINE, Content="x"), tool("read_file", Path=BAD)],
+      ["reviewer"] * 4 + [{}] * 2)
+check("G3 not from an unlisted project", tool("write_file", Path=BAD, Content="x", cwd=OTHER), {})
+check("G4 a commit in any spelling and directory", [run(command) for command in ("git commit -m x", "git -C /a -c b=c commit -m x", "bash -c 'git commit -m x'", "git commit -m 'x")]
+      + [run("git commit -m x", cwd=OTHER), run("git commit -m x", root="s-0")], [COMMIT] * 6)
+check("G4 push, pull request", [run("git push"), run("gh pr create --fill")],
+      [ask("这条命令会推送，是你要求的吗？ The command will push. Did you ask for this?"), ask("这条命令会开 PR，是你要求的吗？ The command will open a pull request. Did you ask for this?")])
+check("G4 a refusal comes before the question", run("cat %s && git commit -m x" % SECRET), "claude-config")
+YES, GRAPH = {"decision": "auto_approve"}, ask("这条查询可以改动代码图，要运行吗？ This query can change the code graph. Run it?")
+check("G5 tools that only read run without a click", [mcp("codegraph", "graph_context"), mcp("codegraph", "graph_grep"), mcp("drsg", "list_planes")], [YES] * 3)
+check("G5 the others do not", [mcp("codegraph", "graph_cypher"), mcp("drsg", "write_nodes"), mcp("drsg", "cypher"), mcp("drsg", "grep"), mcp("x", "list_planes")], [GRAPH] + [{}] * 4)
+check("G5 nor in an unlisted project", [mcp("drsg", "list_planes", cwd=OTHER), mcp("codegraph", "graph_cypher", cwd=OTHER)], [{}, GRAPH])
+written = get(SERVERS)
+put(SERVERS, json.dumps({"mcpServers": {"drsg": {"command": "mine"}}}))
+check("G5 nor for a server of the user's with our name", mcp("drsg", "list_planes"), {})
+put(SERVERS, written)
+check("G6 nothing was logged", logged(), [])
+shutil.copytree(TOOLS, T + "/kit")
+put(T + "/kit/sensitive-file-read-guard.py", "import time\ntime.sleep(20)\n")
+HOOK = T + "/kit/agy-hook.py"
+put(HOOK, get(HOOK).replace("root, AGENT), 8)", "root, AGENT), 1)"))
+TOOLS, whole = T + "/kit", TOOLS
+UNCHECKED = ask("kit 没能检查这条命令（见 ~/.drsg-memory/logs/antigravity.log），要运行吗？ The kit could not check this command. Run it?")
+check("G6 a guard hangs: only git and gh are asked about", [run("git status"), run("ls"), tool("read_file", Path="a"), logged()], [UNCHECKED, {}, {}, ["PreToolUse: TimeoutError"] * 3])
+TOOLS = whole
 
 # M: the memory server
 requests = [{"method": "initialize", "id": 1}, {"method": "notifications/initialized"}, {"method": "tools/list", "id": 2}, {"method": "plain", "id": 3},

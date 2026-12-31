@@ -33,7 +33,8 @@ def home(*names):
 def hook():
     def handler(timeout):
         return {"type": "command", "command": codex_config.tool("agy-hook.py"), "timeout": timeout}
-    return {"SessionStart": [handler(15)], "PreInvocation": [handler(25)]}
+    return {"SessionStart": [handler(15)], "PreInvocation": [handler(25)],
+            "PreToolUse": [{"matcher": "*", "hooks": [handler(20)]}]}
 
 
 def servers():
@@ -57,6 +58,11 @@ def load(name):
     if not isinstance(data, dict) or not isinstance(data.get("mcpServers", {}), dict):
         raise ValueError("%s is not plain JSON of the usual shape" % home("config", name))
     return text, data
+
+
+def mine(name):
+    """Whether the MCP server agy knows as `name` is the kit's."""
+    return ours(load("mcp_config.json")[1].get("mcpServers", {}).get(name))
 
 
 def edits(enable):

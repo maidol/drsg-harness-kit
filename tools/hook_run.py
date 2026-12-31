@@ -1,7 +1,14 @@
 """Run several hook scripts for one event and join what they say (codex-hook.py, dsh-hook.py, agy-hook.py)."""
+import importlib.util
 import json
+import os
+import re
 import subprocess
 import sys
+
+KINDS = ((r"\bgit\b[^\n;&|]*\bcommit\b", "commit", "提交"), (r"\bgit\b[^\n;&|]*\bpush\b", "push", "推送"),
+         (r"\bgh\b[^\n;&|]*\bpr\b[^\n;&|]*\bcreate\b", "open a pull request", "开 PR"))
+CYPHER = {"en": "This query can change the code graph. Run it?", "zh": "这条查询可以改动代码图，要运行吗？"}
 
 
 def run(scripts, raw, env, timeout):
@@ -15,6 +22,19 @@ def run(scripts, raw, env, timeout):
         except subprocess.TimeoutExpired:
             child.kill()
     return outputs
+
+
+def consent(command):
+    """The question before a shell command that commits, pushes or opens a pull request, or None."""
+    spec = importlib.util.spec_from_file_location(
+        "commit_guard", os.path.join(os.path.dirname(os.path.abspath(__file__)), "codex-commit-guard.py"))
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    if not guard.denied(command, every=True):
+        return None
+    found = [kind for kind in KINDS if re.search(kind[0], command)] or KINDS
+    return {"en": "The command will %s. Did you ask for this?" % ", ".join(kind[1] for kind in found),
+            "zh": "这条命令会%s，是你要求的吗？" % "、".join(kind[2] for kind in found)}
 
 
 def joined(outputs):

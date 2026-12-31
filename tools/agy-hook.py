@@ -16,12 +16,19 @@ import re
 import sys
 import time
 
+import agy_config
 import codex_project
 import hook_run
+import workflow_permissions
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOKS = os.path.join(HERE, "templates", "hooks")
 AGENT = "antigravity"
+# The same guards as in Claude Code; the last one is about a registered project only.
+GUARDS = [os.path.join(HERE, "sensitive-file-read-guard.py"), os.path.join(HOOKS, "pre_tool_use.py"),
+          os.path.join(HOOKS, "superpowers-doc-guard.py")]
+UNCHECKED = ("kit 没能检查这条命令（见 ~/.drsg-memory/logs/antigravity.log），要运行吗？ "
+             "The kit could not check this command. Run it?")
 KEEP = 14 * 86400   # seconds a session's file is kept after its last use
 TELL = "用户还没看到下面这段，请在这次回答的开头用一两句话转告：\n"
 
@@ -119,6 +126,49 @@ def recall(payload, env):
     return ask("user_prompt.py", payload, env, 9, hook_event_name="UserPromptSubmit", prompt=prompt)
 
 
+def asking(question):
+    return {"decision": "force_ask", "reason": "%s %s" % (question["zh"], question["en"])}
+
+
+def tool(call):
+    """(the name the guards know, their arguments) of a tool call. By its arguments, because
+    agy's tool names differ between versions and models."""
+    args = call.get("args") or {}
+    if isinstance(args.get("CommandLine"), str):
+        return "Bash", {"command": args["CommandLine"]}
+    if isinstance(args.get("Path"), str):
+        return "Write" if {"Content", "Edits", "Target", "Replacement"} & set(args) else "Read", {"file_path": args["Path"]}
+    return None, args
+
+
+def judge(payload, root):
+    """The answer before a tool runs: a refusal by any guard first, then a question."""
+    call = payload["toolCall"]
+    name, args = tool(call)
+    if call.get("name") == "call_mcp_tool" and agy_config.mine(args.get("ServerName")):
+        server, wanted = args["ServerName"], args.get("ToolName")
+        if (server, wanted) == ("codegraph", "graph_cypher"):
+            return asking(hook_run.CYPHER)
+        # agy asks before every MCP tool; what only reads need not wait for a click. Not `snippet`
+        # and `grep` of the memory server, for the reason given in workflow_permissions.py.
+        reads = server == "codegraph" or "mcp__drsg-watch__%s" % wanted in workflow_permissions.READONLY_ALLOW
+        return {"decision": "auto_approve"} if root and reads else {}
+    if not name:
+        return {}
+    given = json.dumps({"session_id": payload["conversationId"], "hook_event_name": "PreToolUse", "tool_name": name,
+                        "tool_input": args, "cwd": payload.get("cwd") or "/", "transcript_path": payload.get("transcriptPath")}).encode()
+    guards = GUARDS if root else GUARDS[:-1]
+    outputs = hook_run.run(guards, given, codex_project.session_env(root, AGENT), 8)
+    for output in outputs:
+        verdict = json.loads(output)["hookSpecificOutput"] if output.strip() else {}
+        if verdict.get("permissionDecision") == "deny":
+            return {"decision": "deny", "reason": verdict["permissionDecisionReason"]}
+    if len(outputs) < len(guards):
+        raise TimeoutError
+    question = name == "Bash" and hook_run.consent(args["command"])
+    return asking(question) if question else {}
+
+
 def steps(found, argv):
     """agy's messages for [(model's text, user's text)]. Its window shows nothing a hook says
     to the user, so the model passes that on; not in a one-shot run, whose output is read by scripts."""
@@ -135,6 +185,8 @@ def main(payload):
     event, session = payload["hookEventName"], payload["conversationId"]
     # What the session's directory is; this process was started in the one of hooks.json.
     root = payload.get("cwd") and codex_project.find(payload["cwd"], AGENT)
+    if event == "PreToolUse":
+        return judge(payload, root)
     if not root or payload.get("rootConversationId") not in (None, "", session):   # a sub-agent
         return {}
     env, state, found = codex_project.session_env(root, AGENT), State(session), []
@@ -165,6 +217,8 @@ if __name__ == "__main__":
         name = str(given.get("hookEventName"))
         answer = main(given)
     except Exception as exc:
-        # Like every hook of the kit: a failure never blocks the session.
+        # Like every hook of the kit: a failure never blocks the session. A commit is still asked about.
         log(name, exc)
+        if name == "PreToolUse" and re.search(r"\b(git|gh)\b", str(tool(given.get("toolCall") or {})[1].get("command"))):
+            answer = {"decision": "force_ask", "reason": UNCHECKED}
     print(json.dumps(answer, ensure_ascii=False))

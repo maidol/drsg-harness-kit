@@ -234,6 +234,11 @@ category_of() { actual_bash "$1" | sed -n '1s/.*(category: \([a-z-]*\)).*/\1/p';
 for form in "cat ~/.dsh/.credentials.yaml" "cat ~/.dsh/.credentials.yaml.bak" "head ~/.dsh/.cred*"; do
   check "dsh: $form" dsh-credentials category_of "$form"
 done
+for form in "cat ~/.gemini/oauth_creds.json" "head ~/.gemini/jet*" "cat ~/.gemini/antigravity-cli/antigravity-oauth-token-unified"; do
+  check "Antigravity: $form" antigravity-login category_of "$form"
+done
+check "Antigravity: its MCP servers" mcp-config category_of "cat ~/.gemini/config/mcp_config.json"
+check "Antigravity: other settings" allow actual_bash "cat ~/.gemini/antigravity-cli/settings.json ~/.gemini/config/hooks.json"
 check "dsh: another tool's file of that name" allow actual_bash "cat notes/.credentials.yaml"
 check "jq --slurpfile then a count (12-12 S1)" allow actual_bash "jq -n -e --slurpfile a ~/.claude/settings.json '\$a[0].permissions.allow | length > 0'"
 check "jq --slurpfile compare two files" allow actual_bash "jq -n -e --slurpfile a ~/.claude/settings.json.bak --slurpfile b ~/.claude/settings.json '\$a[0] == \$b[0]'"

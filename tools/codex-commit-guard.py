@@ -80,7 +80,7 @@ def plain(command):
 
 def denied(command, depth=0, every=False):
     """Whether Codex's rules would miss a commit, push or PR command in this script;
-    with `every`, whether there is one at all (dsh-hook.py)."""
+    with `every`, whether there is one at all (hook_run.consent)."""
     try:
         segments = split(command)
     except ValueError:

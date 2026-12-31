@@ -401,7 +401,7 @@ cd /path/to/project && dsh web
 
 ## Antigravity（可选，按项目开启）
 
-kit 支持 Google Antigravity 的终端版 `agy`。会话能用上记忆和代码图。kit 的守卫在里面还不运行，会话也不接 Event。
+kit 支持 Google Antigravity 的终端版 `agy`。会话能用上记忆、代码图和 kit 的守卫，还不接 Event。
 
 需要装好 `agy` 并登录。kit 用 1.6.7 测过；其他版本只在检查时提示，不拒绝：
 
@@ -414,8 +414,18 @@ cd /path/to/project && agy
 
 - 会话开始时收到记忆摘要和没关的 Event，提问时召回相关记忆，和 Claude Code 一样。用 `agy -c`、`agy -r` 继续的会话，以及压缩过的会话，会重新收到摘要。
 - `agy` 的窗口不显示钩子给用户的话，所以由模型在回答开头转告，例如有哪些没关的 Event；`agy -p` 不转告，输出保持干净。
+- 工具运行前，和 Claude Code 里相同的守卫会拦下：读凭据文件、命令里带密钥、往审核方仓库的归档目录以外写文件。前两项在所有目录生效，第三项只限开启了的项目。`run_workflow` 的脚本做了什么不检查。
+- 运行 `git commit`、`git push`、`gh pr create` 和 `graph_cypher` 查询之前先问你，所有目录、包括子 agent 都一样：
+
+  | 会话 | 结果 |
+  |---|---|
+  | `agy` | 弹窗问你，设置了允许所有命令也问 |
+  | `agy -p` | 拒绝，这次运行到此结束 |
+  | `--dangerously-skip-permissions` | 直接执行 |
+
+- 在开启了的项目里，`codegraph` 的查询和记忆的只读查询不弹窗。其他 MCP 工具，例如写记忆的，由 `agy` 自己询问。
 - kit 在 `~/.gemini/config/hooks.json` 里加一个名为 `drsg-harness-kit` 的钩子，在旁边的 `mcp_config.json` 里加 `drsg`（记忆）和 `codegraph`（代码图）两组服务，把 skills 链接到 `~/.agents/skills/`，项目名单记在 `~/.drsg-memory/antigravity.json`。这两个文件里的其他内容不动；你自己有同名的服务时以你的为准。记忆的令牌不会写进 Antigravity 的任何文件。桌面版和 IDE 也读这两个文件，但 kit 没有在那里测过。
-- kit 的部分出错时，`agy` 照常工作，`~/.drsg-memory/logs/antigravity.log` 里记一行。
+- kit 的部分出错时，`agy` 照常工作，`~/.drsg-memory/logs/antigravity.log` 里记一行。出错的是守卫时，带 `git` 或 `gh` 的命令先问你。
 - 从 SSH 进来的 shell 里，`agy` 到另一个位置找登录信息。明明登录过却说没登录时，在那个 shell 里再登录一次。
 
 ## 其他 agent（opencode，以及任何支持 MCP 的）

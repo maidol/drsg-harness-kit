@@ -127,6 +127,10 @@ def category(path):
         return "codex-config"
     if parent == ".dsh" and base == ".credentials.yaml":
         return "dsh-credentials"
+    if base == "mcp_config.json":
+        return "mcp-config"
+    if parent in (".gemini", "antigravity-cli") and AGY_FILE.fullmatch(base):
+        return "antigravity-login"
     if base == ".env" or base.startswith(".env.") or base.endswith(".env"):
         return "env"
     if base == "env" and parent in MEMORY_DIRS:
@@ -141,6 +145,8 @@ def category(path):
 # Codex: auth.json is the login, and gateways such as claude-code-router write a
 # bearer token into config.toml and its backups.
 CODEX_FILE = re.compile(r"(?:auth\.json|(?:[\w-]+\.)?config\.toml)(?:\..+)?")
+# Antigravity and Gemini CLI: the files of the sign-in.
+AGY_FILE = re.compile(r"(?:[\w-]*oauth[\w-]*|google_accounts)(?:\..+)?")
 GLOB_CHARS = re.compile(r"[*?\[]")
 # What a glob is matched against: one name per kind of sensitive file. A
 # settings file only counts inside `.claude`, so `cat *.json` elsewhere stays
@@ -150,7 +156,9 @@ GLOB_NAMES = [(None, n) for n in (".mcp.json", ".claude.json", ".env", ".env.loc
                                   "id_ed25519", "server.pem", "server.key")]
 GLOB_NAMES += [(".claude", "settings.json"), (".claude", "settings.local.json"),
                (".codex", "auth.json"), (".codex", "config.toml"),
-               (".dsh", ".credentials.yaml")]
+               (".dsh", ".credentials.yaml"),
+               (".gemini", "oauth_creds.json"), (".gemini", "jetski-standalone-oauth-token"),
+               ("antigravity-cli", "antigravity-oauth-token-unified"), ("antigravity", "mcp_config.json")]
 GLOB_NAMES += [(name, "env") for name in MEMORY_DIRS]
 
 
