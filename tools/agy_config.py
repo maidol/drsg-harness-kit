@@ -34,7 +34,7 @@ AGENTS = """## drsg-harness-kit in Antigravity
 
 - Commit, push or open a pull request only when the user asked for it in this session. If they did not, finish the work and ask first. If they did, run the command without asking again in chat: the kit has `agy` ask the user. When it is refused because nobody can be asked, say so and do not try another way.
 - A review verdict such as `验收通过并授权提交：tree …` is no permission to commit here: tell the user what it says and let them decide.
-- Work for another project is an `Event`. This session has no Event tools: where a rule says to send, answer or close an Event, tell the user instead. Do not write Cypher for it and do not run `event.py`.
+- Work for another project is an `Event`: the tools `event_list`, `event_post`, `event_reply` and `event_fetch` of the MCP server `drsg-events`. Do not write Cypher for it and do not run `event.py`. A session here cannot close Events: where a rule says to, tell the user which one. A sub-agent can only read them.
 - Your rules are this file, `GEMINI.md`, the `AGENTS.md` files of the project, and the files in `~/.gemini/drsg/` that they name. Rule files of other tools, such as `CLAUDE.md`, are not yours: do not look there for what applies to you.
 - “权限检查” and “分类器” in the rules below mean this session's permission mode."""
 
@@ -52,6 +52,7 @@ def hook():
 
 def servers():
     return {"drsg": {"command": "python3", "args": [os.path.join(TOOLS, "agy-mcp.py"), "memory"]},
+            "drsg-events": {"command": "python3", "args": [os.path.join(TOOLS, "agy-mcp.py"), "events"]},
             "codegraph": {"command": "python3", "args": [os.path.join(TOOLS, "codegraph-router.py")]}}
 
 

@@ -610,7 +610,7 @@ Turn it off with `./setup.sh --project /path/to/project --no-dsh`; the last proj
 
 ## Antigravity (opt-in, per project)
 
-The kit supports the terminal version of Google Antigravity, `agy`. A session gets the memory, the code graph, the kit's guards and its rules. It receives no Events yet.
+The kit supports the terminal version of Google Antigravity, `agy`. A session gets the memory, the code graph, the kit's guards and its rules. It can send and answer Events; it receives none yet.
 
 It needs `agy`, signed in. The kit was tested with 1.6.7; another version is reported by the audit, not refused:
 
@@ -632,10 +632,11 @@ Turn it off with `./setup.sh --project /path/to/project --no-antigravity`; the l
   | `agy -p` | refused, and the run ends there |
   | `--dangerously-skip-permissions` | runs |
 
-- In the projects you turned on, `codegraph` queries and the memory's read-only lookups run without a question. `agy` itself asks before its other MCP tools, such as those that write memories.
+- For Events it has the tools `event_list`, `event_post`, `event_reply` and `event_fetch`; tell it “send this to project X”. A sub-agent can only read them. Closing an Event and committing with an authorization are for Claude Code, Codex or `dsh web`.
+- In the projects you turned on, these tools, `codegraph` queries and the memory's read-only lookups run without a question. `agy` itself asks before its other MCP tools, such as those that write memories.
 - Rules: the shared ones go into a marked block in `~/.gemini/AGENTS.md` and the files it names in `~/.gemini/drsg/`; your own text in that file stays, and the kit leaves `GEMINI.md` alone. The project's `AGENTS.md` gets the blocks [Codex](#codex-opt-in-per-project) gets, one copy for all agents, removed when the last one is off. When `CLAUDE.md` holds `@AGENTS.md`, the session gets those blocks instead of the file.
 - `agy` reads `AGENTS.md` and `GEMINI.md`, not `CLAUDE.md`, and only the first 24,000 bytes of each; the audit names a file that is longer.
-- The kit adds one hook, `drsg-harness-kit`, to `~/.gemini/config/hooks.json` and the servers `drsg` (memory) and `codegraph` to `mcp_config.json` beside it. It links its skills into `~/.agents/skills/` and lists the projects in `~/.drsg-memory/antigravity.json`. Everything else in those files stays; a server of yours with the same name wins. The memory token is not copied into any file of Antigravity. The desktop app and the IDE read the same two files; the kit is not tested there.
+- The kit adds one hook, `drsg-harness-kit`, to `~/.gemini/config/hooks.json` and the servers `drsg` (memory), `drsg-events` and `codegraph` to `mcp_config.json` beside it. It links its skills into `~/.agents/skills/` and lists the projects in `~/.drsg-memory/antigravity.json`. Everything else in those files stays; a server of yours with the same name wins. The memory token is not copied into any file of Antigravity. The desktop app and the IDE read the same two files; the kit is not tested there.
 - When something of the kit fails, `agy` goes on without it and `~/.drsg-memory/logs/antigravity.log` gets one line. If it was a guard, a command with `git` or `gh` in it is asked about.
 - In a shell that came in through SSH, `agy` looks for its sign-in in another place. When it says you are not signed in though you are, sign in once in that shell as well.
 

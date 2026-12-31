@@ -4,6 +4,9 @@
   agy-mcp.py memory    the memory daemon's MCP server over stdio. agy takes fixed
                        headers only, so this adds the token on each request and
                        ~/.gemini/config/mcp_config.json holds none
+  agy-mcp.py events    the drsg-events server for the registered project that holds the
+                       current directory; no tools anywhere else. agy keeps one for all
+                       sessions of a window and names the session in each call
 """
 import json
 import os
@@ -13,6 +16,10 @@ import urllib.request
 
 import codex_config
 import codex_project
+
+AGENT, NAMES = "antigravity", "antigravity.google/"
+READS = ("event_list", "event_fetch")
+ALLOWED = READS + ("event_post", "event_reply")
 
 
 def token():
@@ -58,5 +65,41 @@ def memory():
                     "code": -32603, "message": "the memory daemon did not answer (%s)" % reason}}), flush=True)
 
 
+def events():
+    root = codex_project.find(os.getcwd(), AGENT)
+    env = codex_project.session_env(root, AGENT)
+    os.environ.clear()
+    os.environ.update(env)
+    # Without a registered project nothing may be read from this directory.
+    sys.argv = ["mcp_events.py", root or os.path.join(codex_project.memory_dir(), "no-project")]
+    import mcp_events
+    offered, caller = ALLOWED if root else (), {}
+    mcp_events.TOOLS[:] = [tool for tool in mcp_events.TOOLS if tool["name"] in offered]
+    call = mcp_events.call_tool
+
+    def requests(stream):
+        """The lines agy sends; `caller` is what it says about the one being answered."""
+        for line in stream:
+            caller.clear()
+            try:
+                caller.update(json.loads(line)["params"]["_meta"])
+            except (ValueError, KeyError, TypeError):
+                pass
+            yield line
+
+    def call_allowed(name, args, token):
+        session = caller.get(NAMES + "conversation_id")
+        if name not in offered:
+            raise ValueError("%s is not available in an Antigravity session" % name)
+        if name not in READS and caller.get(NAMES + "root_conversation_id", session) not in ("", session):
+            text = "%s is not available in a sub-agent; leave it to the agent that started you" % name
+            raise mcp_events.ev.FieldRejected("arguments", text, "invalid_argument", text)
+        return call(name, args, token)
+
+    mcp_events.call_tool = call_allowed
+    sys.stdin = requests(sys.stdin)
+    mcp_events.main()
+
+
 if __name__ == "__main__":
-    {"memory": memory}[sys.argv[1]]()
+    {"memory": memory, "events": events}[sys.argv[1]]()

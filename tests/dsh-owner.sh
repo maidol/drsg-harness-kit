@@ -371,7 +371,7 @@ until(lambda: pollers() == [])
 gone = subprocess.Popen(["true"])
 gone.wait()
 late = subprocess.Popen([sys.executable, TOOLS + "/event-poller.py"], cwd=P, stdin=subprocess.PIPE, text=True, env=dict(
-    ENV, CLAUDE_PROJECT_DIR=P, DRSG_HARNESS="dsh", DRSG_DSH_SESSION="%d:late" % gone.pid, DRSG_EVENT_LANES=""))
+    ENV, CLAUDE_PROJECT_DIR=P, DRSG_HARNESS="dsh", DRSG_AGENT_SESSION="%d:late" % gone.pid, DRSG_EVENT_LANES=""))
 late.stdin.write(json.dumps({"session_id": "late", "cwd": P, "hook_event_name": "Poll"}))
 late.stdin.close()
 until(lambda: late.poll() is not None, 5)
@@ -396,7 +396,7 @@ REFUSED = "import event; print(event.owner_refusal(%r)[:7] or 'may')" % P
 
 
 def as_session(sid):
-    return dict(DRSG_HARNESS="dsh", DRSG_DSH_SESSION="%d:%s" % (second.pid, sid))
+    return dict(DRSG_HARNESS="dsh", DRSG_AGENT_SESSION="%d:%s" % (second.pid, sid))
 
 
 check("O5 the owner may, another session of the process and a headless one may not",
@@ -1010,7 +1010,7 @@ check("O17 no copy is left behind, and L3 is not started", [os.listdir(T + "/tmp
 open(P + "/.drsg/env", "w").write(settings)
 until(lambda: pollers() == [])
 # O7: headless, and failures
-web = Web(DRSG_DSH_SESSION="%d:h" % os.getpid())   # inherited from an outer dsh: not used
+web = Web(DRSG_AGENT_SESSION="%d:h" % os.getpid())   # inherited from an outer dsh: not used
 web.do("headless")
 web.do("open", "h", P)
 time.sleep(0.5)

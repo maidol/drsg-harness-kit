@@ -12,13 +12,16 @@ CYPHER = {"en": "This query can change the code graph. Run it?", "zh": "这条�
 
 
 def run(scripts, raw, env, timeout):
-    """What each script printed, in order; one that hangs or fails says nothing."""
+    """What each script printed, in order. One that hangs or fails is left out: a guard that
+    did not judge shows as fewer answers than scripts."""
     running = [subprocess.Popen([sys.executable, script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
                for script in scripts]
     outputs = []
     for child in running:
         try:
-            outputs.append(child.communicate(raw, timeout=timeout)[0].decode("utf-8", "replace"))
+            output = child.communicate(raw, timeout=timeout)[0].decode("utf-8", "replace")
+            if output or not child.returncode:
+                outputs.append(output)
         except subprocess.TimeoutExpired:
             child.kill()
     return outputs

@@ -184,7 +184,7 @@ AGY = {
     ],
     "CROSS-PROJECT-EXECUTION.md": [
         ("只有用 `codex --no-daemon` 启动的会话能接和关闭 Event；其他 Codex 会话只能看、发、回复，下文要求关闭或 `event_done` 的地方，改为告诉用户哪一条该关。",
-         "Antigravity 会话还没有 Event 工具：下文要求发送、回复、关闭 Event 的地方，改为告诉用户。"),
+         "Antigravity 会话只能看、发、回复 Event；下文要求关闭或 `event_done` 的地方，改为告诉用户哪一条该关。"),
     ],
     "CROSS-PROJECT-COMMIT.md": [
         ("# 沙箱里 .git 只读，所以索引和新对象都写到临时目录", "# 索引和新对象都写到临时目录，不动仓库"),

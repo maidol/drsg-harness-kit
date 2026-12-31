@@ -122,6 +122,7 @@ MINE = {"drsg-harness-kit": {"SessionStart": [{"type": "command", "command": COM
                              "PreInvocation": [{"type": "command", "command": COMMAND, "timeout": 25}],
                              "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": COMMAND, "timeout": 20}]}]}}
 KIT = {"drsg": {"command": "python3", "args": [TOOLS + "/agy-mcp.py", "memory"]},
+       "drsg-events": {"command": "python3", "args": [TOOLS + "/agy-mcp.py", "events"]},
        "codegraph": {"command": "python3", "args": [TOOLS + "/codegraph-router.py"]}}
 check("C2 the whole files", [get(HOOKS), get(SERVERS)], [pretty(MINE), pretty({"mcpServers": KIT})])
 check("C2 the skills agy reads", os.path.islink(SKILL), True)
@@ -186,7 +187,7 @@ put(HOOKS, OWN, 0o600)
 put(SERVERS, YOURS)
 check("C5 the user's part stays", [config("on", PROJ), json.loads(get(HOOKS)), json.loads(get(SERVERS)), oct(os.stat(HOOKS).st_mode & 0o777), config("check")],
       [(0, "\n   ".join(WRITTEN + ["kept your own MCP server drsg; the kit's was not written", MADE])),
-       dict(json.loads(OWN), **MINE), {"theme": 1, "mcpServers": {"drsg": {"url": "mine"}, "x": {"command": "x"}, "codegraph": KIT["codegraph"]}},
+       dict(json.loads(OWN), **MINE), {"theme": 1, "mcpServers": {"drsg": {"url": "mine"}, "x": {"command": "x"}, "drsg-events": KIT["drsg-events"], "codegraph": KIT["codegraph"]}},
        "0o600", (0, "ok   note: %s has your own MCP server drsg; the kit's is not used" % SERVERS)])
 config("off", PROJ)
 check("C5 off leaves only that", [json.loads(get(HOOKS)), json.loads(get(SERVERS))], [json.loads(OWN), json.loads(YOURS)])
@@ -255,8 +256,8 @@ def logged():
 PROMPT = "zebra deployment gotcha"   # in s-1 not one of the 15% user_prompt.py keeps silent on purpose
 RULED = "Rules of this project, in addition to its AGENTS.md:\n\n"
 RECALL = "# Relevant memory\n- (fact-1) zebra deployment gotcha"
-ONLY = ("本会话是 Antigravity 会话，不接 Event，只读：可以看，不能发送、回复和关闭；除非用户明确要求，不要执行这些 Event。"
-        "要处理它们，请用户打开 Claude Code 或 Codex。")
+ONLY = ("本会话是 Antigravity 会话，对 Event 只读：可以看，可以用 event_post / event_reply 发送和回复；"
+        "除非用户明确要求，不要执行这些 Event，也不能关闭它们。要处理它们，请用户打开 Claude Code 或 Codex。")
 TELL = "用户还没看到下面这段，请在这次回答的开头用一两句话转告："
 LISTED = "- [handoff from sender] SUMMARY-1  <evt-1>"
 one = Agy()
@@ -397,6 +398,7 @@ check("G4 push, pull request", [run("git push"), run("gh pr create --fill")],
 check("G4 a refusal comes before the question", run("cat %s && git commit -m x" % SECRET), "claude-config")
 YES, GRAPH = {"decision": "auto_approve"}, ask("这条查询可以改动代码图，要运行吗？ This query can change the code graph. Run it?")
 check("G5 tools that only read run without a click", [mcp("codegraph", "graph_context"), mcp("codegraph", "graph_grep"), mcp("drsg", "list_planes")], [YES] * 3)
+check("G5 nor do the Event tools", [mcp("drsg-events", "event_list"), mcp("drsg-events", "event_post"), mcp("drsg-events", "x")], [YES, YES, {}])
 check("G5 the others do not", [mcp("codegraph", "graph_cypher"), mcp("drsg", "write_nodes"), mcp("drsg", "cypher"), mcp("drsg", "grep"), mcp("x", "list_planes")], [GRAPH] + [{}] * 4)
 check("G5 nor in an unlisted project", [mcp("drsg", "list_planes", cwd=OTHER), mcp("codegraph", "graph_cypher", cwd=OTHER)], [{}, GRAPH])
 written = get(SERVERS)
@@ -411,6 +413,8 @@ put(HOOK, get(HOOK).replace("root, AGENT), 8)", "root, AGENT), 1)"))
 TOOLS, whole = T + "/kit", TOOLS
 UNCHECKED = ask("kit 没能检查这条命令（见 ~/.drsg-memory/logs/antigravity.log），要运行吗？ The kit could not check this command. Run it?")
 check("G6 a guard hangs: only git and gh are asked about", [run("git status"), run("ls"), tool("read_file", Path="a"), logged()], [UNCHECKED, {}, {}, ["PreToolUse: TimeoutError"] * 3])
+put(T + "/kit/sensitive-file-read-guard.py", "raise SystemExit(1)\n")
+check("G6 a guard breaks: the same", [run("git status"), run("ls"), logged()], [UNCHECKED, {}, ["PreToolUse: TimeoutError"] * 2])
 TOOLS = whole
 
 # M: the memory server
@@ -431,6 +435,43 @@ del asked[:]
 check("M1 answers, streamed or not", memory(), ([{"id": 1, "result": "ü"}, {"id": 2, "result": "ü"}, {"id": 3}, failed(4, "HTTP 401")], ""))
 check("M1 with the token, and the daemon's session after the first", asked,
       [(request["method"], "Bearer " + VALUE, None if number == 0 else "m1") for number, request in enumerate(requests)])
+
+
+# E: the Event tools
+def events(*calls, cwd=PROJ + "/sub", root="s-1"):
+    """What the calls (tool, arguments) of session s-1 get; without any, the names of the tools."""
+    meta = {"antigravity.google/conversation_id": "s-1", "antigravity.google/root_conversation_id": root}
+    lines = [{"jsonrpc": "2.0", "id": 0, "method": "tools/list", "params": {}}] + [
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": given, "_meta": meta}} for name, given in calls]
+    done = subprocess.run([sys.executable, TOOLS + "/agy-mcp.py", "events"], input="".join(json.dumps(line) + "\n" for line in lines),
+                          text=True, capture_output=True, env=ENV, cwd=cwd)
+    answers = [json.loads(line)["result"] for line in done.stdout.splitlines()]
+    return [answer["content"][0]["text"] for answer in answers[1:]] if calls else sorted(tool["name"] for answer in answers for tool in answer["tools"])
+
+
+REPLY = ("event_reply", {"event_key": "evt-0", "summary": "x"})
+check("E1 the tools in a project, and nowhere else", [events(), events(cwd=OTHER)], [["event_fetch", "event_list", "event_post", "event_reply"], []])
+listed = "".join(events(("event_list", {}), root="s-0"))
+check("E2 a sub-agent may read", ["SUMMARY-1" in listed, listed.startswith("open ")], [True, True])
+check("E2 and nothing else", [(re.findall(r'"action": "([^"]*)"', text) or [text])[0] for text in events(REPLY, ("event_post", {}), root="s-0")],
+      ["%s is not available in a sub-agent; leave it to the agent that started you" % name for name in ("event_reply", "event_post")])
+check("E2 the session itself may answer", ["sub-agent" in text for text in events(REPLY) + events(REPLY, root="")], [False, False])
+check("E3 closing and committing are not offered", events(("event_done", {"key": "evt-1"}), ("commit_auth_apply", {"event_key": "evt-1"})),
+      ["ValueError: %s is not available in an Antigravity session" % name for name in ("event_done", "commit_auth_apply")])
+# Started from a Claude Code session: that session is not the one that asks.
+WHO = """import os, sys
+sys.path[:0] = [%r, %r]
+import drsg_hook_common, event
+print(event._claude_process(), drsg_hook_common._claude_pid())""" % (TOOLS, TOOLS + "/templates/hooks")
+INSIDE = "import subprocess, sys; subprocess.run([sys.argv[1], '-c', *sys.argv[2:]], executable='/proc/self/exe')"
+
+
+def who(**more):
+    env = {name: value for name, value in dict(ENV, **more).items() if name != "EVENT_POLL_OWNER_PID"}
+    return subprocess.run(["claude", "-c", INSIDE, "agy", INSIDE, "python3", WHO], executable=sys.executable, text=True, capture_output=True, env=env).stdout.strip()
+
+
+check("E4 no other session is taken for this one", [who(DRSG_HARNESS="antigravity"), who()], ["(0, None) None"] * 2)
 server.shutdown()
 server.server_close()
 check("M2 the daemon is down", memory(), ([failed(number, "URLError") for number in (1, 2, 3, 4)], ""))

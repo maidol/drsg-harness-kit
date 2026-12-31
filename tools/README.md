@@ -109,7 +109,7 @@ python3 ~/.drsg-memory/tools/dsh_config.py check
 
 Any session of `dsh web` may own Events; `dsh headless`, sub-agents and commands run inside dsh may not. One dsh
 process holds many sessions, so `dsh-hook.py` names the process and the session to the scripts it runs, in
-`DRSG_DSH_SESSION=<pid>:<session id>` (`dsh_session` in `event.py`); leases, lanes and owner checks are the ones Claude
+`DRSG_AGENT_SESSION=<pid>:<session id>` (`named_session` in `event.py`); leases, lanes and owner checks are the ones Claude
 Code sessions use. Each session has lanes of its own: those in `DRSG_EVENT_LANES` when `dsh web` was started with it,
 else those in `~/.drsg-memory/dsh-lanes/<session id>`, else the default lane. In a project with `.drsg/lanes` the plugin
 asks the user of a new session, and again for `/lane`; `dsh-lanes.py` words the question from the list `claude-lane-picker.py`

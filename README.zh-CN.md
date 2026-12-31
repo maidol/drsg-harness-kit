@@ -401,7 +401,7 @@ cd /path/to/project && dsh web
 
 ## Antigravity（可选，按项目开启）
 
-kit 支持 Google Antigravity 的终端版 `agy`。会话能用上记忆、代码图、kit 的守卫和规则，还不接 Event。
+kit 支持 Google Antigravity 的终端版 `agy`。会话能用上记忆、代码图、kit 的守卫和规则，能发送和回复 Event，还不接 Event。
 
 需要装好 `agy` 并登录。kit 用 1.6.7 测过；其他版本只在检查时提示，不拒绝：
 
@@ -423,10 +423,11 @@ cd /path/to/project && agy
   | `agy -p` | 拒绝，这次运行到此结束 |
   | `--dangerously-skip-permissions` | 直接执行 |
 
-- 在开启了的项目里，`codegraph` 的查询和记忆的只读查询不弹窗。其他 MCP 工具，例如写记忆的，由 `agy` 自己询问。
+- Event 有四个工具：`event_list`、`event_post`、`event_reply`、`event_fetch`，对它说“把这件事发给某项目”即可。子 agent 只能看。关闭 Event、按授权提交，请在 Claude Code、Codex 或 `dsh web` 里做。
+- 在开启了的项目里，这四个工具、`codegraph` 的查询和记忆的只读查询不弹窗。其他 MCP 工具，例如写记忆的，由 `agy` 自己询问。
 - 规则：公共规则写在 `~/.gemini/AGENTS.md` 的一个标记小节里，较长的几份放在 `~/.gemini/drsg/`；你自己写在那个文件里的内容不动，`GEMINI.md` kit 不碰。项目的 `AGENTS.md` 得到和 [Codex](#codex可选按项目开启) 相同的几段，几种 agent 共用一份，全部关闭才删除。`CLAUDE.md` 里有 `@AGENTS.md` 时不写文件，由钩子把这几段加进会话。
 - `agy` 读 `AGENTS.md` 和 `GEMINI.md`，不读 `CLAUDE.md`；每份只读前 24,000 字节，超出时 `--audit` 会指出是哪一份。
-- kit 在 `~/.gemini/config/hooks.json` 里加一个名为 `drsg-harness-kit` 的钩子，在旁边的 `mcp_config.json` 里加 `drsg`（记忆）和 `codegraph`（代码图）两组服务，把 skills 链接到 `~/.agents/skills/`，项目名单记在 `~/.drsg-memory/antigravity.json`。这两个文件里的其他内容不动；你自己有同名的服务时以你的为准。记忆的令牌不会写进 Antigravity 的任何文件。桌面版和 IDE 也读这两个文件，但 kit 没有在那里测过。
+- kit 在 `~/.gemini/config/hooks.json` 里加一个名为 `drsg-harness-kit` 的钩子，在旁边的 `mcp_config.json` 里加 `drsg`（记忆）、`drsg-events` 和 `codegraph`（代码图）三组服务，把 skills 链接到 `~/.agents/skills/`，项目名单记在 `~/.drsg-memory/antigravity.json`。这两个文件里的其他内容不动；你自己有同名的服务时以你的为准。记忆的令牌不会写进 Antigravity 的任何文件。桌面版和 IDE 也读这两个文件，但 kit 没有在那里测过。
 - kit 的部分出错时，`agy` 照常工作，`~/.drsg-memory/logs/antigravity.log` 里记一行。出错的是守卫时，带 `git` 或 `gh` 的命令先问你。
 - 从 SSH 进来的 shell 里，`agy` 到另一个位置找登录信息。明明登录过却说没登录时，在那个 shell 里再登录一次。
 

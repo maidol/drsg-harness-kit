@@ -157,10 +157,11 @@ def judge(payload, root):
         server, wanted = args["ServerName"], args.get("ToolName")
         if (server, wanted) == ("codegraph", "graph_cypher"):
             return asking(hook_run.CYPHER)
-        # agy asks before every MCP tool; what only reads need not wait for a click. Not `snippet`
-        # and `grep` of the memory server, for the reason given in workflow_permissions.py.
-        reads = server == "codegraph" or "mcp__drsg-watch__%s" % wanted in workflow_permissions.READONLY_ALLOW
-        return {"decision": "auto_approve"} if root and reads else {}
+        # agy asks before every MCP tool; these need not wait for a click, as in Claude Code. Not
+        # `snippet` and `grep` of the memory server, for the reason given in workflow_permissions.py.
+        known = "mcp__%s__%s" % ("drsg-watch" if server == "drsg" else server, wanted)
+        free = server == "codegraph" or known in workflow_permissions.PROJECT_ALLOW
+        return {"decision": "auto_approve"} if root and free else {}
     if not name:
         return {}
     given = json.dumps({"session_id": payload["conversationId"], "hook_event_name": "PreToolUse", "tool_name": name,

@@ -53,7 +53,7 @@ def answered(answer):
 def others(state, lane):
     """The lease of another session that has the lane, or None."""
     lease = event.live_lease(state, lane)
-    return lease if lease and (lease["pid"], lease["session_id"]) != event.dsh_session() else None
+    return lease if lease and (lease["pid"], lease["session_id"]) != event.named_session() else None
 
 
 def label(project, given):

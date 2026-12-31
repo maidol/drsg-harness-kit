@@ -160,7 +160,7 @@ def capture_owner():
                         if isinstance(lane, str) and lane.strip()})
         owner = {"pid": pid, "start": proc[0], "lanes": lanes or ["*"]}
         if os.environ.get("DRSG_HARNESS") == "dsh":   # many sessions in one process
-            owner["session"] = os.environ["DRSG_DSH_SESSION"].partition(":")[2]
+            owner["session"] = os.environ["DRSG_AGENT_SESSION"].partition(":")[2]
         return owner
     except Exception:
         return None

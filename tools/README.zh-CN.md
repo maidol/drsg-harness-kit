@@ -52,7 +52,7 @@ python3 ~/.drsg-memory/tools/dsh_config.py check
 ```
 
 `dsh web` 的会话都可以接 Event；`dsh headless`、子 agent 和在 dsh 里运行的命令不行。一个 dsh 进程里有很多会话，所以 `dsh-hook.py`
-用 `DRSG_DSH_SESSION=<pid>:<会话 id>` 把进程和会话一起告诉它运行的脚本（`event.py` 的 `dsh_session`），租约、车道和 owner 检查与 Claude Code 会话是同一套。
+用 `DRSG_AGENT_SESSION=<pid>:<会话 id>` 把进程和会话一起告诉它运行的脚本（`event.py` 的 `named_session`），租约、车道和 owner 检查与 Claude Code 会话是同一套。
 车道按会话记：启动 `dsh web` 时给了 `DRSG_EVENT_LANES` 就用它，否则读 `~/.drsg-memory/dsh-lanes/<会话 id>`，都没有就是默认车道。
 项目里有 `.drsg/lanes` 时，插件在新会话里问用户，输入 `/lane` 时再问一次；问题由 `dsh-lanes.py` 按 `claude-lane-picker.py` 的车道清单写出，回答也由它检查。
 用户回答之前，或者菜单出错时，这个会话不负责任何车道。

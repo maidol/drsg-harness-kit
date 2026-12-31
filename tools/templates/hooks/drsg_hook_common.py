@@ -91,8 +91,8 @@ CODEX_EVENTS = ("本会话是 Codex 会话，对 Event 只读：可以看，可�
                 "要接 Event，请用户改用 codex --no-daemon 启动（恢复会话用 codex --no-daemon resume）。")
 DSH_EVENTS = ("本会话不接 Event，只读：可以看，不能发送、回复和关闭；除非用户明确要求，不要执行这些 Event。"
               "要处理它们，请用户打开 dsh web（会话还没选车道的，输入 /lane 选一条）、Claude Code 或 Codex。")
-AGY_EVENTS = ("本会话是 Antigravity 会话，不接 Event，只读：可以看，不能发送、回复和关闭；除非用户明确要求，不要执行这些 Event。"
-              "要处理它们，请用户打开 Claude Code 或 Codex。")
+AGY_EVENTS = ("本会话是 Antigravity 会话，对 Event 只读：可以看，可以用 event_post / event_reply 发送和回复；"
+              "除非用户明确要求，不要执行这些 Event，也不能关闭它们。要处理它们，请用户打开 Claude Code 或 Codex。")
 READ_ONLY = {"codex": ("Codex", CODEX_EVENTS), "dsh": ("dsh", DSH_EVENTS), "antigravity": ("Google Antigravity", AGY_EVENTS)}
 
 
@@ -111,8 +111,8 @@ def open_transcript(path):
 
 
 def codex_read_only():
-    """True in a Codex session that cannot own Events (see codex_owner), and in a dsh
-    session that dsh-hook.py named no identity for (headless, sub-agents)."""
+    """True in a Codex session that cannot own Events (see codex_owner), and in a dsh or
+    agy session that got no identity from its hook (headless, sub-agents)."""
     return os.environ.get("DRSG_HARNESS") in READ_ONLY and _claude_pid() is None
 
 
@@ -123,8 +123,10 @@ def codex_owner(argv):
     return "--no-daemon" in argv and not {"exec", "e", "review"} & set(argv[1:])
 
 
-def is_dsh(argv):
-    """The process of dsh, which many sessions share. Same rule in tools/event.py."""
+def many_sessions(argv):
+    """The process of dsh or agy, which many sessions share. Same rule in tools/event.py."""
+    if argv and os.path.basename(argv[0]) == "agy":
+        return True
     script = next((arg for arg in argv[1:] if not arg.startswith("-")), "")
     return bool(argv) and os.path.basename(argv[0]).startswith("node") and os.path.basename(script) == "dsh"
 
@@ -142,12 +144,10 @@ def _claude_pid():
     # For a background session running as `.../claude/versions/<n>` this deliberately stops
     # at its `claude bg-pty-host` (one per session, observed 2026-12-05), as the poller's
     # owner_process() does; only the poller's session_process() looks at the session itself.
-    if os.environ.get("DRSG_HARNESS") == "dsh":
-        # Many sessions in one process: dsh-hook.py names it and the session, as in tools/event.py.
-        pid, _, sid = os.environ.get("DRSG_DSH_SESSION", "").partition(":")
+    if os.environ.get("DRSG_HARNESS") in ("dsh", "antigravity"):
+        # Many sessions in one process: their hook names it and the session, as in tools/event.py.
+        pid, _, sid = os.environ.get("DRSG_AGENT_SESSION", "").partition(":")
         return int(pid) if pid.isdigit() and sid else None
-    if os.environ.get("DRSG_HARNESS") == "antigravity":
-        return None   # its sessions own no Events
     override = os.environ.get("EVENT_POLL_OWNER_PID")   # tests only
     if override:
         try:
@@ -164,7 +164,7 @@ def _claude_pid():
         # Codex, as in the poller's owner_process(): not an outer Claude Code session's hook.
         if argv and os.path.basename(argv[0]) == "codex":
             return pid if codex_owner(argv) else None
-        if is_dsh(argv):
+        if many_sessions(argv):
             return None
         is_native_claude = any("claude" in os.path.basename(arg) for arg in argv[:2])
         is_node_claude = (
@@ -204,7 +204,7 @@ def _lane_list(value):
 def _hook_lane_source(pid):
     """(lanes, source note) by the rules of event.py process_lanes(); `pid` must
     be this hook's own identity process. The note is None for a foreground one."""
-    if os.environ.get("DRSG_HARNESS") == "dsh":
+    if os.environ.get("DRSG_HARNESS") in ("dsh", "antigravity"):
         return _lane_list(os.environ.get("DRSG_EVENT_LANES")), None
     try:
         with open("/proc/%d/cmdline" % pid, "rb") as stream:

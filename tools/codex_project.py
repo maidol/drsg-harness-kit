@@ -46,7 +46,7 @@ def session_env(root, agent="codex"):
     """Environment for a kit script run from Codex or dsh. Lanes and the project are an
     outer Claude Code session's when it was started from one: drop them."""
     env = {name: value for name, value in os.environ.items()
-           if name not in ("CLAUDE_PROJECT_DIR", "DRSG_EVENT_LANES", "DRSG_BG_LANES", "DRSG_DSH_SESSION")}
+           if name not in ("CLAUDE_PROJECT_DIR", "DRSG_EVENT_LANES", "DRSG_BG_LANES", "DRSG_AGENT_SESSION")}
     env["DRSG_HARNESS"] = agent
     if root:
         env["CLAUDE_PROJECT_DIR"] = root

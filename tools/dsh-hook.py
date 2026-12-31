@@ -98,7 +98,7 @@ def main():
         return
     env = codex_project.session_env(root, "dsh")
     if payload.get("owner"):   # dsh's pid, for a session that may own Events
-        env["DRSG_DSH_SESSION"] = "%d:%s" % (payload["owner"], payload["session_id"])
+        env["DRSG_AGENT_SESSION"] = "%d:%s" % (payload["owner"], payload["session_id"])
         env["DRSG_EVENT_LANES"] = payload["lanes"]
     if sys.argv[1] == "Poll":
         become(env, raw, "event-poller.py")

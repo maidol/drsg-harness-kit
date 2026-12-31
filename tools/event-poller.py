@@ -164,9 +164,9 @@ def owner_process():
     first or second argv names `claude`. For a background session running as
     `.../claude/versions/<n>` it deliberately stops one level up, at that session's
     `claude bg-pty-host` (one per session, observed 2026-12-05); session_process()
-    is the exception. In dsh it is the process its plugin named."""
-    if os.environ.get("DRSG_HARNESS") == "dsh":
-        pid = event_module().dsh_session()[0]
+    is the exception. In dsh and agy it is the process their hook named."""
+    if os.environ.get("DRSG_HARNESS") in event_module().NAMED:
+        pid = event_module().named_session()[0]
         return (pid, proc_start(pid)) if pid else (None, None)
     override = os.environ.get("EVENT_POLL_OWNER_PID")   # tests only
     if override:
@@ -183,7 +183,7 @@ def owner_process():
         # say "claude", so look before that test. Same rule in event.py and the hooks.
         if is_codex(argv):
             return (pid, proc_start(pid)) if event_module().codex_owner(argv) else (None, None)
-        if event_module().is_dsh(argv):
+        if event_module().many_sessions(argv):
             return None, None
         is_native_claude = any("claude" in os.path.basename(a) for a in argv[:2])
         is_node_claude = (
@@ -207,7 +207,7 @@ def session_process():
     """The session's own Claude Code process, for the one-shot check only. Unlike
     owner_process() it also stops at `.../claude/versions/<n>` (a background session
     started without a spare); lease ownership stays with owner_process()."""
-    if os.environ.get("DRSG_HARNESS") == "dsh":
+    if os.environ.get("DRSG_HARNESS") in event_module().NAMED:
         return None                                      # not a Claude Code session above it
     override = os.environ.get("EVENT_POLL_OWNER_PID")   # tests only
     if override:
@@ -830,8 +830,8 @@ def resolve_session_id(state, pid):
     """Resolve exactly one session id from this process's poller state files."""
     if not pid:
         raise ValueError("cannot identify the current Claude process")
-    if os.environ.get("DRSG_HARNESS") == "dsh":
-        return event_module().dsh_session()[1]
+    if os.environ.get("DRSG_HARNESS") in event_module().NAMED:
+        return event_module().named_session()[1]
     matches = session_ids(state, pid)
     if len(matches) != 1:
         raise ValueError("cannot resolve exactly one session id from poller state")

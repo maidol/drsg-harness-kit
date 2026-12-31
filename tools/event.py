@@ -1096,17 +1096,22 @@ def codex_owner(argv):
     return "--no-daemon" in argv and not {"exec", "e", "review"} & set(argv[1:])
 
 
-def is_dsh(argv):
-    """True for the process of dsh, which many sessions share. Same rule in
-    drsg_hook_common.py."""
+# Agents whose process can hold several sessions: their hook names the one that calls.
+NAMED = ("dsh", "antigravity")
+
+
+def many_sessions(argv):
+    """True for the process of one of them, dsh or agy. Same rule in drsg_hook_common.py."""
+    if argv and os.path.basename(argv[0]) == "agy":
+        return True
     script = next((arg for arg in argv[1:] if not arg.startswith("-")), "")
     return bool(argv) and os.path.basename(argv[0]).startswith("node") and os.path.basename(script) == "dsh"
 
 
-def dsh_session():
-    """(pid, session id) that dsh-hook.py names in DRSG_DSH_SESSION for a session that may
-    own Events, else (0, None). The process is shared, so only both together identify one."""
-    pid, _, sid = os.environ.get("DRSG_DSH_SESSION", "").partition(":")
+def named_session():
+    """(pid, session id) that the hook of dsh or agy names in DRSG_AGENT_SESSION for a session
+    that may own Events, else (0, None). The process is shared, so only both together identify one."""
+    pid, _, sid = os.environ.get("DRSG_AGENT_SESSION", "").partition(":")
     return (int(pid), sid) if pid.isdigit() and sid else (0, None)
 
 
@@ -1118,10 +1123,10 @@ def _claude_process():
     in tests; 0 means "no Claude Code", a non-number is ignored. For a
     background session running as `.../claude/versions/<n>` the walk deliberately
     stops at its `claude bg-pty-host` (one per session, observed 2026-12-05);
-    only the poller's session_process() looks at the session itself. From dsh's
-    plugin it is what dsh_session() names; anything else inside dsh is (0, None)."""
-    if os.environ.get("DRSG_HARNESS") == "dsh":
-        pid = dsh_session()[0]
+    only the poller's session_process() looks at the session itself. From a hook of
+    dsh or agy it is what named_session() names; anything else inside them is (0, None)."""
+    if os.environ.get("DRSG_HARNESS") in NAMED:
+        pid = named_session()[0]
         st = _proc(pid) if pid else None
         return (pid, st[0]) if st else (0, None)
     override = os.environ.get("EVENT_POLL_OWNER_PID")   # tests only
@@ -1147,7 +1152,7 @@ def _claude_process():
         # shell, which owner_refusal() lets close any Event.
         if argv and os.path.basename(argv[0]) == "codex":
             return (pid, st[0]) if codex_owner(argv) else (0, None)
-        if is_dsh(argv):
+        if many_sessions(argv):
             return 0, None   # a command in some session of it: which one is not known
         is_native_claude = any("claude" in os.path.basename(a) for a in argv[:2])
         is_node_claude = (
@@ -1207,9 +1212,9 @@ def process_lanes(pid):
     background one (`--bg-spare` / `--bg-pty-host`) has the background
     service's environment there, so DRSG_BG_LANES (set with `--settings`) is
     read from THIS process instead; a value equal to the service's counts as
-    inherited, and any other pid as undeclared. In dsh, where sessions share a
-    process, dsh-hook.py sets them for this one. [DEFAULT_LANE] when none."""
-    if os.environ.get("DRSG_HARNESS") == "dsh":
+    inherited, and any other pid as undeclared. In dsh and agy, where sessions share
+    a process, the hook sets them for this one. [DEFAULT_LANE] when none."""
+    if os.environ.get("DRSG_HARNESS") in NAMED:
         return _lane_list(os.environ.get(LANES_ENV))
     try:
         with open("/proc/%d/cmdline" % pid, "rb") as f:
@@ -1293,8 +1298,8 @@ def owner_refusal(project, key=None, from_project=None):
     holder = lease.get("pid")
     pid, start = _claude_process()
     mine = pid == holder and start == lease.get("start")
-    if os.environ.get("DRSG_HARNESS") == "dsh":
-        mine = mine and dsh_session()[1] == lease.get("session_id")
+    if os.environ.get("DRSG_HARNESS") in NAMED:
+        mine = mine and named_session()[1] == lease.get("session_id")
     if pid is None or mine:
         return ""
     where = "" if lane == DEFAULT_LANE else " lane %s" % lane
