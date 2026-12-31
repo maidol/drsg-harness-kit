@@ -176,13 +176,9 @@ def judge(payload, root):
     given = json.dumps({"session_id": payload["conversationId"], "hook_event_name": "PreToolUse", "tool_name": name,
                         "tool_input": args, "cwd": payload.get("cwd") or "/", "transcript_path": payload.get("transcriptPath")}).encode()
     guards = GUARDS if root else GUARDS[:-1]
-    outputs = hook_run.run(guards, given, codex_project.session_env(root, AGENT), 8)
-    for output in outputs:
-        verdict = json.loads(output)["hookSpecificOutput"] if output.strip() else {}
-        if verdict.get("permissionDecision") == "deny":
-            return {"decision": "deny", "reason": verdict["permissionDecisionReason"]}
-    if len(outputs) < len(guards):
-        raise TimeoutError
+    refused = hook_run.guards(guards, given, codex_project.session_env(root, AGENT), 8)
+    if refused:
+        return {"decision": "deny", "reason": refused}
     question = name == "Bash" and hook_run.consent(args["command"])
     return asking(question) if question else {}
 

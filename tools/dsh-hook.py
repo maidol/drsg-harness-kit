@@ -71,11 +71,10 @@ def judge(payload, env):
     """A denial by any guard comes first, then the question."""
     if payload["tool_name"] in TOOLS:
         scripts, timeout = SCRIPTS["PreToolUse"]
-        for output in hook_run.run([os.path.join(HERE, name) for name in scripts],
-                                   json.dumps(translated(payload)).encode(), env, timeout):
-            verdict = json.loads(output)["hookSpecificOutput"] if output.strip() else {}
-            if verdict.get("permissionDecision") == "deny":
-                return {"deny": verdict["permissionDecisionReason"]}
+        refused = hook_run.guards([os.path.join(HERE, name) for name in scripts],
+                                  json.dumps(translated(payload)).encode(), env, timeout)
+        if refused:
+            return {"deny": refused}
     ask = question(payload)
     return {"ask": ask} if ask else None
 

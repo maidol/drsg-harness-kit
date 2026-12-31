@@ -27,6 +27,18 @@ def run(scripts, raw, env, timeout):
     return outputs
 
 
+def guards(scripts, raw, env, timeout):
+    """The reason of the first guard that refuses, or None. Raises when one gave no judgement."""
+    outputs = run(scripts, raw, env, timeout)
+    for output in outputs:
+        verdict = json.loads(output)["hookSpecificOutput"] if output.strip() else {}
+        if verdict.get("permissionDecision") == "deny":
+            return verdict["permissionDecisionReason"]
+    if len(outputs) < len(scripts):
+        raise RuntimeError("a guard failed or timed out")
+    return None
+
+
 def consent(command):
     """The question before a shell command that commits, pushes or opens a pull request, or None."""
     spec = importlib.util.spec_from_file_location(

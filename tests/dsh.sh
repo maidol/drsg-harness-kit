@@ -394,11 +394,14 @@ check("R7 dsh changed and CLAUDE.md is still read: one line says so", logged(), 
 KIT = T + "/kit"
 shutil.copytree(TOOLS, KIT)
 PLUGIN = KIT + "/dsh-plugin.mjs"
+UNCHECKED = ask("The kit could not check this command (see ~/.drsg-memory/logs/dsh.log). Run it?", "kit 没能检查这条命令（见 ~/.drsg-memory/logs/dsh.log），要运行吗？")
+put(KIT + "/sensitive-file-read-guard.py", "raise SystemExit(1)\n")
+check("G7 one guard breaks: only git and gh are asked about", [drive(bash("git status"), bash("ls"), plugin=PLUGIN), logged()],
+      [[UNCHECKED, ALLOW], ["PreToolUse: exit 1"] * 2])
 put(KIT + "/dsh-hook.py", "print('not json')\n")
 check("P5 an answer that is no JSON", [drive(["created", session(PROJ), "startup"], plugin=PLUGIN), logged()], [[["created", None]], ["SessionStart: unreadable answer"]])
 put(KIT + "/dsh-hook.py", "raise SystemExit(3)\n")
 check("P5 a hook that fails", [drive(["step", session(PROJ), [["user", "zebra"]]], plugin=PLUGIN), logged()], [[["step", []]], ["Rules: exit 3", "UserPromptSubmit: exit 3"]])
-UNCHECKED = ask("The kit could not check this command (see ~/.drsg-memory/logs/dsh.log). Run it?", "kit 没能检查这条命令（见 ~/.drsg-memory/logs/dsh.log），要运行吗？")
 check("G7 the guards do not run: only git and gh are asked about", [drive(
     bash("git status"), bash("gh repo view"), bash("ls"), tool("read", args={"file_path": "a"}), bash("git push", mode="danger-full-access"), plugin=PLUGIN), logged()],
       [[UNCHECKED, UNCHECKED, ALLOW, ALLOW, ALLOW], ["PreToolUse: exit 3"] * 5])

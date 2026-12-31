@@ -433,9 +433,9 @@ HOOK = T + "/kit/agy-hook.py"
 put(HOOK, get(HOOK).replace("root, AGENT), 8)", "root, AGENT), 1)"))
 TOOLS, whole = T + "/kit", TOOLS
 UNCHECKED = ask("kit 没能检查这条命令（见 ~/.drsg-memory/logs/antigravity.log），要运行吗？ The kit could not check this command. Run it?")
-check("G6 a guard hangs: only git and gh are asked about", [run("git status"), run("ls"), tool("read_file", Path="a"), logged()], [UNCHECKED, {}, {}, ["PreToolUse: TimeoutError"] * 3])
+check("G6 a guard hangs: only git and gh are asked about", [run("git status"), run("ls"), tool("read_file", Path="a"), logged()], [UNCHECKED, {}, {}, ["PreToolUse: RuntimeError"] * 3])
 put(T + "/kit/sensitive-file-read-guard.py", "raise SystemExit(1)\n")
-check("G6 a guard breaks: the same", [run("git status"), run("ls"), logged()], [UNCHECKED, {}, ["PreToolUse: TimeoutError"] * 2])
+check("G6 a guard breaks: the same", [run("git status"), run("ls"), logged()], [UNCHECKED, {}, ["PreToolUse: RuntimeError"] * 2])
 TOOLS = whole
 
 # M: the memory server
