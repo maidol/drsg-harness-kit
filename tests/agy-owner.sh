@@ -45,6 +45,10 @@ def check(name, got, want):
     print("ok   " + name if got == want else "FAIL %s: got %r want %r" % (name, got, want), flush=True)
 
 
+def git(*args, **env):
+    return subprocess.run(["git", "-C", P, *args], text=True, capture_output=True, env=dict(ENV, **env)).stdout.strip()
+
+
 def until(test, seconds=8):
     """The first true answer of `test`, or its last one after `seconds`."""
     end = time.time() + (seconds if total - good < 4 else 1)   # plainly broken: do not wait for each
@@ -67,7 +71,8 @@ for path in (P + "/.drsg/env", MEM + "/env"):
     open(path, "w").write("DRSG_TOKEN=%s\nDRSG_API=http://127.0.0.1:%d/rpc\nDRSG_PLANE=memory\n" % (uuid.uuid4().hex, server.server_port))
 open(MEM + "/antigravity.json", "w").write(json.dumps({"projects": [P]}))
 ENV = {"PATH": os.environ["PATH"], "HOME": HOME, "DRSG_MEM_DIR": MEM, "PYTHONDONTWRITEBYTECODE": "1", "EVENT_POLL_TICK": "1",
-       "EVENT_POLL_KICK_STEP": "0.05", "EVENT_POLL_INTERVAL": "1", "EVENT_POLL_TEST_MIN_LIFETIME": "0", "EVENT_POLL_LEASE_STALE": "60"}
+       "EVENT_POLL_KICK_STEP": "0.05", "EVENT_POLL_INTERVAL": "1", "EVENT_POLL_TEST_MIN_LIFETIME": "0", "EVENT_POLL_LEASE_STALE": "60",
+       "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 # Runs what it is told to, as agy does: a hook, a background command, or a line for its one MCP server.
 AGY = """import json, subprocess, sys
 PYTHON = %r   # sys.executable would be looked up by the name agy
@@ -275,6 +280,25 @@ try:
     events.clear()
     four = Window()
     check("W8 a session taken up in a new window polls again", [four.call(), until(lambda: owner() == ("a", four.pid))], [["brief", "wait"], True])
+    # W9: the one authorized commit
+    for args in (("init", "-q", "-b", "main"), ("config", "user.name", "Test"), ("config", "user.email", "test@example.invalid"), ("commit", "-q", "--allow-empty", "-m", "first")):
+        git(*args)
+    open(P + "/new.txt", "w").write("new\n")
+    parent = git("rev-parse", "HEAD")
+    git("read-tree", "HEAD", GIT_INDEX_FILE=T + "/index")
+    git("add", "new.txt", GIT_INDEX_FILE=T + "/index")
+    tree = git("write-tree", GIT_INDEX_FILE=T + "/index")
+    os.makedirs(HOME + "/.drsg-memory")
+    os.mkdir(T + "/reviewer")
+    json.dump({"reviewer": T + "/reviewer"}, open(HOME + "/.drsg-memory/commit-auth.json", "w"))
+    post("evt-auth", kind="handoff", from_path=T + "/reviewer", summary="验收通过并授权提交：tree " + tree[:12], tree=tree, parent=parent, target_branch="main",
+         files=["new.txt"], force_paths=[], message="feat: new")
+    check("W9 another session and a sub-agent do not apply an authorization", [four.event("commit_auth_apply", *who, event_key="evt-auth").split(":")[0] for who in (("b",), ("c", "a"))]
+          + [git("rev-parse", "HEAD")], ["ValueError", "FieldRejected", parent])
+    check("W9 the owner does, with the text of the authorization", [four.event("commit_auth_apply", event_key="evt-auth").splitlines()[0], git("rev-parse", "HEAD^"), git("rev-parse", "HEAD^{tree}"),
+          git("log", "-1", "--format=%B"), git("status", "--short", "new.txt")], ["commit_auth_apply completed", parent, tree, "feat: new", ""])
+    check("W9 once", [four.event("commit_auth_apply", event_key="evt-auth").splitlines()[0] == "commit_auth_apply completed", git("rev-list", "--count", "HEAD")], [False, "2"])
+    check("W9 a commit of its own still asks", four.tool("git commit -m x").get("decision"), "force_ask")
     log = MEM + "/logs/antigravity.log"
     check("W8 nothing was logged", open(log).read() if os.path.exists(log) else "", "")
 finally:
