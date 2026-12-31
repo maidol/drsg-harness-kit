@@ -149,6 +149,10 @@ from `event-wake-relay.py` before the next call of the model. Run as a program, 
 `agy-shell.sh`, sourced from `~/.bashrc`, defines the shell function `agy`; `agy_launch.py` decides what a start gets, with the
 lane menu of `codex_launch.py`.
 
+`agy_transcript.py` translates agy's session record into the rows of a Claude Code transcript, as `codex_transcript.py` does for
+Codex. `codex_handoff.py` makes the handoff of both. agy has no event for a compaction, so `agy-hook.py` runs it when it sees
+the compaction in the record, before the next call of the model.
+
 To see whether the configuration is current:
 
 ```bash

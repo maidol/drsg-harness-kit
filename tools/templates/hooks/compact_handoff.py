@@ -39,6 +39,8 @@ except Exception:
     _common = None
 
 MAX_RECORDS = 10
+# Agents whose record another script translates, and whose summary cannot be asked for a handoff.
+READERS = {"codex": "codex_transcript", "antigravity": "agy_transcript"}
 DEFAULT_TTL_HOURS = 72
 
 
@@ -159,7 +161,7 @@ def capture_owner():
         lanes = sorted({lane for lane in lanes
                         if isinstance(lane, str) and lane.strip()})
         owner = {"pid": pid, "start": proc[0], "lanes": lanes or ["*"]}
-        if os.environ.get("DRSG_HARNESS") == "dsh":   # many sessions in one process
+        if os.environ.get("DRSG_HARNESS") in ("dsh", "antigravity"):   # many sessions in one process
             owner["session"] = os.environ["DRSG_AGENT_SESSION"].partition(":")[2]
         return owner
     except Exception:
@@ -192,7 +194,7 @@ def normalize_owner(record):
 
 
 def owner_session(record):
-    """The dsh session a record belongs to; None for other agents, where the process says it."""
+    """The dsh or agy session a record belongs to; None for other agents, where the process says it."""
     owner = record.get("owner")
     return owner.get("session") if isinstance(owner, dict) else None
 
@@ -763,9 +765,9 @@ def _ownership_notices(dead_other, live_other):
 
 
 def prepare_handoff(project, source, data):
-    # Claude Code's summary holds the handoff already; Codex's cannot be asked to,
-    # so there a compacted session gets its own, chosen as on resume.
-    in_session = source == "compact" and os.environ.get("DRSG_HARNESS") == "codex"
+    # Claude Code's summary holds the handoff already; that of Codex and agy cannot be
+    # asked to, so there a compacted session gets its own, chosen as on resume.
+    in_session = source == "compact" and os.environ.get("DRSG_HARNESS") in READERS
     if in_session:
         source = "resume"
     if source not in ("startup", "clear", "resume") or os.environ.get("DRSG_COMPACT_HANDOFF", "1") != "1":

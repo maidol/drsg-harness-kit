@@ -81,6 +81,9 @@ python3 ~/.drsg-memory/tools/dsh_config.py check
 
 `agy-shell.sh` 由 `~/.bashrc` 加载，定义 shell 函数 `agy`；`agy_launch.py` 决定一次启动补哪些参数，车道菜单用 `codex_launch.py` 的。
 
+`agy_transcript.py` 把 agy 的会话记录换算成 Claude Code 的格式，和 `codex_transcript.py` 对 Codex 做的一样；两者的压缩交接都由
+`codex_handoff.py` 整理。agy 没有压缩事件，`agy-hook.py` 在记录里看到压缩后，赶在下一次调用模型之前运行它。
+
 检查配置是不是最新：
 
 ```bash

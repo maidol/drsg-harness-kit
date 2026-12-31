@@ -1,0 +1,245 @@
+#!/usr/bin/env bash
+# What the kit reads from the session records of Antigravity (agy): agy_transcript.py, the
+# handoff after a compaction, the checks at the end of a turn. The steps have the form agy
+# 1.6.7 writes. Processes named agy run the hooks; there is no memory daemon. The last
+# line is "PASS n/n".
+set -u
+unset CLAUDE_CONFIG_DIR CLAUDE_PROJECT_DIR DRSG_MEM_DIR DRSG_HARNESS DRSG_EVENT_LANES DRSG_AGENT_SESSION CLAUDECODE EVENT_POLL_OWNER_PID XDG_DATA_HOME
+unset DRSG_COMPACT_HANDOFF DRSG_COMPACT_HANDOFF_TTL_HOURS
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+TOOLS="$(cd "${TOOLS:-$HERE/../tools}" && pwd)" T="$(cd "$T" && pwd -P)" PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
+import glob, json, os, subprocess, sys
+
+T, TOOLS = os.environ["T"], os.environ["TOOLS"]
+P, OTHER, HOME, MEM = T + "/proj", T + "/reviewer", T + "/home", T + "/mem"
+sys.path.insert(0, TOOLS)
+os.environ["HOME"] = HOME
+total = good = 0
+
+
+def check(name, got, want):
+    global total, good
+    total += 1
+    good += got == want
+    print("ok   " + name if got == want else "FAIL %s:\n  got  %r\n  want %r" % (name, got, want), flush=True)
+
+
+def attempt(function, *args):
+    try:
+        return function(*args)
+    except Exception as exc:
+        return "%s: %s" % (type(exc).__name__, exc)
+
+
+def put(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as stream:
+        stream.write(text)
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", P, *args], env=ENV, text=True, capture_output=True).stdout.strip()
+
+
+# The steps of a session; `at` is the time in seconds
+def step(at, kind, source="MODEL", status="DONE", **more):
+    return dict({"source": source, "type": kind, "status": status, "created_at": "2026-12-31T%02d:%02d:%02dZ" % (at // 3600, at // 60 % 60, at % 60)}, **more)
+
+
+def said(at, text):
+    return step(at, "USER_INPUT", "USER_EXPLICIT", content="<USER_REQUEST>\n%s\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe time.\n</ADDITIONAL_METADATA>" % text)
+
+
+def answer(at, text, tokens=(50, 0, 1), *calls):
+    more = {"tool_calls": [{"name": name, "args": args} for name, args in calls]} if calls else {}
+    return step(at, "PLANNER_RESPONSE", **dict({"content": text} if text else {}, input_tokens=tokens[0], cache_read_tokens=tokens[1], output_tokens=tokens[2], **more))
+
+
+def result(at, text, status="DONE", **more):
+    return step(at, "GENERIC", status=status, content="Created At: 2026-12-31T08:00:00+08:00\nCompleted At: 2026-12-31T08:%02d:%02d+08:00\n%s" % (
+        (at + 1) // 60, (at + 1) % 60, text), **more)
+
+
+def system(at, text, source="SYSTEM"):
+    return step(at, "SYSTEM_MESSAGE", source, content=text)
+
+
+def run(command):
+    return "run_command", {"CommandLine": command, "WaitMsBeforeAsync": 5000}
+
+
+WORK = [
+    said(0, "do it"), system(0, "memory", "SYSTEM_SDK"),
+    answer(6, "on it", (50, 950, 50), run("cat a.md"), ("read_file", {"Path": "/p/a.md"})), result(7, "Command exited with code 0.", exit_code=0), result(8, "hello"),
+    answer(14, "", (50, 1950, 60), run("make all")), result(20, "make: x: No such file or directory", exit_code=2),
+    answer(26, "", (50, 2950, 70), ("edit_file", {"Path": "/p/b.py", "Target": "a", "Replacement": "b"}), ("call_mcp_tool", {
+        "ServerName": "drsg-events", "ToolName": "event_reply", "Arguments": {"summary": "x"}})), result(27, "ok"), result(28, "sent"),
+    answer(34, "done", (50, 3950, 80)),
+    said(634, "again"),
+    answer(640, "", (50, 4950, 90), run("git status"), run("git push"), run("cat b")), result(641, "", "CANCELED"),
+    result(642, "Error", "ERROR", error='permission check failed for command "git push": user denied permission to run command:\ngit push'),
+    result(643, "Error", "ERROR", error="tool call denied by pre-tool hook: No."),
+    answer(650, "", (50, 5950, 95), run("sleep 99")), result(651, "Tool is running as a background task", "RUNNING"),
+    system(700, "Background task finished"), answer(702, "ended", (50, 6950, 96))]
+
+
+def record(name, *steps, tail="", file="transcript_full.jsonl"):
+    """The path hooks are told of. agy writes a second file beside it that has the arguments in full."""
+    folder = HOME + "/.gemini/antigravity-cli/brain/%s/.system_generated/logs/" % name
+    put(folder + "transcript.jsonl", "")
+    put(folder + file, "".join(json.dumps(dict({"step_index": n}, **each), ensure_ascii=False) + "\n" for n, each in enumerate(steps)) + tail)
+    return folder + "transcript.jsonl"
+
+
+def rows(*steps, **options):
+    import agy_transcript
+    tail = options.pop("size", None)
+    path = record("convert", *steps, **options)
+    return list(agy_transcript.rows(path, tail) if tail else agy_transcript.rows(path))
+
+
+def blocks(found, kind):
+    return [block for row in found if isinstance(row["message"]["content"], list) for block in row["message"]["content"] if block["type"] == kind]
+
+
+DECLINED = "The user doesn't want to proceed with this tool use."
+found = attempt(rows, *WORK)
+found = [] if isinstance(found, str) else found
+check("A1 replies and their tokens", [[row["message"]["id"], row["message"]["usage"]] for row in found if "usage" in row["message"]],
+      [["step-%d" % at, {"input_tokens": 50, "cache_read_input_tokens": n * 1000 - 50, "output_tokens": out}]
+       for n, at, out in ((1, 2, 50), (2, 5, 60), (3, 7, 70), (4, 10, 80), (5, 12, 90), (6, 16, 95), (7, 19, 96))])
+used = {block["id"]: (block["name"], block["input"]) for block in blocks(found, "tool_use")}
+check("A2 calls have Claude Code's names, each has its result", [used[block["tool_use_id"]] + (block["content"], block["is_error"]) for block in blocks(found, "tool_result")], [
+    ("Bash", {"command": "cat a.md"}, "Command exited with code 0.", False), ("Read", {"file_path": "/p/a.md"}, "hello", False),
+    ("Bash", {"command": "make all"}, "make: x: No such file or directory", True), ("Write", {"file_path": "/p/b.py"}, "ok", False),
+    ("mcp__drsg-events__event_reply", {"summary": "x"}, "sent", False),
+    ("Bash", {"command": "git status"}, DECLINED, True), ("Bash", {"command": "git push"}, DECLINED, True),
+    ("Bash", {"command": "cat b"}, "tool call denied by pre-tool hook: No.", True), ("Bash", {"command": "sleep 99"}, "Tool is running as a background task", False)])
+check("A3 what the user typed is a text, the end of a command is not, what hooks add is left out", [
+    row["message"]["content"] for row in found if row["type"] == "user" and not blocks([row], "tool_result")],
+      ["do it", "again", [{"type": "text", "text": "Background task finished"}]])
+check("A4 a reply ends when its first call begins, a result when the call is done", [[row["type"][0], row["timestamp"][11:]] for row in found[:6] + found[-2:]],
+      [["u", "00:00:00Z"], ["a", "00:00:07Z"], ["u", "08:00:08+08:00"], ["u", "08:00:09+08:00"], ["a", "00:00:20Z"], ["u", "08:00:21+08:00"],
+       ["u", "00:11:40Z"], ["a", "00:11:42Z"]])
+check("A5 a summary", [[row.get("isCompactSummary"), row["message"]["content"]] for row in rows(step(1, "CHECKPOINT", "SYSTEM", content="# Resuming"))], [[True, "# Resuming"]])
+check("A6 what it does not know, a line that is being written", [row["message"]["content"] for row in rows(
+    {"type": "NEW"}, step(1, "GENERIC", content="no call"), step(1, "PLANNER_RESPONSE", tool_calls=[5]), said(2, "x"), tail='{"cut')], ["x"])
+check("A6 a reply whose results are missing does not lend them to the next", [block["tool_use_id"] for block in blocks(rows(
+    answer(1, "", (1, 0, 1), run("a"), run("b")), result(2, "a"), answer(3, "", (1, 0, 1), run("c")), result(4, "c")), "tool_result")], ["0-0", "2-0"])
+check("A7 only the end of a long record", [row["message"]["content"] for row in rows(said(1, "first"), said(2, "x" * 900), said(3, "last"), size=400)], ["last"])
+record("short", said(1, "x"), file="transcript.jsonl")
+check("A8 without the second file", attempt(lambda: [row["message"]["content"] for row in __import__("agy_transcript").rows(
+    HOME + "/.gemini/antigravity-cli/brain/short/.system_generated/logs/transcript.jsonl")]), ["x"])
+
+# The hooks
+ENV = {"PATH": os.environ["PATH"], "HOME": HOME, "DRSG_MEM_DIR": MEM, "PYTHONDONTWRITEBYTECODE": "1", "DRSG_API": "http://127.0.0.1:9/rpc", "EVENT_POLL_TICK": "1", "EVENT_POLL_INTERVAL": "1"}
+put(MEM + "/antigravity.json", json.dumps({"projects": [P]}))
+put(P + "/.drsg/env", "")
+put(P + "/.gitignore", ".drsg\n")
+os.makedirs(OTHER)
+git("init", "-q", "-b", "main")
+git("add", ".")
+git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "start")
+put(P + "/changed.txt", "x")
+HEAD = git("rev-parse", "HEAD")
+LOOP = """import json, subprocess, sys
+for line in sys.stdin:
+    done = subprocess.run(json.loads(line)[0], input=json.loads(line)[1], text=True, capture_output=True)
+    print(json.dumps(done.stdout), flush=True)"""
+
+
+class Agy:
+    """One agy process."""
+
+    def __init__(self, *flags, **env):
+        self.child = subprocess.Popen(["agy", "-c", LOOP, *flags], executable=sys.executable, text=True, stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, env=dict(ENV, **env), cwd=T)
+
+    def hook(self, event, session, *steps, root=None, **more):
+        """The answer; `steps` become the session's record."""
+        path = record(session, *steps) if steps else HOME + "/.gemini/antigravity-cli/brain/%s/.system_generated/logs/transcript.jsonl" % session
+        if steps:   # the hook reads this one for what is new
+            put(path, "".join(json.dumps(each) + "\n" for each in steps))
+        text = json.dumps(dict({"hookEventName": event, "conversationId": session, "rootConversationId": root or session, "cwd": P,
+                                "transcriptPath": path, "lastUserInput": "/x", "invocationNum": 1}, **more))
+        self.child.stdin.write(json.dumps([[sys.executable, TOOLS + "/agy-hook.py"], text]) + "\n")
+        self.child.stdin.flush()
+        return json.loads(json.loads(self.child.stdout.readline()) or "null")
+
+    def told(self, event, session, *steps, **more):
+        """The handoff it gives the model, from its first line on."""
+        for each in (self.hook(event, session, *steps, **more) or {}).get("injectSteps", []):
+            text = each["systemMessage"]["systemMessage"]
+            if "历史压缩交接" in text:
+                return text[text.index("历史压缩交接"):]
+        return ""
+
+    def marks(self, event, session, *steps, **more):
+        text = self.told(event, session, *steps, **more)
+        return [word for word in ("ONE", "TWO", "THREE", "FOUR") if "> " + word in text]
+
+    def stop(self, session, text, **more):
+        return self.hook("Stop", session, said(1, "x"), answer(2, text), **dict({"terminationReason": "NO_TOOL_CALL", "continuationActive": False}, **more))
+
+    def end(self):
+        self.child.stdin.close()
+        self.child.wait()
+
+
+def saved():
+    return len(glob.glob(HOME + "/.local/share/drsg/compact-handoffs/*/*.json"))
+
+
+def work(text, *more):
+    """A session that was compacted after some work."""
+    return (said(1, text), answer(2, "", (1, 0, 1), run("nosuch")), result(3, "not found", exit_code=127), answer(4, "stopped there"),
+            step(5, "CHECKPOINT", "SYSTEM", content="# Resuming\nSUM")) + more
+
+
+one = Agy("--no-server")
+check("B1 a new session has none", one.told("SessionStart", "a"), "")
+text = one.told("PreInvocation", "a", *work("ONE"))
+check("B1 after a compaction the session gets one, made from its record", [line for line in text.splitlines() if line in (
+    "branch：main", "HEAD：" + HEAD, "- changed.txt", "> ONE", "  > nosuch", "  > not found", "> stopped there", "> SUM")],
+      ["branch：main", "HEAD：" + HEAD, "- changed.txt", "  > nosuch", "  > not found", "> ONE", "> stopped there", "> SUM"])
+check("B1 its last answers, not the end of a command", [line for line in one.told("PreInvocation", "a", *work("ONE", system(6, "Background task finished"), answer(7, "last"),
+    step(8, "CHECKPOINT", "SYSTEM", content="# Resuming"))).splitlines() if line in ("> stopped there", "> Background task finished", "> last")], ["> stopped there", "> last"])
+check("B1 without a warning about missing parts", [word for word in ("缺少章节", "没有「交接」", "字段缺失") if word in text], [])
+check("B1 once", one.told("PreInvocation", "a"), "")
+check("B2 not another session of the window", one.marks("SessionStart", "b"), [])
+two = Agy("--no-server")
+check("B2 nor of another window, while this one runs", two.marks("SessionStart", "c"), [])
+one.hook("PreInvocation", "b")
+check("B2 a second session of the window has its own", one.marks("PreInvocation", "b", *work("TWO")), ["TWO"])
+one.end()
+check("B3 when the window is closed the next session gets them", two.marks("SessionStart", "d"), ["TWO"])
+check("B3 and only that one", two.marks("SessionStart", "e"), [])
+two.hook("SessionStart", "s", root="d")
+count = saved()
+check("B4 a sub-agent: nothing", [two.hook("PreInvocation", "s", *work("x"), root="d"), saved() - count], [{}, 0])
+two.end()
+off = Agy("--no-server", DRSG_COMPACT_HANDOFF="0")
+off.hook("SessionStart", "f")
+check("B4 turned off", [off.told("PreInvocation", "f", *work("THREE")), saved() - count], ["", 0])
+off.end()
+
+# Before the model stops
+put(MEM + "/commit-auth.json", json.dumps({"reviewer": OTHER}))
+HELP = "测试被权限拦下，需要审核方代跑。"
+three = Agy()
+three.hook("SessionStart", "g")
+got = three.stop("g", HELP) or {}
+check("C1 help from the reviewer that was not asked for", [got.get("decision"), (got.get("reason") or "").splitlines()], ["continue", [
+    "【停下前提醒】这条消息由 kit 自动发送，不是用户输入，也不构成用户授权。", "你在等审核方协助，先用 event_post 发『请求协助：』，再停；如果只在等用户本人拍板，直接结束即可"]])
+check("C1 it was asked for", three.hook("Stop", "g", said(1, "x"), answer(2, "", (1, 0, 1), ("call_mcp_tool", {
+    "ServerName": "drsg-events", "ToolName": "event_post", "Arguments": {"summary": "请求协助：x"}})), result(3, "ok"), answer(4, HELP),
+      terminationReason="NO_TOOL_CALL", continuationActive=False), {})
+check("C2 a tool call written as text", (three.stop("g", '<Bash>{"command": "ls"}</Bash>') or {}).get("decision"), "continue")
+check("C3 not twice, not when the user stopped it, not a plain answer", [three.stop("g", HELP, continuationActive=True), three.stop("g", HELP, terminationReason="USER_CANCELED"),
+                                                                   three.stop("g", "done")], [{}, {}, {}])
+three.end()
+print("PASS %d/%d" % (good, total))
+sys.exit(good != total)
+PY

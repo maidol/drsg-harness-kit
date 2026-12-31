@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""PostCompact in Codex: save a handoff made from the session record.
+"""After a compaction in Codex or Antigravity: save a handoff made from the session record.
 
 Codex shows a hook neither the summary (OpenAI's own is encrypted) nor a way to
-ask for one, so the facts are collected here. No model is called. The result has
+ask for one, and agy has no hook for it, so the facts are collected here. No model is called. The result has
 the sections of a Claude Code summary, and compact_handoff.py stores and
 delivers it like one: a session of either agent can pick it up.
 """
+import importlib
 import json
 import os
 import sys
@@ -47,7 +48,8 @@ def collect(rows):
                 said.append(content)
         for block in content if isinstance(content, list) else ():
             if block["type"] == "text" and block["text"].strip():
-                answers.append(block["text"])
+                if row["type"] == "assistant":
+                    answers.append(block["text"])
             elif block["type"] == "tool_use" and block["name"] == "TodoWrite":
                 steps = block["input"]["todos"]
             elif block["type"] == "tool_use":
@@ -111,7 +113,8 @@ def main():
     if data.get("agent_id") or os.environ.get("DRSG_COMPACT_HANDOFF", "1") != "1" or not data.get("transcript_path"):
         return
     project = compact_handoff.project_path()
-    data["compact_summary"] = summarize(codex_transcript.rows(data["transcript_path"]),
+    records = importlib.import_module(compact_handoff.READERS[os.environ["DRSG_HARNESS"]])
+    data["compact_summary"] = summarize(records.rows(data["transcript_path"]),
                                         compact_handoff.git_value(project, "branch", "--show-current"),
                                         compact_handoff.git_value(project, "rev-parse", "HEAD"))
     compact_handoff.write_record(data)

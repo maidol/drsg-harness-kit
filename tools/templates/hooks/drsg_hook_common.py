@@ -2,6 +2,7 @@
 """Helpers shared by the installed SessionStart and UserPromptSubmit hooks."""
 import contextlib
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -100,12 +101,12 @@ READ_ONLY = {"codex": ("Codex", CODEX_EVENTS), "dsh": ("dsh", DSH_EVENTS), "anti
 @contextlib.contextmanager
 def open_transcript(path):
     """The lines of a session record, as Claude Code writes them."""
-    if os.environ.get("DRSG_HARNESS") == "codex":
-        # From Codex this file always runs in the kit's own tools/templates/hooks.
+    reader = {"codex": "codex_transcript", "antigravity": "agy_transcript"}.get(os.environ.get("DRSG_HARNESS"))
+    if reader:
+        # From these this file always runs in the kit's own tools/templates/hooks.
         tools = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
         sys.path.insert(0, os.path.normpath(tools))
-        import codex_transcript
-        yield (json.dumps(row) for row in codex_transcript.rows(path))
+        yield (json.dumps(row) for row in importlib.import_module(reader).rows(path))
         return
     with open(path, encoding="utf-8", errors="replace") as stream:
         yield stream

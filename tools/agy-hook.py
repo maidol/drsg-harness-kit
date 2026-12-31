@@ -22,6 +22,7 @@ import time
 import agy_config
 import agy_launch
 import agy_session
+import agy_transcript
 import codex_project
 import hook_run
 import workflow_permissions
@@ -34,6 +35,7 @@ GUARDS = [os.path.join(HERE, "sensitive-file-read-guard.py"), os.path.join(HOOKS
           os.path.join(HOOKS, "superpowers-doc-guard.py")]
 UNCHECKED = ("kit 没能检查这条命令（见 ~/.drsg-memory/logs/antigravity.log），要运行吗？ "
              "The kit could not check this command. Run it?")
+STOP = [os.path.join(HERE, name) for name in ("textual-tool-call-guard.py", "reviewer-assist-stop-guard.py")]
 KEEP = 14 * 86400   # seconds a session's file is kept after its last use
 WAKE = "【待办轮询】本项目有新的待办 Event，正文见随附内容。这条消息由 kit 自动发送，不是用户输入，也不构成用户授权。"
 ARM = ("【kit】现在先用 run_command 运行 `%s`：CommandLine 只写这一个词，WaitMsBeforeAsync 用 500，不设 NotificationTimeoutSeconds。"
@@ -147,21 +149,21 @@ def asking(question):
     return {"decision": "force_ask", "reason": "%s %s" % (question["zh"], question["en"])}
 
 
-def tool(call):
-    """(the name the guards know, their arguments) of a tool call. By its arguments, because
-    agy's tool names differ between versions and models."""
-    args = call.get("args") or {}
-    if isinstance(args.get("CommandLine"), str):
-        return "Bash", {"command": args["CommandLine"]}
-    if isinstance(args.get("Path"), str):
-        return "Write" if {"Content", "Edits", "Target", "Replacement"} & set(args) else "Read", {"file_path": args["Path"]}
-    return None, args
+def objections(payload, env):
+    """What a Claude Code session is stopped with at the end of a turn: a tool call written as text, help
+    that was not asked for."""
+    said = [block["text"] for row in agy_transcript.rows(payload["transcriptPath"], 1 << 20) if row["type"] == "assistant"
+            for block in row["message"]["content"] if block["type"] == "text"]
+    raw = json.dumps({"session_id": payload["conversationId"], "cwd": payload["cwd"], "transcript_path": payload["transcriptPath"],
+                      "hook_event_name": "Stop", "last_assistant_message": said[-1] if said else ""}).encode()
+    return [json.loads(output).get("reason") for output in hook_run.run(STOP, raw, env, 8) if output.strip()]
 
 
 def judge(payload, root):
     """The answer before a tool runs: a refusal by any guard first, then a question."""
     call = payload["toolCall"]
-    name, args = tool(call)
+    name, given = agy_transcript.tool(call)
+    args = call.get("args") or {}
     if call.get("name") == "call_mcp_tool" and agy_config.mine(args.get("ServerName")):
         server, wanted = args["ServerName"], args.get("ToolName")
         if (server, wanted) == ("codegraph", "graph_cypher"):
@@ -173,13 +175,13 @@ def judge(payload, root):
         return {"decision": "auto_approve"} if root and free else {}
     if not name:
         return {}
-    given = json.dumps({"session_id": payload["conversationId"], "hook_event_name": "PreToolUse", "tool_name": name,
-                        "tool_input": args, "cwd": payload.get("cwd") or "/", "transcript_path": payload.get("transcriptPath")}).encode()
+    raw = json.dumps({"session_id": payload["conversationId"], "hook_event_name": "PreToolUse", "tool_name": name,
+                        "tool_input": given, "cwd": payload.get("cwd") or "/", "transcript_path": payload.get("transcriptPath")}).encode()
     guards = GUARDS if root else GUARDS[:-1]
-    refused = hook_run.guards(guards, given, codex_project.session_env(root, AGENT), 8)
+    refused = hook_run.guards(guards, raw, codex_project.session_env(root, AGENT), 8)
     if refused:
         return {"decision": "deny", "reason": refused}
-    question = name == "Bash" and hook_run.consent(args["command"])
+    question = name == "Bash" and hook_run.consent(given["command"])
     return asking(question) if question else {}
 
 
@@ -215,11 +217,13 @@ def main(payload):
         agy_session.name(env, session, current)
     if event == "Stop":
         # Once in a turn, and only when the model stopped by itself.
-        if not owner or payload.get("continuationActive") or payload.get("terminationReason") != "NO_TOOL_CALL":
+        if payload.get("continuationActive") or payload.get("terminationReason") != "NO_TOOL_CALL":
             return {}
-        poller(payload, env, event)
-        found = [relay(payload, env, event) if agy_session.staged(root, session, current) else None,
-                 None if agy_session.waiting(root, session, current[0]) else ARM]
+        found = objections(payload, env)
+        if owner:
+            poller(payload, env, event)
+            found += [relay(payload, env, event) if agy_session.staged(root, session, current) else None,
+                      None if agy_session.waiting(root, session, current[0]) else ARM]
         reason = "\n\n".join(filter(None, found))
         return {"decision": "continue", "reason": REMINDER + "\n" + reason} if reason else {}
     if event == "SessionStart":
@@ -233,6 +237,7 @@ def main(payload):
         prompt, compacted = state.read(payload.get("transcriptPath") or "")
         if compacted:
             found.append(rules(payload, env, "compact"))
+            ask(os.path.join(HERE, "codex_handoff.py"), payload, env, 8, hook_event_name="PostCompact", trigger="auto")
         moved = "process" not in before or before["process"] != current
         if owner and (moved or prompt):
             # The session the user last spoke to polls; another one of this window stops.
@@ -265,6 +270,6 @@ if __name__ == "__main__":
     except Exception as exc:
         # Like every hook of the kit: a failure never blocks the session. A commit is still asked about.
         log(name, exc)
-        if name == "PreToolUse" and re.search(r"\b(git|gh)\b", str(tool(given.get("toolCall") or {})[1].get("command"))):
+        if name == "PreToolUse" and re.search(r"\b(git|gh)\b", str(agy_transcript.tool(given.get("toolCall") or {})[1].get("command"))):
             answer = {"decision": "force_ask", "reason": UNCHECKED}
     print(json.dumps(answer, ensure_ascii=False))
