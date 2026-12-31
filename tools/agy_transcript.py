@@ -14,6 +14,8 @@ began. For the last reply of a turn it is not known; it keeps the time it began 
 import json
 import os
 import re
+import sqlite3
+import urllib.parse
 
 from codex_transcript import DECLINED, TAIL, assistant, user
 
@@ -98,3 +100,18 @@ def rows(path, tail=TAIL):
                 yield row
     if reply:
         yield reply
+
+
+def sessions():
+    """(record, directory, whether it is a sub-agent) of each session agy has a record of."""
+    home = os.path.join(os.path.expanduser("~"), ".gemini", "antigravity-cli")
+    known = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.join(home, "conversation_summaries.db")), uri=True)
+    try:
+        found = known.execute("SELECT conversation_id, workspace_uris, parent_conversation_id FROM conversation_summaries").fetchall()
+    finally:
+        known.close()
+    for session, places, parent in sorted(found):
+        path = os.path.join(home, "brain", session, ".system_generated", "logs", "transcript.jsonl")
+        places = json.loads(places or "[]")
+        if places and os.path.exists(path):
+            yield path, urllib.parse.unquote(urllib.parse.urlparse(places[0]).path), bool(parent)

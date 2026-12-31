@@ -42,7 +42,8 @@ class Daemon(BaseHTTPRequestHandler):
                 text = 'data: \nid: 0\nretry: 3000\n\ndata: {"id": %d, "result": "ü"}\n\n' % request["id"]
                 self.answer(text.encode(), Content_Type="text/event-stream", Mcp_Session_Id="m1")
             return
-        asked.append(query)
+        if "ended_at" not in str(request):   # agy_records.py writes at a time of its own
+            asked.append(query)
         result = {"nodes": [EVENT] if "NOTIFY" in query else [], "rows": [], "id": 1, "props_set": 1}
         if query == "MATCH (p:Project) RETURN p":
             result["nodes"] = [{"properties": {"path": PROJ}}]
@@ -361,7 +362,7 @@ except OSError as error:
     gone = repr(error)
 os.unlink = unlink
 check("H7 two sessions clean up at once", [gone, os.path.exists(MEM + "/antigravity/s-8.json")], [[MEM + "/antigravity/old.json"], True])
-check("H7 files of old sessions go", sorted(os.listdir(MEM + "/antigravity")), ["s-1.json", "s-2.json", "s-4.json", "s-7.json", "s-8.json"])
+check("H7 files of old sessions go", sorted(name for name in os.listdir(MEM + "/antigravity") if not name.endswith(".ended")), ["s-1.json", "s-2.json", "s-4.json", "s-7.json", "s-8.json"])
 check("H8 nothing was logged so far", logged(), [])
 check("H8 what is not understood is logged by its kind only", [one.raw("not json"), one.raw('{"hookEventName": "Stop"}'), one.hook("SessionStart", session="../x"), logged()],
       [{}, {}, [], ["?: JSONDecodeError", "Stop: KeyError", "SessionStart: ValueError"]])

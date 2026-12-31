@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""会话效率复盘：从 Claude Code、Codex 或 dsh 的会话记录里统计「为什么慢」。
+"""会话效率复盘：从 Claude Code、Codex、dsh 或 Antigravity 的会话记录里统计「为什么慢」。
 
 用法:
   retro.py --project <目录名的 glob> [--since ISO|epoch] [--until ISO|epoch]
-  retro.py --agent codex|dsh --project <项目绝对路径> [--since …] [--until …]
+  retro.py --agent codex|dsh|antigravity --project <项目绝对路径> [--since …] [--until …]
 
   --project 匹配 ~/.claude/projects/ 下的目录名，例如 '-data-projects-sub2api*'
             （项目路径里的 / 和 . 都换成 -；worktree 会带 --claude-worktrees-<名>）。
   主会话 = 目录下的 *.jsonl；子代理 = */subagents/*.jsonl。
   Codex 的记录按日期存放，按记录开头的工作目录挑选，子目录里开的会话也算；
-  先由 codex_transcript.py 换算成同样的行。dsh 也这样挑选，由 dsh_transcript.py 换算。
+  先由 codex_transcript.py 换算成同样的行。dsh 也这样挑选，由 dsh_transcript.py 换算；
+  Antigravity（agy）按它自己的会话目录表挑选，由 agy_transcript.py 换算。
 
 只读 transcript，不写任何东西。口径见同目录 SKILL.md。
 """
@@ -68,6 +69,16 @@ def dsh_files(reader, project):
         about = reader.about(path)
         if (os.path.realpath(about.get('cwd') or '/') + '/').startswith(project + '/'):
             (subs if about.get('origin') == 'subagent' else mains).append(path)
+    return mains, subs
+
+
+def agy_files(reader, project):
+    """（主会话文件，子代理文件）。"""
+    project = os.path.realpath(os.path.expanduser(project))
+    mains, subs = [], []
+    for path, directory, below in reader.sessions():
+        if (os.path.realpath(directory) + '/').startswith(project + '/'):
+            (subs if below else mains).append(path)
     return mains, subs
 
 
@@ -175,7 +186,7 @@ def analyse(rows):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--agent', choices=('claude', 'codex', 'dsh'), default='claude')
+    ap.add_argument('--agent', choices=('claude', 'codex', 'dsh', 'antigravity'), default='claude')
     ap.add_argument('--project', required=True)
     ap.add_argument('--since')
     ap.add_argument('--until')
@@ -191,6 +202,10 @@ def main():
         reader = reader_of('dsh')
         base, read = 'dsh 会话，项目 ', reader.read
         mains, subs = dsh_files(reader, a.project)
+    elif a.agent == 'antigravity':
+        reader = reader_of('agy')
+        base, read = 'Antigravity 会话，项目 ', lambda path: reader.rows(path, sys.maxsize)
+        mains, subs = agy_files(reader, a.project)
     else:
         mains = glob.glob(base + a.project + '/*.jsonl')
         subs = glob.glob(base + a.project + '/*/subagents/*.jsonl')

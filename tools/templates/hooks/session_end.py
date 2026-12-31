@@ -244,7 +244,7 @@ def main():
     sid = data.get("session_id", "")
     if not sid:
         return
-    props = {"ended_at": int(time.time())}
+    props = {"ended_at": data.get("ended_at") or int(time.time())}   # agy: written down later, agy_records.py
 
     # L1 structural mining (best-effort).
     try:

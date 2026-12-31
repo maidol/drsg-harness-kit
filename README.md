@@ -625,6 +625,11 @@ Turn it off with `./setup.sh --project /path/to/project --no-antigravity`; the l
 - The window of `agy` shows nothing a hook says to you. So the model begins its answer with what you should know, such as open Events; not with `agy -p`, whose output stays clean.
 - After a compaction the session gets a handoff that the kit makes from its record: the documents it worked with, errors that were not solved, your last messages, its last two answers. When the window is closed, the next session of the same lane gets it, also one of Claude Code or Codex. It is made when the session goes on after the compaction; one you compact and then close leaves none.
 - When the model stops, the kit makes it go on once in the cases it does so in Claude Code: a tool call written as text, or help from the reviewer that it speaks of but did not ask for.
+- When a window is closed, what its sessions did — files, commands, tool failures — is written to the memory, as at the end of a Claude Code session. A window that receives Events does it at once, any other when the next session begins. The retrospective reads agy's records, too:
+
+  ```bash
+  python3 ~/.claude/skills/agent-efficiency-retro/retro.py --agent antigravity --project /path/to/project
+  ```
 - Before a tool runs, the guards of Claude Code refuse to read credential files, to run a command with a secret in it, and to write into the reviewer's repository outside its archive. The first two hold in every directory, the third in the projects you turned on. What a script of `run_workflow` does is not checked.
 - `git commit`, `git push`, `gh pr create` and `graph_cypher` queries ask you first, in every directory and for sub-agents too:
 

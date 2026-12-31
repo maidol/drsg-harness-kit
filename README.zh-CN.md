@@ -416,6 +416,11 @@ cd /path/to/project && agy
 - `agy` 的窗口不显示钩子给用户的话，所以由模型在回答开头转告，例如有哪些没关的 Event；`agy -p` 不转告，输出保持干净。
 - 压缩之后，会话会收到 kit 从会话记录整理的交接：用过的文档、没解决的报错、你最近说的话、它最后两条回答。窗口关掉后，由同一车道的下一个会话接手，Claude Code 和 Codex 的会话也算。交接在压缩后会话继续时才写；压缩完直接关掉窗口就没有。
 - 模型停下时，遇到和 Claude Code 里一样的情况，kit 让它继续一次：把工具调用写成了文字，或者说要审核方帮忙却没有发出请求。
+- 窗口关掉后，其中各会话改过的文件、跑过的命令、工具报错记进记忆，和 Claude Code 会话结束时一样。能接 Event 的窗口立刻记，其他窗口等下一个会话开始时补记。效率复盘也能读 agy 的记录：
+
+  ```bash
+  python3 ~/.claude/skills/agent-efficiency-retro/retro.py --agent antigravity --project /path/to/project
+  ```
 - 工具运行前，和 Claude Code 里相同的守卫会拦下：读凭据文件、命令里带密钥、往审核方仓库的归档目录以外写文件。前两项在所有目录生效，第三项只限开启了的项目。`run_workflow` 的脚本做了什么不检查。
 - 运行 `git commit`、`git push`、`gh pr create` 和 `graph_cypher` 查询之前先问你，所有目录、包括子 agent 都一样：
 

@@ -28,6 +28,14 @@ def _stat(pid):
     return int(fields[19]), int(fields[1])
 
 
+def runs(pid, began):
+    """Whether the process with this start time is still there."""
+    try:
+        return _stat(pid)[0] == began
+    except OSError:
+        return False
+
+
 def process():
     """([pid, start time], arguments) of the agy process this runs in; None and [] without one."""
     pid = os.getppid()

@@ -21,6 +21,7 @@ import time
 
 import agy_config
 import agy_launch
+import agy_records
 import agy_session
 import agy_transcript
 import codex_project
@@ -213,6 +214,7 @@ def main(payload):
     if not root or below:
         return {}
     env, state, found = codex_project.session_env(root, AGENT), State(session), []
+    where = {"cwd": payload["cwd"], "record": payload.get("transcriptPath")}   # for agy_records.py, when the window is closed
     if owner:
         agy_session.name(env, session, current)
     if event == "Stop":
@@ -228,8 +230,9 @@ def main(payload):
         return {"decision": "continue", "reason": REMINDER + "\n" + reason} if reason else {}
     if event == "SessionStart":
         found += [rules(payload, env, "startup"), briefing(payload, env, "startup")]
-        state.data["process"] = current
+        state.data.update(where, process=current)
         state.save()
+        agy_records.start()
         if owner:
             poller(payload, env, event)
     elif event == "PreInvocation":
@@ -243,7 +246,8 @@ def main(payload):
             # The session the user last spoke to polls; another one of this window stops.
             poller(payload, env, "UserPromptSubmit")
         if moved:
-            state.data["process"] = current
+            state.data.update(where, process=current)
+            agy_records.start()
             found.append(briefing(payload, env, "resume"))
         elif compacted:
             found.append((briefing(payload, env, "compact")[0], None))

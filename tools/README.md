@@ -153,6 +153,9 @@ lane menu of `codex_launch.py`.
 Codex. `codex_handoff.py` makes the handoff of both. agy has no event for a compaction, so `agy-hook.py` runs it when it sees
 the compaction in the record, before the next call of the model.
 
+`agy_records.py` gives `session_end.py` the record of every session whose window is closed, because agy has no event for the end
+of a session. The poller runs it when its window closes, and each session that begins runs it for the others.
+
 To see whether the configuration is current:
 
 ```bash

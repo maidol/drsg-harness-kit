@@ -693,6 +693,8 @@ def poll(project, state, sid, owner=None):
             release(state, sid, pid, start)
             if agy:
                 agy_module().ring(project, sid, pid)
+                import agy_records
+                agy_records.start()
             diagnostic(state, "poll_owner_gone", sid, pid)
             return 0
         raw_seen = read_json(seen_path, [])

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # What the kit reads from the session records of Antigravity (agy): agy_transcript.py, the
-# handoff after a compaction, the checks at the end of a turn. The steps have the form agy
-# 1.6.7 writes. Processes named agy run the hooks; there is no memory daemon. The last
-# line is "PASS n/n".
+# handoff after a compaction, the checks at the end of a turn, agy_records.py when a window
+# is closed, and the retrospective. The steps have the form agy 1.6.7 writes. Processes
+# named agy run the hooks; a memory daemon answers in the last parts only. The last line
+# is "PASS n/n".
 set -u
 unset CLAUDE_CONFIG_DIR CLAUDE_PROJECT_DIR DRSG_MEM_DIR DRSG_HARNESS DRSG_EVENT_LANES DRSG_AGENT_SESSION CLAUDECODE EVENT_POLL_OWNER_PID XDG_DATA_HOME
 unset DRSG_COMPACT_HANDOFF DRSG_COMPACT_HANDOFF_TTL_HOURS
@@ -10,7 +11,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 TOOLS="$(cd "${TOOLS:-$HERE/../tools}" && pwd)" T="$(cd "$T" && pwd -P)" PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
-import glob, json, os, subprocess, sys
+import glob, json, os, sqlite3, subprocess, sys, threading, time, uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 T, TOOLS = os.environ["T"], os.environ["TOOLS"]
 P, OTHER, HOME, MEM = T + "/proj", T + "/reviewer", T + "/home", T + "/mem"
@@ -240,6 +242,91 @@ check("C2 a tool call written as text", (three.stop("g", '<Bash>{"command": "ls"
 check("C3 not twice, not when the user stopped it, not a plain answer", [three.stop("g", HELP, continuationActive=True), three.stop("g", HELP, terminationReason="USER_CANCELED"),
                                                                    three.stop("g", "done")], [{}, {}, {}])
 three.end()
+
+# What is written down when a window is closed
+noted = []
+
+
+class Daemon(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        given = request.get("params") or {}
+        if "ended_at" in (given.get("set") or {}):
+            noted.append((given["key"], given["set"]))
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"nodes": [], "rows": [], "id": 1, "props_set": 1}}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def within(wanted, seconds=8):
+    """The sessions noted, after waiting for as many as `wanted`; for 0, after a while to see that nothing comes."""
+    end = time.time() + (seconds if wanted else 1)
+    while time.time() < end and (not wanted or len(noted) < wanted):
+        time.sleep(0.05)
+    return sorted(name for name, _ in noted)
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Daemon)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+ENV["DRSG_API"] = "http://127.0.0.1:%d/rpc" % server.server_port
+ENV["DRSG_TOKEN"] = uuid.uuid4().hex
+for path in glob.glob(MEM + "/antigravity/*"):
+    os.unlink(path)
+window = Agy()
+window.hook("SessionStart", "h", *WORK)
+os.utime(record("h", *WORK), (1000000000, 1000000000))
+other = Agy()
+other.hook("SessionStart", "i", said(1, "x"))
+check("D1 nothing while the window is open", within(0), [])
+window.end()
+other.hook("SessionStart", "j", said(1, "x"))
+check("D1 closed: the next session writes it down", [within(1), noted and {name: noted[0][1].get(name) for name in (
+    "ended_at", "files_touched", "commands_run", "tool_calls", "tool_errors", "tool_rejected")}], [["h"], {
+        "ended_at": 1000000000, "files_touched": "a.md×1,b.py×1", "commands_run": "cat a.md×1,make all×1,git status×1,git push×1",
+        "tool_calls": 9, "tool_errors": 2, "tool_rejected": 2}])
+other.hook("SessionStart", "k", said(1, "x"))
+check("D1 once", within(0), ["h"])
+del noted[:]
+owner = Agy("--no-server")
+owner.hook("SessionStart", "h", *WORK)
+owner.hook("SessionStart", "m", said(1, "x"))
+owner.end()
+check("D2 a window that receives Events: at once, each of its sessions, also one that was written down before", within(2), ["h", "m"])
+del noted[:]
+put(MEM + "/antigravity.json", json.dumps({"projects": []}))
+other.end()
+subprocess.run([sys.executable, TOOLS + "/agy_records.py"], env=ENV)
+check("D3 not after the project was turned off", within(0), [])
+put(MEM + "/antigravity.json", json.dumps({"projects": [P]}))
+for each in [subprocess.Popen([sys.executable, TOOLS + "/agy_records.py"], env=ENV) for _ in range(5)]:
+    each.wait()
+check("D3 on again: every session once, though several write at a time", [within(3), within(0)], [["i", "j", "k"]] * 2)
+server.shutdown()
+server.server_close()
+
+# The retrospective
+known = sqlite3.connect(HOME + "/.gemini/antigravity-cli/conversation_summaries.db")
+known.execute("CREATE TABLE conversation_summaries (conversation_id text, workspace_uris text, parent_conversation_id text)")
+for name, directory, parent, steps in (("main", P + "/sub%20%C3%A9", "", WORK), ("below", P, "main", [answer(1, "", (1, 0, 1), run("ls")), result(2, "")]),
+                                       ("elsewhere", P + "-2", "", WORK), ("gone", P, "", None)):
+    known.execute("INSERT INTO conversation_summaries VALUES (?, ?, ?)", (name, json.dumps(["file://" + directory]), parent))
+    if steps:
+        record(name, *steps)
+known.commit()
+known.close()
+done = subprocess.run([sys.executable, TOOLS + "/../skills/agent-efficiency-retro/retro.py", "--agent", "antigravity", "--project", P], env=ENV, text=True, capture_output=True)
+lines = done.stdout.splitlines()
+check("E1 the project's sessions, a sub-agent's apart", [line for line in lines if line.startswith(("# 范围", "主会话 ", "分布"))], [
+    "# 范围 12-31 00:00 → 12-31 00:11 UTC，主会话文件 1，子代理文件 1", "主会话 9 次，子代理 1 次，合计 10",
+    "分布: Bash 7, Read 1, Write 1, mcp__drsg-events__event_reply 1"])
+check("E1 replies with several calls, and the time of a reply up to its first call", [line for line in lines if line.startswith(("带工具的回复", "全部轮次"))], [
+    "带工具的回复 6 次，其中一次发起多个调用的 3 次（50%）", "全部轮次 n=7，prompt 中位 4k，最大 7k；模型轮次累计 1 分"])
+check("E1 waiting for the user", [line for line in lines if line.endswith("分") and "次，合计" in line], ["1 次，合计 10 分"])
 print("PASS %d/%d" % (good, total))
 sys.exit(good != total)
 PY
