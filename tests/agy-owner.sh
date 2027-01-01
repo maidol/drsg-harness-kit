@@ -280,6 +280,46 @@ try:
     events.clear()
     four = Window()
     check("W8 a session taken up in a new window polls again", [four.call(), until(lambda: owner() == ("a", four.pid))], [["brief", "wait"], True])
+    # W10: the opening line of agy_launch.py
+    four.end()
+    until(lambda: pollers() == [])
+    opening, hint = "kit-opening", "【kit】%s：你说第一句话之后，本窗口才开始接 Event。要一打开就接，用 AGY_WAIT=1 agy 启动。"
+    events["evt-old"] = {"external_key": "evt-old", "labels": ["Event"], "properties": {"status": "open", "kind": "notice", "from_project": "sender",
+                                                                                          "summary": "SUMMARY-evt-old", "created_at": 1}}
+    five = Window()
+    begun = five.hook("SessionStart", "o", lastUserInput=opening)["injectSteps"]
+    got = five.hook("PreInvocation", "o", invocationNum=0, lastUserInput=opening)
+    shown = got["injectSteps"][-1].get("errorMessage", {}).get("userMessage", "") if got else ""
+    check("W10 the model is not called for it, and not asked to pass anything on", [got.get("terminationBehavior"), len(begun), ["用户还没看到" in str(step) for step in begun + got["injectSteps"]]],
+          ["terminate", 1, [False] * 3])
+    check("W10 the window shows the lane and the open Events itself", [shown.partition("\n")[0], "SUMMARY-evt-old  <evt-old>" in shown, "轮询器" in shown], [hint % "默认车道", True, False])
+    check("W10 the model is told later that the line is done with", "不用回答" in got["injectSteps"][0].get("systemMessage", {}).get("systemMessage", ""), True)
+    check("W10 the turn ends, and the lane stays free", [five.stop("o", terminationReason="TERMINAL_CUSTOM_HOOK"), pollers(), owner()], [None, [], None])
+    texts = five.says("o")
+    check("W10 with the first message it waits and has the lane", ["wait" in texts, until(lambda: owner() == ("o", five.pid))], [True, True])
+    five.wait("o")
+    if "evt-old" not in texts:   # the poller was slower than the hook: it wakes the session
+        until(lambda: not five.waits()[0])
+        texts += five.call("o")
+    check("W10 it is told once of what was open before", [texts.count("evt-old"), five.call("o").count("evt-old")], [1, 0])
+    five.end()
+    until(lambda: pollers() == [])
+    six = Window(DRSG_EVENT_LANES="sender")
+    got = six.hook("PreInvocation", "o", invocationNum=0, lastUserInput=opening)
+    check("W10 a session taken up again: the same, with its memory", [got.get("terminationBehavior"), told([step.get("systemMessage", {}).get("systemMessage", "") for step in got["injectSteps"]]),
+          got["injectSteps"][-1].get("errorMessage", {}).get("userMessage", "").splitlines()[:1], pollers()], ["terminate", ["brief"], [hint % "车道 sender"], []])
+    six.end()
+    events.clear()
+    seven = Window(AGY_WAIT="1")
+    seven.hook("SessionStart", "p", lastUserInput=opening)
+    polls, got = until(lambda: owner() == ("p", seven.pid)), seven.hook("PreInvocation", "p", invocationNum=0, lastUserInput=opening)
+    check("W10 AGY_WAIT=1: the model is called and waits at once", [polls, got.get("terminationBehavior"), told([step.get("systemMessage", {}).get("systemMessage", "") for step in got["injectSteps"]])],
+          [True, None, ["wait"]])
+    seven.end()
+    until(lambda: pollers() == [])
+    four = Window()
+    four.call()
+    until(lambda: owner() == ("a", four.pid))
     # W9: the one authorized commit
     for args in (("init", "-q", "-b", "main"), ("config", "user.name", "Test"), ("config", "user.email", "test@example.invalid"), ("commit", "-q", "--allow-empty", "-m", "first")):
         git(*args)

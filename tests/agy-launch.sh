@@ -45,7 +45,7 @@ put(OTHER + "/.drsg/lanes", "alpha\n")
 STATUS = {"statusLine": {"type": "command", "command": "python3 %s/agy_session.py" % TOOLS, "stack_with_default": True}}
 QUOTA = {"statusLine": dict(STATUS["statusLine"], command=STATUS["statusLine"]["command"] + " quota")}
 LINE = json.dumps(dict(QUOTA, usageIndicators=["context"]))
-OWN, OPEN = ["--no-server"], ["-i", "接待办（由 kit 自动发送）"]
+OWN, OPEN = ["--no-server"], ["-i", "kit-opening"]
 SHOWN = ["--settings", LINE]
 
 

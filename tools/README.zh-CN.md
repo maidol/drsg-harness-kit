@@ -74,7 +74,7 @@ python3 ~/.drsg-memory/tools/dsh_config.py check
 `agy` 自己只能从配置文件里取令牌。`agy-mcp.py events` 是 Event 工具的服务：`agy` 为一个窗口只起一个，每次调用时说明是哪个会话。
 
 `agy_session.py` 判断一次钩子或调用属于哪个会话、能不能负责 Event（窗口带 `--no-server`），和 dsh 一样用
-`DRSG_AGENT_SESSION` 传下去。钩子启动 `event-poller.py`，它像在 Codex 里那样脱离会话。要唤醒会话时，它删掉项目里的
+`DRSG_AGENT_SESSION` 传下去。用户说第一句话时（`AGY_WAIT=1` 时一打开就）由钩子启动 `event-poller.py`，它像在 Codex 里那样脱离会话。要唤醒会话时，它删掉项目里的
 `.drsg/agy-wait.<会话 id>.<pid>`：模型按提示运行 `drsg-events-wait`，钩子把它换成一个等这个文件消失的循环；后台命令一结束，
 `agy` 就开始新一轮。轮询器在沙箱外运行，`agy` 可能把命令放进沙箱，里面看不到记忆服务和别的进程。Event 正文由
 `event-wake-relay.py` 在下一次调用模型之前送到。`agy_session.py` 单独运行时输出状态行里的车道，带 `quota` 参数时加上 5 小时额度和周额度的剩余。

@@ -140,7 +140,7 @@ passes MCP messages from stdin to the memory daemon and adds the token, which `a
 `agy-mcp.py events` is the Event server; `agy` runs one for all sessions of a window and names the session in each call.
 
 `agy_session.py` says which session a hook or a call belongs to and whether it may own Events (a window with `--no-server`), and
-passes that on in `DRSG_AGENT_SESSION`, as for dsh. The hook starts `event-poller.py`, which detaches as in Codex. To wake the
+passes that on in `DRSG_AGENT_SESSION`, as for dsh. With the first message of the user, or at once with `AGY_WAIT=1`, the hook starts `event-poller.py`, which detaches as in Codex. To wake the
 session it removes `.drsg/agy-wait.<session id>.<pid>` in the project: the model was told to run `drsg-events-wait`, the hook put
 a loop that waits for that file in its place, and `agy` begins a turn when a background command ends. The poller stays outside
 the sandbox `agy` may run commands in, where neither the daemon nor other processes can be seen. The text of the Events comes

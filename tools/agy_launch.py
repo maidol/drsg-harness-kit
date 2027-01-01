@@ -4,8 +4,9 @@ shell function in agy-shell.sh.
 
 In a project that uses the kit from agy, a window gets --no-server (only such a session
 may own Events), the lane menu, the lane and the usage in the status line, and an opening
-line: the hooks of agy begin with the first message, and the model has to start the command
-that waits for Events. Everything else runs as typed. This process becomes agy (exec).
+line: the hooks of agy begin with the first message. With AGY_WAIT=1 the model answers it and
+starts the command that waits for Events; otherwise agy-hook.py does, without the model.
+Everything else runs as typed. This process becomes agy (exec).
 """
 import json
 import os
@@ -18,7 +19,7 @@ import codex_launch
 import codex_project
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OPENING = "接待办（由 kit 自动发送）"
+OPENING = "kit-opening"   # one plain word: for anything longer agy has a small model make up a title
 # agy 1.6 options that take a value; any other option counts as a switch.
 VALUES = {"add-dir", "agent", "conversation", "resume", "r", "effort", "hub-port", "input-format", "json-schema", "log-file", "mode",
           "model", "output-format", "p", "print", "prompt", "print-timeout", "project", "i", "prompt-interactive", "settings"}

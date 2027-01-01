@@ -306,7 +306,7 @@ check("H3 after a compaction the memory is there again, and nothing to pass on",
 check("H3 once", one.hook("PreInvocation", prompt=PROMPT), [])
 record("USER_INPUT")
 del asked[:]
-OPENED = one.hook("PreInvocation", prompt="接待办（由 kit 自动发送）")
+OPENED = one.hook("PreInvocation", prompt="kit-opening")
 check("H3 the opening line of agy_launch.py is no prompt: what it is for", [len(OPENED), "".join(OPENED)[:30], asked], [1, "这一轮由 kit 的开场消息开始，不是用户输入。启动等待命令", []])
 record("USER_INPUT")
 check("H3 a command is no prompt", [one.hook("PreInvocation", prompt="/compact"), asked], [[], []])

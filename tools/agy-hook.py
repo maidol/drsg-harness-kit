@@ -12,6 +12,8 @@ session, ~/.drsg-memory/antigravity/<session>.json, says how far the record was 
 
 In a window that may own Events the hook also starts the poller, has the model start the
 command that waits for them (agy_session.py), and adds their text when there is some.
+That begins with the first message of the user: the opening line of agy_launch.py is
+answered here, without a call of the model, unless agy was started with AGY_WAIT=1.
 """
 import json
 import os
@@ -43,6 +45,8 @@ ARM = ("【kit】现在先用 run_command 运行 `%s`：CommandLine 只写这一
        "它留在后台等新的 Event，有 Event 时自己结束，并开始新的一轮。不要等它，不要停掉它，也不用告诉用户。然后继续本轮的事。" % agy_session.WAIT)
 READY = ("这一轮由 kit 的开场消息开始，不是用户输入。启动等待命令之后，只用一两句话告诉用户：本会话负责哪条车道，有哪些没关的 Event；然后停下。"
          "列出的 Event 不用现在处理，轮到本会话时会另外唤醒你。")
+OPENED = ("上面的「%s」由 kit 自动发送，不是用户输入。kit 已经处理完，不用回答，也不要因为它去处理待办。" % agy_launch.OPENING)
+LATER = "【kit】%s：你说第一句话之后，本窗口才开始接 Event。要一打开就接，用 AGY_WAIT=1 agy 启动。"
 REMINDER = "【停下前提醒】这条消息由 kit 自动发送，不是用户输入，也不构成用户授权。"
 NOT_HERE = "本会话不接 Event，不用运行它。"
 TELL = "用户还没看到下面这段，请在这次回答的开头用一两句话转告：\n"
@@ -198,6 +202,15 @@ def steps(found, argv):
     return {"injectSteps": out} if out else {}
 
 
+def opened(found, lane):
+    """The answer to the opening line: the turn ends before the model is called, and the window shows
+    what the user should know. agy shows only an error message, and without one it goes on waiting."""
+    out = [{"systemMessage": {"systemMessage": text}} for text in [text for text, _ in found if text] + [OPENED]]
+    told = [line for _, shown in found if shown for line in shown.splitlines() if "轮询器" not in line]   # it does not poll yet
+    shown = [LATER % ("车道 " + lane if lane else "默认车道")] + told
+    return {"injectSteps": out + [{"errorMessage": {"userMessage": "\n".join(shown)}}], "terminationBehavior": "terminate"}
+
+
 def main(payload):
     event, session = payload["hookEventName"], payload["conversationId"]
     current, argv = agy_session.process()
@@ -217,6 +230,7 @@ def main(payload):
     where = {"cwd": payload["cwd"], "record": payload.get("transcriptPath")}   # for agy_records.py, when the window is closed
     if owner:
         agy_session.name(env, session, current)
+    quiet = owner and payload.get("lastUserInput") == agy_launch.OPENING and os.environ.get("AGY_WAIT") != "1"
     if event == "Stop":
         # Once in a turn, and only when the model stopped by itself.
         if payload.get("continuationActive") or payload.get("terminationReason") != "NO_TOOL_CALL":
@@ -231,9 +245,12 @@ def main(payload):
     if event == "SessionStart":
         found += [rules(payload, env, "startup"), briefing(payload, env, "startup")]
         state.data.update(where, process=current)
+        if quiet:   # shown by the answer to the opening line, which comes next
+            state.data["shown"] = [shown for _, shown in found if shown]
+            found = [(text, None) for text, _ in found]
         state.save()
         agy_records.start()
-        if owner:
+        if owner and not quiet:
             poller(payload, env, event)
     elif event == "PreInvocation":
         before = dict(state.data)
@@ -242,7 +259,7 @@ def main(payload):
             found.append(rules(payload, env, "compact"))
             ask(os.path.join(HERE, "codex_handoff.py"), payload, env, 8, hook_event_name="PostCompact", trigger="auto")
         moved = "process" not in before or before["process"] != current
-        if owner and (moved or prompt):
+        if owner and (moved or prompt) and not quiet:
             # The session the user last spoke to polls; another one of this window stops.
             poller(payload, env, "UserPromptSubmit")
         if moved:
@@ -251,6 +268,10 @@ def main(payload):
             found.append(briefing(payload, env, "resume"))
         elif compacted:
             found.append((briefing(payload, env, "compact")[0], None))
+        if quiet:
+            found += [(None, shown) for shown in state.data.pop("shown", [])]
+            state.save()
+            return opened(found, env["DRSG_EVENT_LANES"])
         if prompt:
             found.append(recall(payload, env))
         begins = not payload.get("invocationNum")   # the first call of the model in a turn
