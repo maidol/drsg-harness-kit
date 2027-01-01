@@ -6,7 +6,8 @@ one (event.py, NAMED). agy cannot be woken from outside its sandbox: the session
 background command that waits for a file of the project to go away, and agy begins a new
 turn when a command ends. The poller, which runs outside, removes that file.
 
-Run as a program it is the status line of agy: it prints the Event lane of the window.
+Run as a program it is the status line of agy: it prints the Event lane of the window and,
+with the argument `weekly`, what is left of the weekly quota.
 """
 import glob
 import hashlib
@@ -136,8 +137,32 @@ def label(state):
     return "lane:" + ((lanes(current) or "default") if owner(argv) else "只读")
 
 
-if __name__ == "__main__":
+def weekly(state):
+    """What is left of the weekly quota and when it is reset; agy draws only the quota the model is using."""
+    using = state["model"]["quota_bucket"]
+    name = using.rpartition("-")[0] + "-weekly"
+    if using == name:
+        return ""
+    bucket = state["quota"][name]
+    seconds = int(bucket["reset_in_seconds"])
+    size, unit = next(pair for pair in ((86400, "d"), (3600, "h"), (60, "m")) if seconds >= pair[0] or pair[1] == "m")
+    return "周额度 %.0f%%(%d%s)" % (bucket["remaining_fraction"] * 100, seconds // size, unit)
+
+
+def line(text, more):
+    """The status line for what agy says about itself."""
     try:
-        print(label(json.load(sys.stdin)))
+        state = json.loads(text)
+        parts = [label(state)]
     except Exception:
-        print("lane:?")
+        return "lane:?"
+    if more:
+        try:
+            parts.append(weekly(state))
+        except Exception:
+            pass   # not known yet, or agy has no such quota
+    return " · ".join(filter(None, parts))
+
+
+if __name__ == "__main__":
+    print(line(sys.stdin.read(), "weekly" in sys.argv[1:]))

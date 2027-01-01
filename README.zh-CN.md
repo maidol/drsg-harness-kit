@@ -444,7 +444,7 @@ cd /path/to/project && agy
 
   `~/.bashrc` 把 `agy` 定义成 shell 函数，补上 `--no-server`、状态行里的车道和用量；没写提示词时再补开场消息 `接待办（由 kit 自动发送）`，因为 `agy` 的钩子从第一句话开始才运行。模型用一两句话回答它，这会调用一次模型。你自己配了状态行，或命令行里写了 `--settings` 时，kit 不改，也就不显示车道和用量。`agy -p`、`agy mcp` 这类子命令、`--hub`、`--server`、`--remote-agent` 和其他目录都原样运行。不想要这个函数，把 `~/.bashrc` 里那行注释掉，再用 `agy --no-server` 启动并自己发第一句话。
 
-  用量由 `agy` 自己画：模型名后面的 `▂ 24%(2h)` 是这个模型所用额度的**剩余**比例和距离重置的时间；状态行上方的 `ctx 42%` 是上下文的**已用**比例。`/usage` 列出全部额度，包括周额度。想自己选，用 `/config` 里的 **Usage Indicators**；`~/.gemini/antigravity-cli/settings.json` 里有了 `usageIndicators`，kit 就不再改，写成 `[]` 是全部不显示。
+  用量由 `agy` 自己画：模型名后面的 `▂ 24%(2h)` 是这个模型所用额度的**剩余**比例和距离重置的时间；状态行上方的 `ctx 42%` 是上下文的**已用**比例。`agy` 不画周额度，由 kit 补在车道后面：`lane:default · 周额度 77%(6d)`，同样是**剩余**比例。`/usage` 列出全部额度。想自己选，用 `/config` 里的 **Usage Indicators**；`~/.gemini/antigravity-cli/settings.json` 里有了 `usageIndicators`，kit 就不再改，写成 `[]` 是全部不显示。其中有 `quota` 时才显示周额度，下次启动生效。
 
   来了新 Event，空闲的会话自己开始新一轮；正在干活的会话在下一步收到正文。处理完用 `event_done` 关闭。一个窗口里换着用几个会话时，由你最后说过话的那个接。连在共享 `agy server` 上的窗口、`agy -p`、桌面版和 IDE 只能看。
 - 这样的会话在任务列表里有一条后台命令 `: waits for Events; …`。等待时不耗模型；它一结束会话就醒来，模型会再启动一条。你把它停掉的话，下一轮结束时模型会重新启动它。
