@@ -134,7 +134,9 @@ check("L9 the status line names the lanes", [line("--no-server"), line("--no-ser
 def quotas(quota, using="gemini-5h", cwd=P):
     """The status line with the quotas, for what agy says about them."""
     state = {"cwd": cwd, "model": using and {"quota_bucket": using}, "quota": quota}
-    return subprocess.run([sys.executable, TOOLS + "/agy_session.py", "quota"], input=json.dumps(state), text=True, capture_output=True, env=ENV).stdout
+    under = "import subprocess, sys; subprocess.run(sys.argv[1:])"   # an agy of its own, whatever the tests themselves run in
+    return subprocess.run(["agy", "-c", under, sys.executable, TOOLS + "/agy_session.py", "quota"], executable=sys.executable,
+                          input=json.dumps(state), text=True, capture_output=True, env=ENV).stdout
 
 
 def left(hours, week):
