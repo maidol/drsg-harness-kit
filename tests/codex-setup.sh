@@ -9,7 +9,22 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$T"' EXIT
 export HOME="$T/home" PYTHONDONTWRITEBYTECODE=1
-KIT="$T/kit"; mkdir -p "$KIT"
+KIT="$T/kit"; mkdir -p "$KIT" "$T/bin"
+# `codex app-server`: every hook is trusted, but for the event named in $HOME/changed.
+cat >"$T/bin/codex" <<'STUB'
+#!/usr/bin/env python3
+import json, os, re, sys
+home = os.environ["HOME"]
+changed = open(home + "/changed").read().strip() if os.path.exists(home + "/changed") else ""
+for line in sys.stdin:
+    ask = json.loads(line)
+    hooks = [{"key": "%s/.codex/hooks.json:%s:0:0" % (home, re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower()),
+              "enabled": True, "trustStatus": "modified" if event == changed else "trusted"}
+             for event in json.load(open(home + "/.codex/hooks.json"))["hooks"]]
+    if "id" in ask:
+        print(json.dumps({"id": ask["id"], "result": {"data": [{"hooks": hooks}]}}), flush=True)
+STUB
+chmod +x "$T/bin/codex"
 cp -R "$REPO/setup.sh" "$REPO/tools" "$REPO/claude" "$REPO/skills" "$KIT/"
 printf '#!/bin/sh\necho "memory layer: $1"\nmkdir -p "$1/.drsg" && touch "$1/.drsg/env"\n' >"$KIT/tools/install.sh"
 P="$T/proj"; CX="$HOME/.codex"; TOOLS="$HOME/.drsg-memory/tools"
@@ -19,7 +34,7 @@ check() { RAN=$((RAN+1)); if [ "$2" = "$3" ]; then OK=$((OK+1)); echo "ok   $1";
 setup() { PATH="$T/bin:/usr/bin:/bin" bash "$KIT/setup.sh" --bin /bin/true "$@" >"$T/out" 2>&1; echo $?; }
 agents() { grep '^agents set up for ' "$T/out"; }
 codex_layer() {   # [tools directory to run the audit from]
-  python3 "${1:-$TOOLS}/audit_deployment.py" --project "$P" --repo "$REPO" --json |
+  PATH="$T/bin:$PATH" python3 "${1:-$TOOLS}/audit_deployment.py" --project "$P" --repo "$REPO" --json |
     python3 -c 'import json,sys; [print(l["ok"], *l["details"], sep="\n") for l in json.load(sys.stdin)["layers"] if l["name"] == "L2b: Codex"]'
 }
 
@@ -66,6 +81,12 @@ for from in "$TOOLS" "$REPO/tools"; do
   check "S2 all in place, audited from $(basename "$(dirname "$from")")" "$(codex_layer "$from")" \
     "$(printf 'True\nCodex configuration in place for 1 project(s)')"
 done
+echo PreToolUse >"$HOME/changed"
+check "S2 the audit names a hook that changed" "$(codex_layer)" \
+  "$(printf 'False\nCodex hooks not trusted: PreToolUse; start codex and trust them (codex exec skips untrusted hooks silently)')"
+check "S2 setup says it after an upgrade" \
+  "$(setup; grep -c '^   Codex hooks not trusted yet: PreToolUse; start codex and trust them$' "$T/out")" "$(printf '0\n1')"
+rm "$HOME/changed"
 rm "$CX/rules/drsg.rules"
 check "S3 the audit names the missing file" "$(codex_layer)" \
   "$(printf 'False\n%s/rules/drsg.rules: kit settings missing or outdated; run setup.sh --project %s --codex' "$CX" "$P")"

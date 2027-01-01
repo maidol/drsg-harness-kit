@@ -180,6 +180,11 @@ This prints what is missing, including hooks not trusted yet:
 python3 ~/.drsg-memory/tools/codex_config.py check
 ```
 
+Codex also skips a hook that changed since you trusted it, and only Codex can tell. So `check`,
+the audit and `setup.sh` ask it through `codex app-server`, which calls no model and takes
+about a second. When it does not answer within 10 seconds, or cannot tell, `check` prints a
+note and goes by the trust records alone.
+
 ## Code graph router and usage reporting
 
 The runtime bundle includes the router and usage-report binaries, but project

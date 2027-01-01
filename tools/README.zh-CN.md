@@ -108,6 +108,10 @@ python3 ~/.drsg-memory/tools/agy_config.py check
 python3 ~/.drsg-memory/tools/codex_config.py check
 ```
 
+信任之后内容又变过的钩子，Codex 也会跳过，而这只有 Codex 自己知道。所以 `check`、审计和 `setup.sh`
+会通过 `codex app-server` 问它，不调用模型，约一秒。10 秒内没有回答，或者它答不了时，`check` 打印一条
+note，只按信任记录判断。
+
 ## 代码图路由器与 usage report
 
 运行时 bundle 包含 router 和 usage-report 二进制，但项目配置默认是可选的。使用 `codegraph-router-setup.sh` 配置 router MCP 访问，使用 `codegraph-usage-setup.sh` 配置 Stop hook 报告，或者使用显式的组合封装脚本 `codegraph-hub-setup.sh`。usage report 同时统计本地原生代码图调用和经由 router 的 `codegraph` 调用；它不会由 `install.sh` 或默认的 `setup.sh` 安装。

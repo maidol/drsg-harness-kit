@@ -12,7 +12,7 @@ T, TOOLS = os.environ["T"], os.environ["TOOLS"]
 total = good = 0
 HOME, CODEX, MEM, SECRET = T + "/home", T + "/home/.codex", T + "/mem", "fake-value"
 A, B, BARE = T + "/a", T + "/b", T + "/bare"
-ENV = {"PATH": os.environ["PATH"], "HOME": HOME, "DRSG_MEM_DIR": MEM, "PYTHONDONTWRITEBYTECODE": "1"}
+ENV = {"PATH": T + "/bin:" + os.environ["PATH"], "HOME": HOME, "DRSG_MEM_DIR": MEM, "PYTHONDONTWRITEBYTECODE": "1"}
 GATEWAY = """# BEGIN CCR managed profile
 model_provider = "claude-code-router"
 model = "m"
@@ -79,6 +79,39 @@ def trust(position=0):
             for event in ("session_start", "user_prompt_submit", "pre_tool_use", "permission_request", "post_tool_use", "stop",
                           "session_end", "pre_compact", "post_compact")]
     put(CODEX + "/config.toml", get("config.toml") + "".join(rows))
+
+
+# `codex app-server` as 0.180 answers it. $HOME/says holds {event: [trustStatus, enabled]} for
+# the hooks it does not run, or one word: "silent", "old" (no such method), "bare" (no trustStatus).
+os.makedirs(T + "/bin")
+put(T + "/bin/codex", "#!" + sys.executable + """
+import json, os, re, sys, time
+home = os.environ["HOME"]
+with open(home + "/asked", "a") as log:
+    log.write(" ".join(sys.argv[1:]) + "\\n")
+says = json.load(open(home + "/says")) if os.path.exists(home + "/says") else {}
+for line in sys.stdin:
+    ask = json.loads(line)
+    if says == "silent":
+        time.sleep(60)
+    if ask["method"] == "initialize":
+        print(json.dumps({"id": ask["id"], "result": {}}), flush=True)
+        print(json.dumps({"method": "some/notification", "params": {}}), flush=True)
+    if ask["method"] == "hooks/list" and says == "old":
+        print(json.dumps({"id": ask["id"], "error": {"code": -32600, "message": "unknown variant"}}), flush=True)
+    elif ask["method"] == "hooks/list":
+        path, hooks = home + "/.codex/hooks.json", []
+        for event, groups in json.load(open(path))["hooks"].items():
+            for at, group in enumerate(groups):
+                name = re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower()
+                mine = "codex-hook.py" in group["hooks"][0]["command"]
+                status, enabled = says.get(event, ["trusted", True]) if mine and says != "bare" else ["modified", True]
+                hooks.append({"key": "%s:%s:%d:0" % (path, name, at), "enabled": enabled, "trustStatus": status})
+                if says == "bare":
+                    del hooks[-1]["trustStatus"]
+        print(json.dumps({"id": ask["id"], "result": {"data": [{"cwd": "/", "hooks": hooks, "errors": []}]}}), flush=True)
+""")
+os.chmod(T + "/bin/codex", 0o755)
 
 
 # A: a first install next to a gateway's file
@@ -227,6 +260,51 @@ put(CODEX + "/AGENTS.override.md", "x\n")
 check("E7 an override file is reported", run("check"), (0, "ok   note: AGENTS.override.md hides the kit's rules in AGENTS.md\n"))
 put(CODEX + "/config.toml", get("config.toml").replace('trusted_hash = "sha256:x"', 'trusted_hash = "sha256:x"\nenabled = false', 1))
 check("E8 a disabled hook counts as missing", NOT_TRUSTED % "SessionStart" in run("check")[1], True)
+
+# G: what only Codex knows: a hook that changed after it was trusted does not run
+def says(value):
+    put(HOME + "/says", json.dumps(value))
+
+
+def asked():
+    return open(HOME + "/asked").read().splitlines() if os.path.exists(HOME + "/asked") else []
+
+
+IN_PLACE = "ok   Codex configuration in place for 1 project(s)\n"
+UNSURE = ("ok   note: Codex did not say whether it still trusts the hooks; one that changed since you trusted it "
+          "is not reported. Start codex: it lists those\n")
+fresh(hooks=MINE)
+run("on", A)
+check("G1 no record at all: Codex is not started", [run("check")[0], asked()], [1, []])
+put(CODEX + "/config.toml", get("config.toml") + "".join(
+    '\n[hooks.state."%s/hooks.json:%s:%d:0"]\ntrusted_hash = "sha256:x"\n' % (CODEX, event, event == "pre_tool_use")
+    for event in ("session_start", "user_prompt_submit", "pre_tool_use", "permission_request", "post_tool_use", "stop",
+                  "session_end", "pre_compact", "post_compact")))
+check("G1 all trusted; the user's own hook does not count", run("check"), (0, IN_PLACE))
+check("G1 Codex was asked once", asked(), ["app-server"])
+says({"PreToolUse": ["modified", True]})
+check("G2 a hook that changed", run("check"), (1, NOT_TRUSTED % "PreToolUse"))
+check("G2 an update says so, too", run("refresh"),
+      (0, "   Codex hooks not trusted yet: PreToolUse; start codex and trust them\n"))
+says({"Stop": ["trusted", False]})
+check("G2 one that is turned off", run("check"), (1, NOT_TRUSTED % "Stop"))
+says({"PreToolUse": ["modified", True]})
+put(CODEX + "/config.toml", get("config.toml").replace(":permission_request:", ":elsewhere:"))
+check("G3 together with one without a record, in their order", run("check"), (1, NOT_TRUSTED % "PreToolUse, PermissionRequest"))
+put(CODEX + "/config.toml", get("config.toml").replace(":elsewhere:", ":permission_request:"))
+for word in ("old", "bare"):
+    says(word)
+    check("G4 a Codex that cannot tell: " + word, run("check"), (0, UNSURE))
+    check("G4 an update is quiet then: " + word, run("refresh"), (0, ""))
+says({})
+os.makedirs(T + "/empty", exist_ok=True)
+check("G4 no codex on PATH", run("check", PATH=T + "/empty"), (0, UNSURE))
+says("silent")
+done = subprocess.run([sys.executable, "-c", "import sys, time; sys.path.insert(0, sys.argv[1]); import codex_config as c; "
+                       "c.CODEX_WAIT = 1; start = time.time(); print(c.check()[-1][1][:23], time.time() - start < 5)", TOOLS],
+                      text=True, capture_output=True, env=ENV, cwd=T)
+check("G5 one that does not answer is given up", done.stdout, "note: Codex did not say True\n")
+check("G5 and no process is left", subprocess.run(["pgrep", "-f", T + "/bin/codex"], capture_output=True, text=True).stdout, "")
 
 # F: the shared rules in Codex wording
 FILES = ["AGENT-EFFICIENCY-OPERATIONS.md", "AGENT-EFFICIENCY-TESTING.md", "CROSS-PROJECT-COMMIT.md", "CROSS-PROJECT-EXECUTION.md"]

@@ -19,8 +19,11 @@ import json
 import os
 import re
 import shlex
+import signal
+import subprocess
 import sys
 import tempfile
+import threading
 
 import codex_agents
 import codex_project
@@ -31,6 +34,7 @@ MARK = "# drsg-harness-kit"
 BEGIN, END = "<!-- drsg-harness-kit:codex:begin -->", "<!-- drsg-harness-kit:codex:end -->"
 SKILLS = ("codegraph", "diagram-conventions", "agent-efficiency-retro")
 HEADER = re.compile(r"\s*\[")
+CODEX_WAIT = 10   # seconds for `codex app-server`; it takes less than one
 RULES = """# Written by drsg-harness-kit (setup.sh --codex). The approval mode checks these commands;
 # other spellings of them are denied by codex-commit-guard.py.
 prefix_rule(
@@ -402,24 +406,76 @@ def apply(enable, project_plans, status=None):
 
 
 # ---- check ------------------------------------------------------------------
+def positions():
+    """{event: where the kit's hook is}, as Codex writes it in its trust records."""
+    data = json.loads(read(os.path.join(codex_home(), "hooks.json")) or "{}").get("hooks", {})
+    found = {event: our_group(data.get(event, [])) for event in hook_groups()}
+    return {event: "%s:%s:0" % (re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower(), at)
+            for event, at in found.items() if at is not None}
+
+
+def ours(key):
+    """The position in a key of Codex, None when it is not about the user's hooks.json."""
+    path, _, position = key.partition(":")
+    return position if os.path.realpath(path) == os.path.realpath(os.path.join(codex_home(), "hooks.json")) else None
+
+
 def untrusted():
-    """Events whose hook has no trust record. Codex compares a hash as well; that
-    part is only visible in Codex itself."""
-    home = codex_home()
-    data = json.loads(read(os.path.join(home, "hooks.json")) or "{}").get("hooks", {})
-    states = (parse(read(os.path.join(home, "config.toml")) or "").get("hooks") or {}).get("state") or {}
-    known = set()
-    for key, state in states.items():
-        path, _, position = key.partition(":")
-        if state.get("trusted_hash") and state.get("enabled") is not False:
-            known.add((os.path.realpath(path), position))
-    out = []
-    for event in hook_groups():
-        at = our_group(data.get(event, []))
-        position = "%s:%s:0" % (re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower(), at)
-        if at is not None and (os.path.realpath(os.path.join(home, "hooks.json")), position) not in known:
-            out.append(event)
-    return out
+    """Events whose hook has no trust record. Codex compares a hash as well: see not_running()."""
+    states = (parse(read(os.path.join(codex_home(), "config.toml")) or "").get("hooks") or {}).get("state") or {}
+    known = {ours(key) for key, state in states.items()
+             if state.get("trusted_hash") and state.get("enabled") is not False}
+    return [event for event, position in positions().items() if position not in known]
+
+
+def ask_codex():
+    """{position: whether Codex runs that hook}, None when it does not say. Calls no model."""
+    server = timer = None
+
+    def stop():
+        try:
+            os.killpg(server.pid, signal.SIGKILL)   # `codex` is a script that starts the program
+        except OSError:
+            pass
+    try:
+        server = subprocess.Popen(["codex", "app-server"], text=True, start_new_session=True,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        timer = threading.Timer(CODEX_WAIT, stop)
+        timer.start()
+
+        def ask(method, **params):
+            server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": method, "method": method, "params": params}) + "\n")
+            server.stdin.flush()
+            for line in server.stdout:
+                reply = json.loads(line)
+                if reply.get("id") == method:
+                    return reply["result"]
+            raise ValueError("no answer to " + method)
+
+        ask("initialize", clientInfo={"name": "drsg-harness-kit", "version": "1"})
+        server.stdin.write('{"jsonrpc": "2.0", "method": "initialized"}\n')
+        return {ours(hook["key"]): hook["enabled"] and hook["trustStatus"] in ("trusted", "managed")
+                for entry in ask("hooks/list", cwds=[codex_home()])["data"] for hook in entry["hooks"]}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    finally:
+        if timer:
+            timer.cancel()
+        if server:
+            stop()
+            server.communicate()
+
+
+def not_running():
+    """(events whose hook Codex skips, whether that is certain). Codex skips a hook without
+    a trust record and one that changed since; only Codex itself can tell the second."""
+    missing, where = untrusted(), positions()
+    if len(missing) == len(where):
+        return missing, True
+    runs = ask_codex()
+    if runs is None:
+        return missing, False
+    return [event for event in where if event in missing or not runs.get(where[event])], True
 
 
 def check():
@@ -430,7 +486,7 @@ def check():
     out, again = [], "run setup.sh --project %s --codex" % shlex.quote(projects[0])
     try:
         changes, yours = edits(True)
-        waiting = untrusted()
+        waiting, certain = not_running()
         rules = [codex_agents.check(path, TOOLS) for path in projects if os.path.isdir(path)]
     except (ValueError, ImportError, AttributeError) as exc:
         return [(False, "Codex configuration cannot be read (%s)" % type(exc).__name__)]
@@ -440,6 +496,9 @@ def check():
     if waiting:
         out.append((False, "Codex hooks not trusted: %s; start codex and trust them "
                            "(codex exec skips untrusted hooks silently)" % ", ".join(waiting)))
+    if not certain:
+        out.append((True, "note: Codex did not say whether it still trusts the hooks; one that changed since you "
+                          "trusted it is not reported. Start codex: it lists those"))
     out += [(True, "note: config.toml has your own %s; the kit's is not used" % name) for name in yours]
     out += [(False, line) for line in rules if line]
     if "CLAUDE.md" in (parse(read(os.path.join(codex_home(), "config.toml")) or "")
@@ -465,8 +524,9 @@ def main(argv):
     if argv == ["refresh"]:
         if projects:
             apply(True, plans(projects))
-            if untrusted():
-                print("   Codex hooks not trusted yet: %s; start codex and trust them" % ", ".join(untrusted()))
+            waiting = not_running()[0]
+            if waiting:
+                print("   Codex hooks not trusted yet: %s; start codex and trust them" % ", ".join(waiting))
         return 0
     if argv in (["statusline", "on"], ["statusline", "off"]):
         if projects:

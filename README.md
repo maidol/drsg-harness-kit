@@ -492,7 +492,7 @@ Codex sessions get the same memory, Event list, code graph and guards. `setup.sh
 
 An agent stays on until you turn it off: later runs of `--project` or `--all-projects` update it without the option. The run ends with a line that lists the project's agents.
 
-Then open a new terminal, start `codex` in the project once, choose to trust the 9 hooks it lists, and send a first message (`hi` is enough). Later kit upgrades do not ask again, because the hook command stays the same and only the scripts behind it change. If you turned Codex on when there were fewer, trust the new ones once: with 3 the session is not woken for Events, with 8 the [script check](#reviewed-scripts-only-ego-script-guardpy) is missing. **Without that step `codex exec` runs with no guards and says nothing.** `install.sh --audit` reports untrusted hooks and missing settings:
+Then open a new terminal, start `codex` in the project once, choose to trust the 9 hooks it lists, and send a first message (`hi` is enough). Most later kit upgrades do not ask again, because the hook command stays the same and only the scripts behind it change. If you turned Codex on when there were fewer, trust the new ones once: with 3 the session is not woken for Events, with 8 the [script check](#reviewed-scripts-only-ego-script-guardpy) is missing. **Without that step `codex exec` runs with no guards and says nothing.** `install.sh --audit` asks Codex which hooks it trusts, and reports missing settings; a hook that an upgrade changed has to be trusted again, and `setup.sh` names it, too:
 
 ```bash
 ~/.drsg-memory/tools/install.sh --audit
