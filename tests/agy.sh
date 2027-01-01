@@ -459,14 +459,17 @@ check("M1 with the token, and the daemon's session after the first", asked,
       [(request["method"], "Bearer " + VALUE, None if number == 0 else "m1") for number, request in enumerate(requests)])
 
 
-# E: the Event tools
+# E: the Event tools. agy starts them; this one may not own Events, whatever the tests themselves run in
+UNDER = ["agy", "-c", "import subprocess, sys; sys.exit(subprocess.run(sys.argv[1:]).returncode)"]
+
+
 def events(*calls, cwd=PROJ + "/sub", root="s-1"):
     """What the calls (tool, arguments) of session s-1 get; without any, the names of the tools."""
     meta = {"antigravity.google/conversation_id": "s-1", "antigravity.google/root_conversation_id": root}
     lines = [{"jsonrpc": "2.0", "id": 0, "method": "tools/list", "params": {}}] + [
         {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": given, "_meta": meta}} for name, given in calls]
-    done = subprocess.run([sys.executable, TOOLS + "/agy-mcp.py", "events"], input="".join(json.dumps(line) + "\n" for line in lines),
-                          text=True, capture_output=True, env=ENV, cwd=cwd)
+    done = subprocess.run(UNDER + [sys.executable, TOOLS + "/agy-mcp.py", "events"], executable=sys.executable,
+                          input="".join(json.dumps(line) + "\n" for line in lines), text=True, capture_output=True, env=ENV, cwd=cwd)
     answers = [json.loads(line)["result"] for line in done.stdout.splitlines()]
     return [answer["content"][0]["text"] for answer in answers[1:]] if calls else sorted(tool["name"] for answer in answers for tool in answer["tools"])
 
