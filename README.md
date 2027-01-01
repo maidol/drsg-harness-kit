@@ -825,6 +825,29 @@ If only the hub can open connections, run the tunnel there instead:
   the project on that machine: the files then stay in the project, and one that `ref` names
   goes along with the Event.
 
+### Continue on the other machine
+
+Compact handoffs, uncommitted changes and the conversation stay on the machine where they
+were made; the two machines share Events, Facts and the code you pushed. To go on with the
+work on the other one:
+
+1. Commit and push the code, and pull it there.
+2. Have the session write its progress to a document and send that with an Event to the
+   project on the other machine: `box:/path/to/project` on the one that joined,
+   `hub:/path/to/project` on the hub. For example, tell it:
+
+   ```text
+   Write your progress to a document: the step you are at, what comes next, errors
+   that are not solved, what I asked for. Then send it with event_post to
+   box:/path/to/project, kind handoff, with the document in attach.
+   ```
+
+3. Open a session of the project on the other machine. It receives the Event, gets the
+   document with `event_fetch` and goes on from there.
+
+Uncommitted changes can go along as a `candidate`, but that is for review: the other side
+can read and test them, and its working tree does not change.
+
 ### Code graph of the other machine
 
 The graph stays next to its repository. How the reviewer reaches it depends on where
