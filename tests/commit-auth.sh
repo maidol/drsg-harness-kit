@@ -364,13 +364,13 @@ class CommitAuthTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path, parent, tree = self.temp_commit_repo(temp)
             self.set_apply_event(path, parent, tree)
+            before_index = self.git(path, "write-tree")   # before the hook is there: git 2.53 would run it
             hooks = os.path.join(path, ".git", "hooks")
             hook = os.path.join(hooks, "post-index-change")
             marker = os.path.join(temp, "post-index-change-ran")
             pathlib.Path(hook).write_text("#!/bin/sh" + chr(10) +
                                           "touch " + marker + chr(10))
             os.chmod(hook, 0o755)
-            before_index = self.git(path, "write-tree")
             with self.assertRaisesRegex(ValueError, "not allowlisted.*post-index-change"):
                 self.mcp.call_tool("commit_auth_apply", {
                     "event_key": "evt-test"}, "fake-token")
