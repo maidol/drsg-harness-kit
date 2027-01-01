@@ -431,7 +431,7 @@ cd /path/to/project && agy
   | `--dangerously-skip-permissions` | 直接执行 |
 
 - 每个会话都有四个 Event 工具：`event_list`、`event_post`、`event_reply`、`event_fetch`，对它说“把这件事发给某项目”即可。子 agent 只能看。
-- 要接 Event，安装后开一个新的 shell，照常启动窗口：
+- 要接 Event，安装后开一个新的 shell，照常启动窗口。安装前就开着的终端先运行 `source ~/.bashrc`，否则启动的是原版 `agy`，Event 只能看。`type agy` 显示 `agy is a function` 就对了：
 
   ```bash
   cd /path/to/project
@@ -453,7 +453,7 @@ cd /path/to/project && agy
 - kit 在 `~/.gemini/config/hooks.json` 里加一个名为 `drsg-harness-kit` 的钩子，在旁边的 `mcp_config.json` 里加 `drsg`（记忆）、`drsg-events` 和 `codegraph`（代码图）三组服务，把 skills 链接到 `~/.agents/skills/`，项目名单记在 `~/.drsg-memory/antigravity.json`。这两个文件里的其他内容不动；你自己有同名的服务时以你的为准。记忆的令牌不会写进 Antigravity 的任何文件。桌面版和 IDE 也读这两个文件，但 kit 没有在那里测过。
 - kit 的部分出错时，`agy` 照常工作，`~/.drsg-memory/logs/antigravity.log` 里记一行。出错的是守卫时，带 `git` 或 `gh` 的命令先问你。
 - 从 SSH 进来的 shell 里，`agy` 到另一个位置找登录信息。明明登录过却说没登录时，在那个 shell 里再登录一次。
-- `agy` 的自动模式在沙箱里运行命令。Ubuntu 23.10 起，没有 AppArmor 配置放行的程序不能建沙箱，这时 `agy` 不提供自动模式，`--audit` 会提示一行。下面的配置只放行 `agy`（kit 不会替你装，也只检查过它的语法）：
+- `agy` 的自动模式在沙箱里运行命令。Ubuntu 23.10 起，没有 AppArmor 配置放行的程序不能建沙箱，这时 `agy` 不提供自动模式，`--audit` 会提示一行。下面的配置只放行 `agy`（kit 不会替你装；在 Ubuntu 上用 `agy` 1.6.7 试过，装好后重新启动 `agy`，`agy --mode auto` 的会话能被 Event 唤醒）：
 
   ```bash
   printf 'abi <abi/4.0>,\ninclude <tunables/global>\n\nprofile agy %s flags=(unconfined) {\n  userns,\n  include if exists <local/agy>\n}\n' \

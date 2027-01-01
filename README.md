@@ -640,7 +640,7 @@ Turn it off with `./setup.sh --project /path/to/project --no-antigravity`; the l
   | `--dangerously-skip-permissions` | runs |
 
 - For Events every session has the tools `event_list`, `event_post`, `event_reply` and `event_fetch`; tell it “send this to project X”. A sub-agent can only read them.
-- To receive Events, open a new shell after setup and start the window as usual:
+- To receive Events, open a new shell after setup and start the window as usual. In a terminal that was open before setup, run `source ~/.bashrc` first; otherwise it starts the plain `agy`, which can only read Events. `type agy` should print `agy is a function`:
 
   ```bash
   cd /path/to/project
@@ -662,7 +662,7 @@ Turn it off with `./setup.sh --project /path/to/project --no-antigravity`; the l
 - The kit adds one hook, `drsg-harness-kit`, to `~/.gemini/config/hooks.json` and the servers `drsg` (memory), `drsg-events` and `codegraph` to `mcp_config.json` beside it. It links its skills into `~/.agents/skills/` and lists the projects in `~/.drsg-memory/antigravity.json`. Everything else in those files stays; a server of yours with the same name wins. The memory token is not copied into any file of Antigravity. The desktop app and the IDE read the same two files; the kit is not tested there.
 - When something of the kit fails, `agy` goes on without it and `~/.drsg-memory/logs/antigravity.log` gets one line. If it was a guard, a command with `git` or `gh` in it is asked about.
 - In a shell that came in through SSH, `agy` looks for its sign-in in another place. When it says you are not signed in though you are, sign in once in that shell as well.
-- The auto mode of `agy` runs commands in a sandbox. Ubuntu 23.10 and later keep programs from making one unless an AppArmor profile allows it; then `agy` offers no auto mode, and `--audit` prints a note. This profile allows it for `agy` alone (the kit does not install it, and has checked only its syntax):
+- The auto mode of `agy` runs commands in a sandbox. Ubuntu 23.10 and later keep programs from making one unless an AppArmor profile allows it; then `agy` offers no auto mode, and `--audit` prints a note. This profile allows it for `agy` alone (the kit does not install it; tried on Ubuntu with `agy` 1.6.7: start `agy` again afterwards, and a session of `agy --mode auto` is woken by Events):
 
   ```bash
   printf 'abi <abi/4.0>,\ninclude <tunables/global>\n\nprofile agy %s flags=(unconfined) {\n  userns,\n  include if exists <local/agy>\n}\n' \
