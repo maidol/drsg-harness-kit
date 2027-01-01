@@ -163,6 +163,8 @@ To see whether the configuration is current:
 python3 ~/.drsg-memory/tools/agy_config.py check
 ```
 
+For tests only, `AGY_USERNS_FILE` names a file it reads in place of the system setting that says whether `agy` can build its sandbox.
+
 To add another agent, add its line to `AGENT_TABLE` in `setup.sh` and a script that takes
 `on`, `off` and `uses` with a directory, and `refresh`, like `codex_config.py`.
 
@@ -1053,7 +1055,8 @@ there is one this session has not been told about yet.
   machine in the graph the daemon is asked every 60 seconds instead of every 15
   minutes (`EVENT_POLL_REMOTE_INTERVAL`, seconds): a sender there cannot touch
   `kick`. Tuning for tests: `EVENT_POLL_INTERVAL`,
-  `EVENT_POLL_TICK` (seconds); `EVENT_POLL_OWNER_PID` stands in for the Claude
+  `EVENT_POLL_TICK` (seconds); `EVENT_POLL_FAKE` names a JSON file of Events that is read
+  instead of asking the daemon; `EVENT_POLL_OWNER_PID` stands in for the Claude
   Code process, in the poller and in the hooks' owner line; a value that is not a
   number is ignored. In a background session running as `…/claude/versions/<n>`,
   that process is deliberately the session's `claude bg-pty-host` parent (one per
