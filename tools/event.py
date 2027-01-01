@@ -1324,13 +1324,27 @@ def event_sender(key, token):
     return ""
 
 
+def recipient_refusal(project, key, token):
+    """Why `key` is not `project`'s to close, or "" when it is. An Event without a
+    recipient stays closable: no project lists it, so nobody else would."""
+    rows = (rpc("plane.cypher", {"plane": PLANE,
+        "query": "MATCH (p:Project)<-[:NOTIFY]-(e:Event) WHERE key(e) = $key RETURN p.path",
+        "params": {"key": key}}, token) or {}).get("rows") or []
+    paths, own = [row[0] for row in rows], address(project)
+    if not paths or own in map(canon_path, paths):
+        return ""
+    return ("refused: %s is addressed to %s, not to %s; nothing was closed. Check the key. Only when the "
+            "user explicitly asked to close that project's Event, retry with force (event_done force=true)."
+            % (key, ", ".join(paths), own))
+
+
 def close(key, token, project=None, force=False):
     """Close an Event, and report what the graph says rather than what the call
     did.
 
-    With `project`, refuse first unless this session owns that project's
-    Events (see owner_refusal); `force` skips the check. Nothing is written on
-    a refusal.
+    With `project`, refuse first unless the Event is addressed to that project
+    and this session owns its Events (see recipient_refusal, owner_refusal);
+    `force` skips both. Nothing is written on a refusal.
 
     The two are not the same thing, and the difference is the whole failure mode
     this guards. An unknown key already errors here (`node.update` resolves the
@@ -1351,7 +1365,7 @@ def close(key, token, project=None, force=False):
         # Who sent it only matters once some lane has a lease; until then the
         # answer is the default lane's and costs no extra round trip.
         sender = event_sender(key, token) if lane_leases(poller_state(project)) else ""
-        why = owner_refusal(project, key, sender)
+        why = owner_refusal(project, key, sender) or recipient_refusal(project, key, token)
         if why:
             raise RuntimeError(why)
     node = rpc("node.update", {"plane": PLANE, "key": key,

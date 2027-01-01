@@ -687,7 +687,7 @@ bash setup.sh --no-skills
 
   在会话里也可以直接对 agent 说「接管 any-auto-register 车道」，它会调 MCP 工具 `event_take`（会话只声明了一条车道、或没声明车道取默认车道时，`lane` 可省）。它只能抢本会话启动时声明过的车道；别的车道、或车道会话去抢默认车道，都会被拒绝，什么都不写。原 owner 变成只读，它已经被唤醒处理的 Event 可能会被处理两次。
 
-关 Event 是硬拦，不只是提示：项目（`CLAUDE_PROJECT_DIR`，没有就是当前目录）有活着的 owner、而调用方是另一个 Claude Code 进程时，`event_done`（MCP）和 `event.py done` 都会拒绝，什么都不写。没有活着的 owner，或者从普通 shell 里运行（上面没有 Claude Code），照旧能关。用了车道时，核对的是这条 Event 所属车道的 owner，拒绝信息里会写出车道（`Event owner of <项目> lane <车道>`）。在 agent 会话内，关闭待办必须使用 MCP 工具 `event_done`（接管时带 `force: true`）；在会话内通过 Bash 跑 `event.py done` 会被 PreToolUse 钩子拦截拒绝。人类在终端独立操作时，可以带 force 关：
+关 Event 是硬拦，不只是提示：项目（`CLAUDE_PROJECT_DIR`，没有就是当前目录）有活着的 owner、而调用方是另一个 Claude Code 进程时，`event_done`（MCP）和 `event.py done` 都会拒绝，什么都不写。没有活着的 owner，或者从普通 shell 里运行（上面没有 Claude Code），照旧能关。用了车道时，核对的是这条 Event 所属车道的 owner，拒绝信息里会写出车道（`Event owner of <项目> lane <车道>`）。发给别的项目的 Event 也会拒绝，从普通 shell 里运行也一样，所以拿错 key 什么都关不掉（`refused: <key> is addressed to <项目>, not to <本项目>`）；发件方也不能关自己发出去的 Event。带 `force` 时两项都不核对。在 agent 会话内，关闭待办必须使用 MCP 工具 `event_done`（接管时带 `force: true`）；在会话内通过 Bash 跑 `event.py done` 会被 PreToolUse 钩子拦截拒绝。人类在终端独立操作时，可以带 force 关：
 
 ```bash
 python3 ~/.drsg-memory/tools/event.py done <event-key> --force

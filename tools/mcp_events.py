@@ -293,14 +293,16 @@ TOOLS = [
             "loudly if the key resolved to something that is not an Event or "
             "if the node did not change — closing by hand with `e.key` matches "
             "nothing, reports props_set: 0, and does not error. Refused when "
-            "this session is not the project's Event owner (the session the "
-            "to-do poller wakes); nothing is written then."),
+            "the Event is addressed to another project, or this session is "
+            "not the project's Event owner (the session the to-do poller "
+            "wakes); nothing is written then."),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "key": {"type": "string"},
                 "force": {"type": "boolean", "default": False, "description":
-                          "Close even when this session is not the Event owner. "
+                          "Close even when this session is not the Event owner "
+                          "or the Event is another project's. "
                           "Only when the user explicitly asked this session to "
                           "take the Event over."},
             },

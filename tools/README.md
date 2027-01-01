@@ -1175,6 +1175,9 @@ a live owner and the caller is a different Claude Code process, and write
 nothing. With no live owner, or from a plain shell (no Claude Code above it),
 closing works as before. With lanes, the owner checked is the owner of the
 Event's lane, and the refusal names it (`Event owner of <project> lane <lane>`).
+An Event addressed to another project is refused too, from a plain shell as
+well, so a wrong key closes nothing (`refused: <key> is addressed to <project>,
+not to <this one>`); the sender cannot close what it sent either. `force` skips both checks.
 Inside an agent session, closing an event must use the
 MCP tool `event_done` (or `event_done force=true` when taking over). Running
 `event.py done` via Bash inside sessions is blocked by the PreToolUse hook. Outside

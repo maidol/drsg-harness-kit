@@ -127,7 +127,28 @@ check("answered", (text.split(" to ")[1], error), (reviewer, False))
 answer = event(text.split()[1])
 check("the answer names its machine", (answer["from_path"], answer["from_project"], answer["reply_to"]),
       ("box:" + app, "app", key))
+OTHER = ("RuntimeError: refused: %s is addressed to %s, not to %s; nothing was closed. Check the key. Only when the user explicitly "
+         "asked to close that project's Event, retry with force (event_done force=true).")
+reply = text.split()[1]
+check("the hub's project of that path cannot close it", tool("", app, "event_done", key=key), (OTHER % (key, "box:" + app, app), True))
+check("nor can the sender", tool("", reviewer, "event_done", key=key), (OTHER % (key, "box:" + app, reviewer), True))
+check("nor the other machine one of the hub", tool("box", app, "event_done", key=reply), (OTHER % (reply, reviewer, "box:" + app), True))
+check("nothing was written", [(event(k)["status"], "done_at" in event(k)) for k in (key, reply)], [("open", False)] * 2)
 check("closed by the machine it was for", tool("box", app, "event_done", key=key), (key + " done", False))
+
+# 4b. The same from a shell.
+text, error = tool("", reviewer, "event_post", recipient="box:" + app, summary="wrong one", kind="notice")
+key = text.split()[1]
+
+
+def shell(*more):
+    done = subprocess.run([sys.executable, repo + "/tools/event.py", "done", key, *more], text=True, capture_output=True,
+                          env=env("", reviewer), cwd=T, timeout=30)
+    return done.stdout, "is addressed to box:" in done.stderr, event(key)["status"]
+
+
+check("a shell is refused too", shell(), ("", True, "open"))
+check("unless it says --force", shell("--force"), (key + " done\n", False, "done"))
 
 # 5. Bare paths on the joined machine: its own project, the hub's, or both.
 text, error = tool("box", app, "event_post", recipient=reviewer, summary="to the hub", kind="notice")
