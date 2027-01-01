@@ -557,7 +557,7 @@ Event、Fact 和召回都走同一个记忆 daemon。运行它的机器叫 *hub*
 ```bash
 ssh -N -L 7700:127.0.0.1:7700 hub &                 # 隧道；做成服务见下文
 ssh hub "sed -n 's/^DRSG_TOKEN=//p' ~/.drsg-memory/env" | ./tools/remote.py join box
-./setup.sh --project /path/to/project --codex       # 这台机器不需要 drsg 二进制
+./setup.sh --project /path/to/project --codex       # 也可以用 --dsh、--antigravity；这台机器不需要 drsg 二进制
 ./tools/remote.py status
 ```
 

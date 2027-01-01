@@ -774,7 +774,7 @@ SSH name of the other one:
 ```bash
 ssh -N -L 7700:127.0.0.1:7700 hub &                 # the tunnel; as a service, see below
 ssh hub "sed -n 's/^DRSG_TOKEN=//p' ~/.drsg-memory/env" | ./tools/remote.py join box
-./setup.sh --project /path/to/project --codex       # no drsg binary needed here
+./setup.sh --project /path/to/project --codex       # or --dsh, --antigravity; no drsg binary needed here
 ./tools/remote.py status
 ```
 
