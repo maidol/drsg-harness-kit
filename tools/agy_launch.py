@@ -3,9 +3,9 @@
 shell function in agy-shell.sh.
 
 In a project that uses the kit from agy, a window gets --no-server (only such a session
-may own Events), the lane menu, the lane in the status line, and an opening line: the hooks
-of agy begin with the first message, and the model has to start the command that waits for
-Events. Everything else runs as typed. This process becomes agy (exec).
+may own Events), the lane menu, the lane and the usage in the status line, and an opening
+line: the hooks of agy begin with the first message, and the model has to start the command
+that waits for Events. Everything else runs as typed. This process becomes agy (exec).
 """
 import json
 import os
@@ -40,17 +40,23 @@ def parse(argv):
 
 
 def status_line():
-    """--settings for this start only, so the user's settings file stays as it is; none when it has a status line."""
+    """--settings for this start only, so the user's settings file stays as it is; none when it has a status line.
+    agy draws the usage itself, but only when told to (usageIndicators); what the user chose there stays."""
+    own = {}
     try:
         with open(os.path.join(os.path.expanduser("~"), ".gemini", "antigravity-cli", "settings.json"), encoding="utf-8") as stream:
-            if "statusLine" in json.load(stream):
-                return []
+            own = json.load(stream)
+        if "statusLine" in own:
+            return []
     except FileNotFoundError:
         pass
     except (OSError, ValueError, TypeError):
         return []
     command = "python3 %s" % shlex.quote(os.path.join(HERE, "agy_session.py"))
-    return ["--settings", json.dumps({"statusLine": {"type": "command", "command": command, "stack_with_default": True}})]
+    settings = {"statusLine": {"type": "command", "command": command, "stack_with_default": True}}
+    if "usageIndicators" not in own:
+        settings["usageIndicators"] = ["context", "quota", "reset"]
+    return ["--settings", json.dumps(settings)]
 
 
 def prepare(argv, env):

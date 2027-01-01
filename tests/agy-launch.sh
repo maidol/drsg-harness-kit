@@ -42,7 +42,8 @@ put(SAVED, '{"theme": "x"}')
 put(MEM + "/antigravity.json", json.dumps({"projects": [P]}))
 os.makedirs(P + "/sub")
 put(OTHER + "/.drsg/lanes", "alpha\n")
-LINE = json.dumps({"statusLine": {"type": "command", "command": "python3 %s/agy_session.py" % TOOLS, "stack_with_default": True}})
+STATUS = {"statusLine": {"type": "command", "command": "python3 %s/agy_session.py" % TOOLS, "stack_with_default": True}}
+LINE = json.dumps(dict(STATUS, usageIndicators=["context", "quota", "reset"]))
 OWN, OPEN = ["--no-server"], ["-i", "接待办（由 kit 自动发送）"]
 SHOWN = ["--settings", LINE]
 
@@ -78,6 +79,8 @@ for typed in (["-p", "hi"], ["--print=hi"], ["--model", "m", "-p", "hi"], ["--pr
 check("L3 as typed in another project, without its menu", [args(cwd=OTHER), args(cwd=OTHER, typed="1\n")], [[], []])
 put(SAVED, '{"statusLine": {"command": "mine"}}')
 check("L4 the user's own status line stays", args(), OWN + OPEN)
+put(SAVED, '{"usageIndicators": []}')
+check("L4 the user's own choice of usage indicators stays", args(), OWN + ["--settings", json.dumps(STATUS)] + OPEN)
 put(SAVED, "// not JSON")
 check("L4 settings nobody can read: no status line of ours", args(), OWN + OPEN)
 os.unlink(SAVED)
