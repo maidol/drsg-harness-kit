@@ -7,7 +7,7 @@ background command that waits for a file of the project to go away, and agy begi
 turn when a command ends. The poller, which runs outside, removes that file.
 
 Run as a program it is the status line of agy: it prints the Event lane of the window and,
-with the argument `weekly`, what is left of the weekly quota.
+with the argument `quota`, what is left of the quotas.
 """
 import glob
 import hashlib
@@ -137,16 +137,18 @@ def label(state):
     return "lane:" + ((lanes(current) or "default") if owner(argv) else "只读")
 
 
-def weekly(state):
-    """What is left of the weekly quota and when it is reset; agy draws only the quota the model is using."""
-    using = state["model"]["quota_bucket"]
-    name = using.rpartition("-")[0] + "-weekly"
-    if using == name:
-        return ""
-    bucket = state["quota"][name]
-    seconds = int(bucket["reset_in_seconds"])
-    size, unit = next(pair for pair in ((86400, "d"), (3600, "h"), (60, "m")) if seconds >= pair[0] or pair[1] == "m")
-    return "周额度 %.0f%%(%d%s)" % (bucket["remaining_fraction"] * 100, seconds // size, unit)
+def quotas(state):
+    """What is left of the quotas the model counts against, and when they are reset."""
+    group = state["model"]["quota_bucket"].rpartition("-")[0]
+    parts = []
+    for name, said in (("5h", "5小时剩"), ("weekly", "周剩")):
+        bucket = state["quota"].get("%s-%s" % (group, name), {})
+        if bucket.get("remaining_fraction") is None:
+            continue
+        seconds = int(bucket["reset_in_seconds"])
+        size, unit = next(pair for pair in ((86400, "d"), (3600, "h"), (60, "m")) if seconds >= pair[0] or pair[1] == "m")
+        parts.append("%s %.0f%%(%d%s)" % (said, bucket["remaining_fraction"] * 100, seconds // size, unit))
+    return parts
 
 
 def line(text, more):
@@ -158,11 +160,11 @@ def line(text, more):
         return "lane:?"
     if more:
         try:
-            parts.append(weekly(state))
+            parts += quotas(state)
         except Exception:
-            pass   # not known yet, or agy has no such quota
+            pass   # not known yet
     return " · ".join(filter(None, parts))
 
 
 if __name__ == "__main__":
-    print(line(sys.stdin.read(), "weekly" in sys.argv[1:]))
+    print(line(sys.stdin.read(), "quota" in sys.argv[1:]))

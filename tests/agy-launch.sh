@@ -43,8 +43,8 @@ put(MEM + "/antigravity.json", json.dumps({"projects": [P]}))
 os.makedirs(P + "/sub")
 put(OTHER + "/.drsg/lanes", "alpha\n")
 STATUS = {"statusLine": {"type": "command", "command": "python3 %s/agy_session.py" % TOOLS, "stack_with_default": True}}
-WEEKLY = {"statusLine": dict(STATUS["statusLine"], command=STATUS["statusLine"]["command"] + " weekly")}
-LINE = json.dumps(dict(WEEKLY, usageIndicators=["context", "quota", "reset"]))
+QUOTA = {"statusLine": dict(STATUS["statusLine"], command=STATUS["statusLine"]["command"] + " quota")}
+LINE = json.dumps(dict(QUOTA, usageIndicators=["context"]))
 OWN, OPEN = ["--no-server"], ["-i", "接待办（由 kit 自动发送）"]
 SHOWN = ["--settings", LINE]
 
@@ -83,7 +83,7 @@ check("L4 the user's own status line stays", args(), OWN + OPEN)
 put(SAVED, '{"usageIndicators": []}')
 check("L4 the user's own choice of usage indicators stays", args(), OWN + ["--settings", json.dumps(STATUS)] + OPEN)
 put(SAVED, '{"usageIndicators": ["quota"]}')
-check("L4 the weekly quota follows that choice", args(), OWN + ["--settings", json.dumps(WEEKLY)] + OPEN)
+check("L4 the quotas follow that choice", args(), OWN + ["--settings", json.dumps(QUOTA)] + OPEN)
 put(SAVED, "// not JSON")
 check("L4 settings nobody can read: no status line of ours", args(), OWN + OPEN)
 os.unlink(SAVED)
@@ -131,23 +131,30 @@ check("L9 the status line names the lanes", [line("--no-server"), line("--no-ser
       ["lane:default\n", "lane:a,b\n", "lane:default\n"])
 
 
-def week(quota, using="gemini-5h", cwd=P):
-    """The status line with the weekly quota, for what agy says about the quotas."""
+def quotas(quota, using="gemini-5h", cwd=P):
+    """The status line with the quotas, for what agy says about them."""
     state = {"cwd": cwd, "model": using and {"quota_bucket": using}, "quota": quota}
-    return subprocess.run([sys.executable, TOOLS + "/agy_session.py", "weekly"], input=json.dumps(state), text=True, capture_output=True, env=ENV).stdout
+    return subprocess.run([sys.executable, TOOLS + "/agy_session.py", "quota"], input=json.dumps(state), text=True, capture_output=True, env=ENV).stdout
 
 
-def left(fraction, seconds):
-    return {"gemini-5h": {"remaining_fraction": 0.24, "reset_in_seconds": 7637}, "other-weekly": {"remaining_fraction": 0.5, "reset_in_seconds": 9},
-            "gemini-weekly": {"remaining_fraction": fraction, "reset_in_seconds": seconds}}
+def left(hours, week):
+    """What agy says: (fraction, seconds) of both quotas, and those of another group of models."""
+    said = {"gemini-5h": hours, "gemini-weekly": week, "other-5h": (0.5, 9), "other-weekly": (0.5, 9)}
+    return {name: {"remaining_fraction": pair[0], "reset_in_seconds": pair[1]} for name, pair in said.items() if pair}
 
 
-check("L10 the weekly quota next to the lane", [week(left(0.77235746, 527732)), week(left(0, 86400)), week(left(1, 86399)), week(left(0.5, 3599))],
-      ["lane:只读 · 周额度 77%(6d)\n", "lane:只读 · 周额度 0%(1d)\n", "lane:只读 · 周额度 100%(23h)\n", "lane:只读 · 周额度 50%(59m)\n"])
-check("L10 not when agy draws it already", week(left(0.77, 527732), using="gemini-weekly"), "lane:只读\n")
-check("L10 only the lane without a weekly quota", [week(None), week({}), week(left(0.5, 9), using=None), week(left(None, 9)), week(left("x", 9)), week([1])], ["lane:只读\n"] * 6)
-check("L10 only when asked", line(text=json.dumps({"cwd": P, "model": {"quota_bucket": "gemini-5h"}, "quota": left(0.77, 527732)})), "lane:只读\n")
-check("L10 without a lane", week(left(0.77235746, 527732), cwd=OTHER), "周额度 77%(6d)\n")
+HOURS, WEEK = (0.9898667, 15854), (0.7822505, 517949)
+BOTH = "5小时剩 99%(4h) · 周剩 78%(5d)\n"
+check("L10 both quotas next to the lane, whichever has less left",
+      [quotas(left(HOURS, WEEK), using="gemini-weekly"), quotas(left(HOURS, WEEK)), quotas(left((0.24, 7637), (1, 604800)))],
+      ["lane:只读 · " + BOTH, "lane:只读 · " + BOTH, "lane:只读 · 5小时剩 24%(2h) · 周剩 100%(7d)\n"])
+check("L10 the time until the reset", [quotas(left((0, 3599), (0.5, 86400))), quotas(left((1, 3600), (0.5, 86399)))],
+      ["lane:只读 · 5小时剩 0%(59m) · 周剩 50%(1d)\n", "lane:只读 · 5小时剩 100%(1h) · 周剩 50%(23h)\n"])
+check("L10 only one of them", [quotas(left(HOURS, None)), quotas(left(None, WEEK)), quotas(left((None, 9), WEEK))],
+      ["lane:只读 · 5小时剩 99%(4h)\n"] + ["lane:只读 · 周剩 78%(5d)\n"] * 2)
+check("L10 only the lane without them", [quotas(None), quotas({}), quotas(left(HOURS, WEEK), using=None), quotas(left(("x", 9), WEEK)), quotas([1])], ["lane:只读\n"] * 5)
+check("L10 only when asked", line(text=json.dumps({"cwd": P, "model": {"quota_bucket": "gemini-5h"}, "quota": left(HOURS, WEEK)})), "lane:只读\n")
+check("L10 without a lane", quotas(left(HOURS, WEEK), cwd=OTHER), BOTH)
 check("L9 read-only, elsewhere, not understood", [line(), line("--no-server", cwd=OTHER), line("--no-server", text="x")], ["lane:只读\n", "\n", "lane:?\n"])
 print("PASS %d/%d" % (good, total))
 sys.exit(good != total)
