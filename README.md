@@ -54,6 +54,12 @@ tar xzf dist/drsg-harness-kit-*.tar.gz -C /tmp
 /tmp/drsg-harness-kit-*/setup.sh --project /path/to/project --repo /path/to/repo
 ```
 
+If you downloaded the bundle from a release instead, check it first, in the directory that holds both files (releases after v1.19.0):
+
+```bash
+sha256sum -c drsg-harness-kit-*.tar.gz.sha256
+```
+
 Re-running setup for an installed project reuses its `.drsg/env` credential
 inside the installer: it is not printed or passed as a command-line argument.
 The `drsg-events` MCP entry is refreshed; an existing `drsg` entry is preserved.

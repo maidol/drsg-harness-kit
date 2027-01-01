@@ -36,6 +36,7 @@ fi
 
 git -C "$REPO" archive HEAD | tar -x -C "$BASE"
 cp "$REPO/setup.sh" "$BASE/setup.sh"
+cp "$REPO/pack.sh" "$BASE/pack.sh"
 cp "$REPO/tools/doc-coverage-baseline.txt" "$BASE/tools/doc-coverage-baseline.txt"
 cp "$REPO/tools/install.sh" "$BASE/tools/install.sh"
 cp "$REPO/tools/project_registry.py" "$BASE/tools/project_registry.py"
@@ -180,6 +181,11 @@ check 'publish creates one GitHub Release' "$(grep -c '^release create ' "$GH_LO
 check 'published tag points to candidate' "$(git -C "$CASE" rev-parse 'v1.7.1^{commit}')" "$(git -C "$CASE" rev-parse HEAD)"
 check 'published archive exists' "$(test -s "$CASE/dist/drsg-harness-kit-v1.7.1.tar.gz" && printf yes || printf no)" yes
 check 'published checksum exists' "$(test -s "$CASE/dist/drsg-harness-kit-v1.7.1.tar.gz.sha256" && printf yes || printf no)" yes
+# Whoever downloads the two files checks them in a directory of their own.
+mkdir "$TMP/download"
+mv "$CASE/dist/drsg-harness-kit-v1.7.1.tar.gz" "$CASE/dist/drsg-harness-kit-v1.7.1.tar.gz.sha256" "$TMP/download/"
+check 'published checksum names the archive without a directory' "$(sed 's/^[0-9a-f]\{64\}  //' "$TMP/download/drsg-harness-kit-v1.7.1.tar.gz.sha256")" drsg-harness-kit-v1.7.1.tar.gz
+check 'published checksum can be checked after a download' "$(cd "$TMP/download" && sha256sum -c drsg-harness-kit-v1.7.1.tar.gz.sha256 2>&1)" 'drsg-harness-kit-v1.7.1.tar.gz: OK'
 # Restore the single shared bare origin to its fixture baseline for subsequent cases.
 git --git-dir="$ORIGIN" update-ref refs/heads/main "$BASE_SHA"
 git --git-dir="$ORIGIN" update-ref -d refs/tags/v1.7.1

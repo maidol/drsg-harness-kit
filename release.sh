@@ -255,7 +255,7 @@ TARBALL="$ROOT/dist/drsg-harness-kit-$VERSION.tar.gz"
 CHECKSUM="$TARBALL.sha256"
 [ -s "$TARBALL" ] && [ -s "$CHECKSUM" ] || stop package 'pack.sh did not create both package assets'
 printf 'package: built %s\n' "$TARBALL"
-if ! (cd "$ROOT" && sha256sum -c "$CHECKSUM") >"$LOG.checksum" 2>&1; then
+if ! (cd "$ROOT/dist" && sha256sum -c "$CHECKSUM") >"$LOG.checksum" 2>&1; then
   show_failures "$LOG.checksum"
   stop package 'checksum verification failed'
 fi

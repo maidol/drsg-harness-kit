@@ -103,7 +103,8 @@ chmod +x "$ROOT"/tools/*.sh "$ROOT"/tools/*.py "$ROOT/tools/drsg-usage-report" 2
 mkdir -p "$OUT"
 TARBALL="$OUT/$NAME.tar.gz"
 tar -czf "$TARBALL" -C "$STAGE" "$NAME"
-"${SHA[@]}" "$TARBALL" > "$TARBALL.sha256"
+# The file name alone: who downloads both files has no directory of ours.
+(cd "$OUT" && "${SHA[@]}" "$NAME.tar.gz") > "$TARBALL.sha256"
 
 echo "built $TARBALL"
 echo "      $(wc -c < "$TARBALL" | tr -d ' ') bytes, $(find "$ROOT" -type f | wc -l | tr -d ' ') files, from $COMMIT"
