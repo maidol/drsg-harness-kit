@@ -410,6 +410,15 @@ chmod +x "$TMP/bin/tar"
 export RELEASE_TEST_REAL_TAR="$REAL_TAR"
 expect_stop 'manifest version mismatch' package run_publish v1.7.1 "$NOTES"
 check 'bad manifest creates no GitHub Release' "$(grep -c '^release create ' "$GH_LOG" || true)" 0
+# A manifest larger than a pipe holds: the checks must not fail because grep has seen enough.
+new_case large-manifest
+git clone -q --bare "$ORIGIN" "$TMP/large.git"   # it gets a tag; the cases below need an origin without one
+git -C "$CASE" remote set-url origin "$TMP/large.git"
+run_check v1.7.1 > "$TMP/large-manifest-check.out"
+notes_file
+sed -i 's#^  sed -i .*#  yes "filler line of the manifest" | head -n 40000 >> "$stage/$bundle/MANIFEST"#' "$TMP/bin/tar"
+run_publish v1.7.1 "$NOTES" > "$TMP/large-manifest.out" 2>&1 || true
+check 'a large manifest is verified' "$(grep -E 'stopped at|published$' "$TMP/large-manifest.out")" 'release v1.7.1: published'
 rm -f "$TMP/bin/tar"
 unset RELEASE_TEST_REAL_TAR
 
