@@ -155,6 +155,7 @@ the compaction in the record, before the next call of the model.
 
 `agy_records.py` gives `session_end.py` the record of every session whose window is closed, because agy has no event for the end
 of a session. The poller runs it when its window closes, and each session that begins runs it for the others.
+It also saves the handoff of a session that was compacted and closed before the next call of the model.
 
 To see whether the configuration is current:
 

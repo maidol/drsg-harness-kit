@@ -132,6 +132,8 @@ check("A6 a reply whose results are missing does not lend them to the next", [bl
     answer(1, "", (1, 0, 1), run("a"), run("b")), result(2, "a"), answer(3, "", (1, 0, 1), run("c")), result(4, "c")), "tool_result")], ["0-0", "2-0"])
 check("A7 only the end of a long record", [row["message"]["content"] for row in rows(said(1, "first"), said(2, "x" * 900), said(3, "last"), size=400)], ["last"])
 record("short", said(1, "x"), file="transcript.jsonl")
+check("A9 what is new in a record: a line that cannot be read is passed over, one that is being written is not", attempt(lambda: __import__("agy_transcript").news(
+    record("news", tail='{"CHECKPOINT" cut}\n{"type": "CHECKPOINT"}\n{"type": "USER_INPUT"}', file="transcript.jsonl"), 0)), (False, True, 42))
 check("A8 without the second file", attempt(lambda: [row["message"]["content"] for row in __import__("agy_transcript").rows(
     HOME + "/.gemini/antigravity-cli/brain/short/.system_generated/logs/transcript.jsonl")]), ["x"])
 
@@ -156,6 +158,7 @@ class Agy:
     """One agy process."""
 
     def __init__(self, *flags, **env):
+        self.owner = "--no-server" in flags
         self.child = subprocess.Popen(["agy", "-c", LOOP, *flags], executable=sys.executable, text=True, stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, env=dict(ENV, **env), cwd=T)
 
@@ -225,7 +228,79 @@ two.end()
 off = Agy("--no-server", DRSG_COMPACT_HANDOFF="0")
 off.hook("SessionStart", "f")
 check("B4 turned off", [off.told("PreInvocation", "f", *work("THREE")), saved() - count], ["", 0])
-off.end()
+
+# Compacted, and closed before the model was called again
+
+
+def compacted(window, name, text, *more, seen=False):
+    """A session with one message and then a compaction, which its hook has `seen` or not."""
+    steps = work(text, *more)
+    window.hook("SessionStart", name)
+    window.hook("PreInvocation", name, steps[0])
+    end = time.time() + 10   # its poller must know the window before that is closed
+    while window.owner and time.time() < end and not glob.glob(MEM + "/poller/*/%s.%d.pid" % (name, window.child.pid)):
+        time.sleep(0.05)
+    path = record(name, *steps)
+    put(path, "".join(json.dumps(each) + "\n" for each in steps))
+    if seen:
+        window.hook("PreInvocation", name)
+    return path
+
+
+def closed(window, more):
+    """How many handoffs there are more, after waiting for as many as `more`; for 0, until the sessions of the window are written down."""
+    before, ended = saved(), len(glob.glob(MEM + "/antigravity/*.ended"))
+    window.end()
+    end = time.time() + 10
+    while time.time() < end and (saved() - before < more or len(glob.glob(MEM + "/antigravity/*.ended")) == ended):
+        time.sleep(0.05)
+    time.sleep(0 if more else 1)
+    return saved() - before
+
+
+closed(off, 0)   # what it writes down is without handoffs
+one = Agy("--no-server", DRSG_EVENT_LANES="web")
+compacted(one, "p", "ONE")
+check("B5 compacted and closed: a handoff is saved", closed(one, 1), 1)
+two = Agy("--no-server", DRSG_EVENT_LANES="api")
+check("B5 not for another lane", two.marks("SessionStart", "q"), [])
+two.end()
+two = Agy("--no-server", DRSG_EVENT_LANES="web")
+text = two.told("SessionStart", "r")
+check("B5 the next session of the lane gets it", [line for line in text.splitlines() if line in ("session_id：p", "HEAD：" + HEAD, "> ONE", "> stopped there", "> SUM")],
+      ["session_id：p", "HEAD：" + HEAD, "> ONE", "> stopped there", "> SUM"])
+compacted(two, "r", "TWO", seen=True)
+check("B5 one that the hook has made is not made again", closed(two, 0), 0)
+one = Agy("--no-server")
+compacted(one, "z", "THREE")
+check("B5 compacted, closed and continued", closed(one, 1), 1)
+two = Agy("--no-server")
+check("B5 the session gets it itself, once", [two.marks("PreInvocation", "z"), two.marks("PreInvocation", "z")], [["THREE"], []])
+two.end()
+two = Agy("--no-server")
+check("B5 and then the next one", two.marks("SessionStart", "z2"), ["THREE"])
+closed(two, 0)
+one = Agy("--no-server", DRSG_COMPACT_HANDOFF="0")
+compacted(one, "t", "x")
+check("B5 turned off", closed(one, 0), 0)
+one = Agy("--no-server")
+one.hook("SessionStart", "u")
+one.hook("PreInvocation", "u", said(1, "x"))
+put(record("u", said(1, "x")), json.dumps(said(1, "x")) + "\n" + json.dumps(said(2, 'about "CHECKPOINT"')) + "\n" + json.dumps(answer(3, "a CHECKPOINT")) + "\n")
+check("B5 not compacted: nothing", closed(one, 0), 0)
+one = Agy("--no-server")
+os.utime(compacted(one, "v", "x"), (1000000000, 1000000000))
+check("B5 one that ended too long ago is not kept", closed(one, 0), 0)
+one = Agy()
+compacted(one, "w", "FOUR")
+one.end()
+subprocess.run([sys.executable, TOOLS + "/agy_records.py"], env=ENV)
+two = Agy("--no-server")
+check("B5 a window without Events: not for one with Events", two.marks("SessionStart", "x"), [])
+two.end()
+two = Agy()
+check("B5 but for the next without", two.marks("SessionStart", "y"), ["FOUR"])
+two.end()
 
 # Before the model stops
 put(MEM + "/commit-auth.json", json.dumps({"reviewer": OTHER}))

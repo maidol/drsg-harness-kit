@@ -146,15 +146,16 @@ def redact_record(value):
     return value
 
 
-def capture_owner():
-    """Best-effort identity for the Claude process that ran this hook."""
+def capture_owner(start=None):
+    """Best-effort identity for the Claude process that ran this hook; `start` is the start
+    time of one that has ended (agy_records.py)."""
     if _common is None:
         return None
     try:
         pid = _common._claude_pid()
         if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
             return None
-        proc = _common._proc(pid)
+        proc = (start,) if start else _common._proc(pid)
         if not proc or not isinstance(proc[0], int) or isinstance(proc[0], bool):
             return None
         lanes = _common._hook_lanes(pid)
@@ -261,14 +262,15 @@ def write_record(data):
     os.makedirs(directory, mode=0o700, exist_ok=True)
     os.chmod(directory, 0o700)
     now = time.time()
-    created = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).isoformat()
-    owner = capture_owner()
+    made = data.get("ended_at") or now
+    created = datetime.datetime.fromtimestamp(made, datetime.timezone.utc).isoformat()
+    owner = capture_owner(data.get("owner_start"))
     record = {
         "version": 1,
         "compaction_id": str(uuid.uuid4()),
         "session_id": str(data.get("session_id") or "unknown"),
         "created_at": created,
-        "created_at_epoch": now,
+        "created_at_epoch": made,
         "trigger": data["trigger"],
         "project_path": project,
         "transcript_path": transcript,

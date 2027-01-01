@@ -93,21 +93,10 @@ class State:
 
     def read(self, record):
         """(new user message, newly compacted) in the session record since the last call."""
-        prompt = compacted = False
         try:
-            stream = open(record, "rb")
+            prompt, compacted, self.data["read"] = agy_transcript.news(record, self.data.get("read", 0))
         except OSError:
-            return prompt, compacted
-        with stream:
-            at = self.data.get("read", 0)
-            stream.seek(at if at <= os.fstat(stream.fileno()).st_size else 0)
-            for line in stream:
-                if not line.endswith(b"\n"):
-                    break   # being written
-                self.data["read"] = stream.tell()
-                if b'"USER_INPUT"' in line or b'"CHECKPOINT"' in line:
-                    kind = json.loads(line).get("type")
-                    prompt, compacted = prompt or kind == "USER_INPUT", compacted or kind == "CHECKPOINT"
+            return False, False
         return prompt, compacted
 
 
@@ -230,6 +219,7 @@ def main(payload):
     where = {"cwd": payload["cwd"], "record": payload.get("transcriptPath")}   # for agy_records.py, when the window is closed
     if owner:
         agy_session.name(env, session, current)
+        where["lanes"] = env["DRSG_EVENT_LANES"]
     quiet = owner and payload.get("lastUserInput") == agy_launch.OPENING and os.environ.get("AGY_WAIT") != "1"
     if event == "Stop":
         # Once in a turn, and only when the model stopped by itself.
@@ -265,9 +255,11 @@ def main(payload):
         if moved:
             state.data.update(where, process=current)
             agy_records.start()
+        if compacted:   # also when it was closed after the compaction and is continued now
+            text, shown = briefing(payload, env, "compact")
+            found.append((text, shown if moved else None))
+        elif moved:
             found.append(briefing(payload, env, "resume"))
-        elif compacted:
-            found.append((briefing(payload, env, "compact")[0], None))
         if quiet:
             found += [(None, shown) for shown in state.data.pop("shown", [])]
             state.save()

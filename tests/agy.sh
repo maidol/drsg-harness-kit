@@ -324,7 +324,7 @@ put(PROJ + "/CLAUDE.md", "@AGENTS.md\n")
 record("CHECKPOINT")
 got = one.hook("SessionStart", session="s-7") + one.hook("PreInvocation", prompt=PROMPT)
 check("R5 where CLAUDE.md imports AGENTS.md the session gets the blocks, again when it was compacted and resumed",
-      [[text == RULED + BLOCKS.strip() for text in got], [text.startswith("# dr-strange memory") for text in got]],
+      [[text == RULED + BLOCKS.strip() for text in got], ["# dr-strange memory" in text for text in got]],
       [[True, False, True, False], [False, True, False, True]])
 three = Agy()
 record("CHECKPOINT")

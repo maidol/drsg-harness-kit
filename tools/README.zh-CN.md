@@ -84,7 +84,7 @@ python3 ~/.drsg-memory/tools/dsh_config.py check
 `agy_transcript.py` 把 agy 的会话记录换算成 Claude Code 的格式，和 `codex_transcript.py` 对 Codex 做的一样；两者的压缩交接都由
 `codex_handoff.py` 整理。agy 没有压缩事件，`agy-hook.py` 在记录里看到压缩后，赶在下一次调用模型之前运行它。
 
-agy 没有会话结束事件，`agy_records.py` 把已关掉的窗口里各会话的记录交给 `session_end.py`。窗口关掉时由轮询器运行，每个会话开始时也替其他会话运行一次。
+agy 没有会话结束事件，`agy_records.py` 把已关掉的窗口里各会话的记录交给 `session_end.py`。窗口关掉时由轮询器运行，每个会话开始时也替其他会话运行一次。压缩后没再调用模型就关掉的会话，交接也由它补写。
 
 检查配置是不是最新：
 

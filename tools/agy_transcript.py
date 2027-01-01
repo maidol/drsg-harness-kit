@@ -102,6 +102,24 @@ def rows(path, tail=TAIL):
         yield reply
 
 
+def news(path, at):
+    """(whether the user typed something, whether it was compacted, where it ends) in the record from byte `at` on."""
+    prompt = compacted = False
+    with open(path, "rb") as stream:
+        stream.seek(at if at <= os.fstat(stream.fileno()).st_size else 0)
+        for line in stream:
+            if not line.endswith(b"\n"):
+                break   # being written
+            at = stream.tell()
+            if b'"USER_INPUT"' in line or b'"CHECKPOINT"' in line:
+                try:
+                    kind = json.loads(line).get("type")
+                except (ValueError, AttributeError):
+                    continue
+                prompt, compacted = prompt or kind == "USER_INPUT", compacted or kind == "CHECKPOINT"
+    return prompt, compacted, at
+
+
 def sessions():
     """(record, directory, whether it is a sub-agent) of each session agy has a record of."""
     home = os.path.join(os.path.expanduser("~"), ".gemini", "antigravity-cli")
