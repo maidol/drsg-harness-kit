@@ -81,7 +81,7 @@ check "nothing was written" "$(ls -A "$T/box/.drsg-memory")" ""
 # 2. Join, then set a project up without a drsg binary.
 check "joined" "$(echo fake-token | join box --addr "127.0.0.1:$TUNNEL")" \
   "joined 127.0.0.1:$TUNNEL as box (token saved in $ENV, not shown)
-next: ./setup.sh --project DIR [--codex] [--dsh]"
+next: ./setup.sh --project DIR [--codex] [--dsh] [--antigravity]"
 check "only the user can read the token" "$(stat -c %a "$ENV")" "600"
 box bash "$REPO/setup.sh" --project "$T/box/work/app" >"$T/setup.log" 2>&1
 check "setup succeeds" "$?" "0"
@@ -99,6 +99,9 @@ box bash "$REPO/setup.sh" --all-projects >"$T/all.log" 2>&1
 check "--all-projects takes this machine's only" "$(grep -E '^(ok|FAILED|skipped|summary)' "$T/all.log")" \
   "ok $T/box/work/app
 summary: 1 ok, 0 failed, 0 skipped"
+mkdir "$T/agy"; ln -s /bin/true "$T/agy/agy"   # setup.sh only looks whether it is there
+box env PATH="$T/agy:$T/bin:/usr/bin:/bin" bash "$REPO/setup.sh" --project "$T/box/work/app" --antigravity >"$T/agy.log" 2>&1
+check "Antigravity can be turned on here" "$? $(jq -c .projects "$T/box/.drsg-memory/antigravity.json")" "0 [\"$T/box/work/app\"]"
 
 started() {
   echo '{"session_id":"s","source":"startup"}' |

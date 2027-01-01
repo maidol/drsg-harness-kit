@@ -112,7 +112,7 @@ def join(args):
         stream.write("\n".join(["%s=%s" % pair for pair in values] + kept) + "\n")
     os.replace(temporary, env)
     print("joined %s as %s (token saved in %s, not shown)" % (args.addr, args.name, env))
-    print("next: ./setup.sh --project DIR [--codex] [--dsh]")
+    print("next: ./setup.sh --project DIR [--codex] [--dsh] [--antigravity]")
     return ""
 
 
