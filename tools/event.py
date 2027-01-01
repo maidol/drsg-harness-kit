@@ -827,7 +827,7 @@ def files():
 
 def post(target, pid, summary, kind, ref, from_project, token,
          symbols=None, verb=None, plane=None, from_path=None, reply_to=None,
-         commit_authorization=None, supersedes=None, docs=(), candidate=None):
+         commit_authorization=None, supersedes=None, docs=(), candidate=None, scripts=None):
     """Create the Event, the files that go with it (event_files.py) and its NOTIFY
     edge. With files, `ref` ends with how to get them: every reader is shown it.
 
@@ -856,6 +856,15 @@ def post(target, pid, summary, kind, ref, from_project, token,
                 or set(commit_authorization) != required):
             raise ValueError("commit authorization fields are incomplete or unexpected")
         props.update(commit_authorization)
+    if scripts:   # [(name, sha256)] the reviewer approves, or withdraws without a name; read by ego-script-guard.py
+        props["scripts_reviewed"] = "yes"
+        for field, kept in (("scripts_approved", True), ("scripts_withdrawn", False)):
+            found = [digest for name, digest in scripts if bool(name) is kept]
+            if found:
+                props[field] = found
+        ref = "\n".join([ref] * bool(ref) + [
+            "审过的脚本 %s，sha256 %s：把全文原样传给 ego_script_start，会自动放行" % (name, digest) if name else
+            "撤回脚本 sha256 %s：不能再运行" % digest for name, digest in scripts])
     if docs or candidate:
         props["attached"] = len(docs) + bool(candidate)
         parts = ["附件 %d 个，先调用 event_fetch 取到本机" % len(docs)] if docs else []

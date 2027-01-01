@@ -858,6 +858,8 @@ On another machine the path in `ref` leads nowhere, so files can travel along
   machine: only Git objects are added there, and the answer names the `git diff` and
   `git archive` commands for that tree.
 - Closing the Event deletes its files from the daemon, so fetch first.
+- `scripts` is for the reviewer project only: the files are attached, and their sums are stored on the Event, where
+  `ego-script-guard.py` looks for them (below). `withdraw:<sha256>` in place of a file takes an approval back.
 
 ## MCP Event listing (`event_list`)
 
@@ -1257,6 +1259,17 @@ The reminder requires an explicit pending action such as `I need reviewer help` 
 
 ```bash
 DRSG_SENSITIVE_READ_GUARD_DISABLED=1 claude
+```
+
+## Reviewed scripts only (`ego-script-guard.py`)
+
+What it does and how to have a script approved: [README](../README.md#reviewed-scripts-only-ego-script-guardpy). `setup.sh` always registers it as a global `PreToolUse` hook with matcher `mcp__.*ego_script_start`, and `--audit` reports when it is missing. `codex-hook.py`, `agy-hook.py` and `dsh-hook.py` ask it through `review()` in `hook_run.py`, in every directory. Codex refuses at `PreToolUse` and gets its yes at `PermissionRequest`, because there an `allow` before the tool does not spare the question.
+
+It takes the SHA-256 of `source` and of `source` with a newline at the end, and reads the Events of this project that have `scripts_reviewed`. Only those whose `from_path` is the reviewer in `~/.drsg-memory/commit-auth.json` count, open or closed, and the newest one that names the sum decides; of the same second, a withdrawal does. The daemon and its token come from `~/.drsg-memory/env` alone: the session could change the project's `.drsg/env`. An error, a time-out or a missing setting is a refusal.
+
+```bash
+echo '{"tool_name": "mcp__robotgo-ego-script__ego_script_start", "tool_input": {"source": "x"}, "cwd": "'"$PWD"'"}' \
+  | python3 ~/.drsg-memory/tools/ego-script-guard.py
 ```
 
 ## Single-tool reminder (`single-tool-streak.py`)

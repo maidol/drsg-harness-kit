@@ -328,6 +328,8 @@ def check_layer2(repo_dir, claude_dir, deployed_tools_dir=None):
                 issues.append("Global textual-tool-call-guard hook missing in settings.json")
             if not has_sensitive_guard:
                 issues.append("Global sensitive-file-read-guard hook missing in settings.json")
+            if not any("ego-script-guard" in cmd for cmd in commands):
+                issues.append("Global ego-script-guard hook missing in settings.json")
 
             tools_dir = deployed_tools_dir or os.path.join(
                 os.path.expanduser("~/.drsg-memory"), "tools")

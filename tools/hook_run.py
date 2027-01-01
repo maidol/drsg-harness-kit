@@ -6,6 +6,8 @@ import re
 import subprocess
 import sys
 
+import codex_project
+
 KINDS = ((r"\bgit\b[^\n;&|]*\bcommit\b", "commit", "提交"), (r"\bgit\b[^\n;&|]*\bpush\b", "push", "推送"),
          (r"\bgh\b[^\n;&|]*\bpr\b[^\n;&|]*\bcreate\b", "open a pull request", "开 PR"))
 CYPHER = {"en": "This query can change the code graph. Run it?", "zh": "这条查询可以改动代码图，要运行吗？"}
@@ -37,6 +39,25 @@ def guards(scripts, raw, env, timeout):
     if len(outputs) < len(scripts):
         raise RuntimeError("a guard failed or timed out")
     return None
+
+
+def needs_review(tool):
+    """Whether this tool runs a script that the reviewer must have read."""
+    return str(tool).endswith("ego_script_start")
+
+
+def review(payload, agent, directory):
+    """("allow" or "deny", reason) from ego-script-guard.py for a session in `directory`, or (None, None)
+    when it has no say. Without an answer of the guard it is "deny"."""
+    try:
+        env = codex_project.session_env(codex_project.find(directory, agent), agent)
+        raw = json.dumps(dict(payload, cwd=directory)).encode()
+        output, = run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "ego-script-guard.py")], raw, env, 8)
+        verdict = json.loads(output)["hookSpecificOutput"] if output.strip() else {}
+        return verdict.get("permissionDecision"), verdict.get("permissionDecisionReason")
+    except Exception as exc:
+        return "deny", ("没能核对这份脚本是否审过，所以不运行（%s）。告诉用户，不要改用别的方式运行它。 "
+                        "The script could not be checked." % type(exc).__name__)
 
 
 def consent(command):

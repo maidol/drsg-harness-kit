@@ -17,8 +17,10 @@ const TIMEOUT = { SessionStart: 16000, Rules: 11000, UserPromptSubmit: 11000, Pr
 const CALL = 120000   // one call of an Event tool
 const RETRY = 60000   // after a poller that failed
 const GUARDED = new Set(['bash', 'read', 'read_image', 'grep', 'write', 'edit', 'apply_patch', 'mcp__codegraph__graph_cypher'])
+const SCRIPT = /ego_script_start$/   // runs a script that the reviewer must have read
 const UNCHECKED = { en: 'The kit could not check this command (see ~/.drsg-memory/logs/dsh.log). Run it?',
   zh: 'kit 没能检查这条命令（见 ~/.drsg-memory/logs/dsh.log），要运行吗？' }
+const UNCHECKED_SCRIPT = '没能核对这份脚本是否审过，所以不运行。告诉用户，不要改用别的方式运行它。 The script could not be checked.'
 const SUBAGENT = 'This call needs the user\'s consent, and dsh cannot ask from a sub-agent. '
   + 'Leave things as they are and report it to the main session, which can make this call.'
 const HEADLESS = 'This call needs the user\'s consent, and nobody can be asked in dsh headless. '
@@ -584,11 +586,12 @@ export function apply(ctx) {
   })
 
   ctx.on('tools/pre-execute', async (exec, next) => {
-    if (!exec.agent || !GUARDED.has(exec.name)) return next()
+    if (!exec.agent || !GUARDED.has(exec.name) && !SCRIPT.test(exec.name)) return next()
     let question
     try {
       const verdict = await hook('PreToolUse', exec.agent, { tool_name: exec.name, tool_input: exec.arguments })
       if (verdict?.deny) return { kind: 'deny', reason: verdict.deny }
+      if (verdict?.failed && SCRIPT.test(exec.name)) return { kind: 'deny', reason: UNCHECKED_SCRIPT }
       question = verdict?.ask ?? (verdict?.failed && /\b(git|gh)\b/.test(exec.arguments?.command) ? UNCHECKED : undefined)
     } catch (error) { log('PreToolUse', error.name) }
     // Another plugin may still refuse; its answer comes first.

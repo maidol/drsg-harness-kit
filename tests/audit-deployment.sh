@@ -82,7 +82,8 @@ cat > "$CLAUDE_DIR/settings.json" <<'JSON'
       {"matcher": "*", "hooks": [{"command": "python3 /path/textual-tool-call-guard.py"}]}
     ],
     "PostToolUse": [{"matcher": "*", "hooks": [{"command": "python3 /path/single-tool-streak.py"}]}],
-    "PreToolUse": [{"matcher": "Bash|Read|Grep", "hooks": [{"command": "python3 /path/sensitive-file-read-guard.py"}]}]
+    "PreToolUse": [{"matcher": "Bash|Read|Grep", "hooks": [{"command": "python3 /path/sensitive-file-read-guard.py"}]},
+                   {"matcher": "mcp__.*ego_script_start", "hooks": [{"command": "python3 /path/ego-script-guard.py"}]}]
   }
 }
 JSON

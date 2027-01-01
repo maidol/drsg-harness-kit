@@ -85,6 +85,11 @@ def _load_poller_module():
     spec.loader.exec_module(mod)
     return mod
 
+SCRIPTS = {"type": "array", "items": {"type": "string"}, "description":
+           "Only for the reviewer project: files with ego scripts you have read in full and approve. They "
+           "are attached, and the recipient may run exactly this text with ego_script_start. "
+           "`withdraw:<sha256>` takes an approval back."}
+
 TOOLS = [
     {
         "name": "event_post",
@@ -124,6 +129,7 @@ TOOLS = [
                     "properties": {"files": {"type": "array", "items": {"type": "string"}},
                                    "force_paths": {"type": "array", "items": {"type": "string"}}},
                     "required": ["files"]},
+                "scripts": SCRIPTS,
                 "reply_to": {"type": "string", "description":
                              "Event key this post is replying to."},
                 "supersedes": {"type": "string", "description":
@@ -197,6 +203,7 @@ TOOLS = [
                     "properties": {"files": {"type": "array", "items": {"type": "string"}},
                                    "force_paths": {"type": "array", "items": {"type": "string"}}},
                     "required": ["files"]},
+                "scripts": SCRIPTS,
             },
             "required": ["event_key", "summary"]
         }
@@ -878,22 +885,46 @@ def _sent_without(args):
     return "\nno candidate was sent: its `files` is empty" if args.get("candidate") and _no_files(args["candidate"]) else ""
 
 
+def _reviewed(given, proj):
+    """`scripts` as the absolute paths of files and the sums to withdraw."""
+    if not given:
+        return []
+    if ev.address(proj) != _configured_reviewer():
+        why = "only the configured reviewer project approves scripts; to have one reviewed, send it with attach"
+        raise ev.FieldRejected("scripts", why, "invalid_argument", why)
+    out = []
+    for item in given if isinstance(given, list) else [None]:
+        item = item if isinstance(item, str) else ""
+        found, path = re.fullmatch(r"withdraw:([0-9a-f]{64})", item), os.path.realpath(os.path.join(proj, item))
+        if not found and not os.path.isfile(path):
+            why = "scripts takes files of this project and withdraw:<sha256>"
+            raise ev.FieldRejected("scripts", why, "invalid_argument", why)
+        out.append(found.group(1) if found else path)
+    return list(dict.fromkeys(out))
+
+
 def _to_send(args, proj, target):
     """The keyword arguments of post() for `attach`, `candidate` and, when the
     recipient is on another machine, the files that `ref` names."""
     if _no_files(args.get("candidate")):
         args = dict(args, candidate=None)
+    scripts = _reviewed(args.get("scripts") or [], proj)
     given = args.get("attach") or []
     if not isinstance(given, list) or any(not isinstance(path, str) or not path for path in given):
         raise ev.FieldRejected("attach", "attach must be a list of paths", "invalid_argument")
     given = [os.path.join(proj, path) for path in given]
+    given += [path for path in scripts if path[0] == os.sep and path not in map(os.path.realpath, given)]
     if ev.is_remote(target):
         there = {os.path.realpath(path) for path in given}
         given += [path for path in ev.files().named_in(args.get("ref"), os.path.realpath(proj))
                   if not any(path == other or path.startswith(other + os.sep) for other in there)]
     try:
         docs = ev.files().documents(ev.check_secrets, proj, given, _sensitive()) if given else []
-        return {"docs": docs, "candidate": _candidate(args["candidate"], proj) if args.get("candidate") else None}
+        # Of the text that is sent: what is attached and what may run is one.
+        sums = {os.path.join(os.path.realpath(proj), name): (name, hashlib.sha256(text.encode("utf-8")).hexdigest())
+                for name, text in docs} if scripts else {}
+        return {"docs": docs, "candidate": _candidate(args["candidate"], proj) if args.get("candidate") else None,
+                "scripts": [sums[item] if item[0] == os.sep else (None, item) for item in scripts]}
     except ValueError as exc:
         field = "candidate" if args.get("candidate") and not given else "attach"
         raise ev.FieldRejected(field, str(exc), "invalid_argument", str(exc)) from None
@@ -991,10 +1022,10 @@ def call_tool(name, args, token):
         return _commit_auth_apply(args, proj, token)
 
     if name == "event_reply":
-        allowed = {"event_key", "summary", "kind", "ref", "attach", "candidate"}
+        allowed = {"event_key", "summary", "kind", "ref", "attach", "candidate", "scripts"}
         extra = sorted(set(args) - allowed)
         if extra:
-            raise ev.FieldRejected("arguments", "event_reply accepts only event_key, summary, kind, ref, attach and candidate", "unexpected_field")
+            raise ev.FieldRejected("arguments", "event_reply accepts only event_key, summary, kind, ref, attach, candidate and scripts", "unexpected_field")
         for field in ("event_key", "summary"):
             if not isinstance(args.get(field), str) or not args[field]:
                 raise ev.FieldRejected(field, "event_reply requires a non-empty string", "invalid_argument")

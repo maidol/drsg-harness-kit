@@ -486,7 +486,7 @@ Codex sessions get the same memory, Event list, code graph and guards. `setup.sh
 
 An agent stays on until you turn it off: later runs of `--project` or `--all-projects` update it without the option. The run ends with a line that lists the project's agents.
 
-Then open a new terminal, start `codex` in the project once, choose to trust the 8 hooks it lists, and send a first message (`hi` is enough). Later kit upgrades do not ask again, because the hook command stays the same and only the scripts behind it change. If you turned Codex on when there were 3, trust the new ones once: until then the session is not woken for Events. **Without that step `codex exec` runs with no guards and says nothing.** `install.sh --audit` reports untrusted hooks and missing settings:
+Then open a new terminal, start `codex` in the project once, choose to trust the 9 hooks it lists, and send a first message (`hi` is enough). Later kit upgrades do not ask again, because the hook command stays the same and only the scripts behind it change. If you turned Codex on when there were fewer, trust the new ones once: with 3 the session is not woken for Events, with 8 the [script check](#reviewed-scripts-only-ego-script-guardpy) is missing. **Without that step `codex exec` runs with no guards and says nothing.** `install.sh --audit` reports untrusted hooks and missing settings:
 
 ```bash
 ~/.drsg-memory/tools/install.sh --audit
@@ -1085,6 +1085,34 @@ To keep the hook registered but disable it at runtime:
 ```bash
 DRSG_SENSITIVE_READ_GUARD_DISABLED=1 claude
 ```
+
+## Reviewed scripts only (`ego-script-guard.py`)
+
+robotgo's `ego_script_start` runs a script with all the rights of the Windows account. In Claude Code, Codex and Antigravity it runs only a script that the reviewer project has approved, and then without asking; any other script is refused before it starts. In dsh any other script is refused too, and an approved one goes by the session's own permission mode. `setup.sh` always installs this. The reviewer project is the one named in `~/.drsg-memory/commit-auth.json` ([how to set it](tools/README.md#commit-authorization-tools-commit_auth_post--commit_auth_apply)); without it every script is refused.
+
+**Executor.** Write the script to a file in the project, send it, and wait:
+
+```text
+event_post(recipient="/path/to/reviewer-project", kind="handoff",
+           summary="Please review a script: exports the list, changes nothing", attach=["scripts/export.mjs"])
+```
+
+After the approval arrives, pass the whole file unchanged as `source` of `ego_script_start`.
+
+**Reviewer.** Get the file with `event_fetch`, read all of it, and approve it in the reply. A script of your own goes out the same way with `event_post`:
+
+```text
+event_reply(event_key="evt-…", summary="Script approved", scripts=[".drsg/inbox/evt-…/scripts/export.mjs"])
+event_post(recipient="box:/path/to/project", summary="Run this script as it is", scripts=["scripts/export.mjs"])
+event_post(recipient="box:/path/to/project", kind="notice", summary="Do not run it again", scripts=["withdraw:<sha256>"])
+```
+
+- An approval is for this text in this project: one changed character, and it has to be reviewed again. Only the newline at the end of the file may be missing. Put values that change into the script before the review.
+- It has no end and stays after the Event is closed, so the script can run again. `withdraw:` ends it; the sum is in the `ref` of the approval.
+- When the check is not possible (the memory daemon does not answer, for example), nothing runs.
+- In the reviewer project itself the guard says nothing: the agent's own permissions decide.
+- **Codex:** the kit has one more hook for this and a wider one. Start `codex` once after the upgrade and trust them; until then it asks you about each script, unless you set that tool to be approved, and its other kit guards before a tool do not run.
+- It is a guard for the tool, not a wall: a command that reaches robotgo's server some other way is not seen, and a process that can write the memory graph could forge an approval. If Antigravity cannot start the hook at all, your own `allow` rule for the tool decides.
 
 ## Forbidden literals guard (`forbidden-literals-guard.py`)
 

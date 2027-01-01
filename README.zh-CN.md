@@ -277,7 +277,7 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。`setu
 
 启用过的 agent 会一直保留，直到你关掉它：以后运行 `--project` 或 `--all-projects` 不带这个选项也会更新它。运行结束时有一行列出这个项目启用了哪些 agent。
 
-然后开一个新终端，在项目里启动一次 `codex`，信任它列出的 8 条钩子，再发一句话（`hi` 就行）。以后升级 kit 不会再问，因为钩子命令不变，变的只是它背后的脚本。如果开启 Codex 时还只有 3 条，要再信任一次新增的几条；在那之前，会话不会被 Event 唤醒。**跳过这一步，`codex exec` 会在没有守卫的情况下运行，而且不提示。** `install.sh --audit` 会报出没信任的钩子和缺失的配置：
+然后开一个新终端，在项目里启动一次 `codex`，信任它列出的 9 条钩子，再发一句话（`hi` 就行）。以后升级 kit 不会再问，因为钩子命令不变，变的只是它背后的脚本。如果开启 Codex 时条数更少，要再信任一次新增的几条：只有 3 条时，会话不会被 Event 唤醒；只有 8 条时，缺[脚本核对](#只运行审过的脚本ego-script-guardpy)。**跳过这一步，`codex exec` 会在没有守卫的情况下运行，而且不提示。** `install.sh --audit` 会报出没信任的钩子和缺失的配置：
 
 ```bash
 ~/.drsg-memory/tools/install.sh --audit
@@ -800,6 +800,34 @@ for f in .mcp.json ~/.claude.json; do jq '.mcpServers | keys' "$f"; done
 ```bash
 DRSG_SENSITIVE_READ_GUARD_DISABLED=1 claude
 ```
+
+## 只运行审过的脚本（`ego-script-guard.py`）
+
+robotgo 的 `ego_script_start` 以 Windows 账号的全部权限运行脚本。在 Claude Code、Codex 和 Antigravity 里，只有审核方项目审过的脚本能运行，并且不再询问；其他脚本在启动前就被拒绝。dsh 同样拒绝没审过的脚本，审过的按会话自己的权限模式处理。`setup.sh` 总会装上它。审核方项目就是 `~/.drsg-memory/commit-auth.json` 里写的那个（[怎么设置](tools/README.zh-CN.md#提交授权工具commit_auth_post--commit_auth_apply)）；没有设置时，所有脚本都会被拒绝。
+
+**执行方**：把脚本写成项目里的文件，发出去，然后停下等：
+
+```text
+event_post(recipient="/path/to/reviewer-project", kind="handoff",
+           summary="请审脚本：导出列表，不改任何东西", attach=["scripts/export.mjs"])
+```
+
+收到审核通过后，把文件全文原样作为 `ego_script_start` 的 `source` 传入。
+
+**审核方**：用 `event_fetch` 取到文件，全文读完，在回复里批准。自己写的脚本用 `event_post` 发出，写法一样：
+
+```text
+event_reply(event_key="evt-…", summary="脚本审核通过", scripts=[".drsg/inbox/evt-…/scripts/export.mjs"])
+event_post(recipient="box:/path/to/project", summary="原样运行这份脚本", scripts=["scripts/export.mjs"])
+event_post(recipient="box:/path/to/project", kind="notice", summary="不要再运行它", scripts=["withdraw:<sha256>"])
+```
+
+- 批准只对这个项目里的这份原文有效：改一个字就要重新审，只允许少了文件末尾的换行。会变的值在送审之前写进脚本。
+- 批准没有期限，Event 关闭后仍然有效，所以同一份脚本可以再次运行。用 `withdraw:` 撤回，sha256 在当时那条批准的 `ref` 里。
+- 没法核对时（例如记忆服务没有回应），什么都不运行。
+- 在审核方项目自己的会话里，守卫不表态，由该 agent 自己的权限设置决定。
+- **Codex**：kit 为此新增了一条钩子，并放宽了一条的匹配范围。升级后启动一次 `codex` 并信任它们；在那之前，每份脚本都会问你（除非你把这个工具设成了免确认），kit 在工具运行前的其他守卫也不生效。
+- 它守的是这个工具，不是一堵墙：用别的办法直接连 robotgo 服务的命令它看不到；能写记忆图的进程也可以伪造批准。Antigravity 完全启动不了钩子时，由你自己给这个工具写的 `allow` 规则决定。
 
 ## 敏感字面量提交守卫（`forbidden-literals-guard.py`）
 

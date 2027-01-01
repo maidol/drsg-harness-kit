@@ -287,14 +287,14 @@ fi
 if [ "$REVIEWER_ASSIST_GUARD" -eq 1 ] || [ "$POLLER" -eq 1 ] || [ "$STREAK_HINT" -eq 1 ] || [ "$TEXTUAL_TOOL_GUARD" -eq 1 ] || [ "$SENSITIVE_READ_GUARD" -eq 1 ]; then
   CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
   mkdir -p "$CLAUDE_DIR"
-  python3 - "$CLAUDE_DIR/settings.json" "$TOOLS/event-poller.py" "$TOOLS/single-tool-streak.py" "$POLLER" "$STREAK_HINT" "$TOOLS/stop-failure-notify.py" "$TOOLS/textual-tool-call-guard.py" "$TEXTUAL_TOOL_GUARD" "$TOOLS/sensitive-file-read-guard.py" "$SENSITIVE_READ_GUARD" "$TOOLS/reviewer-assist-stop-guard.py" <<'PY'
+  python3 - "$CLAUDE_DIR/settings.json" "$TOOLS/event-poller.py" "$TOOLS/single-tool-streak.py" "$POLLER" "$STREAK_HINT" "$TOOLS/stop-failure-notify.py" "$TOOLS/textual-tool-call-guard.py" "$TEXTUAL_TOOL_GUARD" "$TOOLS/sensitive-file-read-guard.py" "$SENSITIVE_READ_GUARD" "$TOOLS/reviewer-assist-stop-guard.py" "$TOOLS/ego-script-guard.py" <<'PY'
 import json, os, shlex, sys
 path, script, streak_script = sys.argv[1], sys.argv[2], sys.argv[3]
 poller_enabled, streak_hint = sys.argv[4] == "1", sys.argv[5] == "1"
 notify_script, textual_guard_script = sys.argv[6], sys.argv[7]
 textual_guard_enabled = sys.argv[8] == "1"
 sensitive_guard_script, sensitive_guard_enabled = sys.argv[9], sys.argv[10] == "1"
-reviewer_assist_script = sys.argv[11]
+reviewer_assist_script, ego_script_guard = sys.argv[11], sys.argv[12]
 d = json.load(open(path)) if os.path.exists(path) and os.path.getsize(path) else {}
 cmd = "python3 " + script
 hooks = d.setdefault("hooks", {})
@@ -337,6 +337,8 @@ if sensitive_guard_enabled:
                        "timeout": 5}, "sensitive-file-read-guard.py", matcher="Bash|Read|Grep")
 add("Stop", {"type": "command", "command": "python3 " + reviewer_assist_script,
              "timeout": 3}, "reviewer-assist-stop-guard.py")
+add("PreToolUse", {"type": "command", "command": "python3 " + ego_script_guard,
+                   "timeout": 10}, "ego-script-guard.py", matcher="mcp__.*ego_script_start")
 if added:
     tmp = path + ".tmp"
     with open(tmp, "w") as f:

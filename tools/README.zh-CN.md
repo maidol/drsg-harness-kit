@@ -529,6 +529,7 @@ python3 ~/.drsg-memory/tools/event.py post box:/path/to/project "请看一下 X"
 - 两种方式都会拒绝可能含凭据的文件和看起来像凭据的内容；候选还会检查它下面那些远端没有的提交。和其他凭据检查一样，只看文件名和形状，可能漏掉。
 - 收件方调用 `event_fetch(event_key)`。文档落在 `.drsg/inbox/<event-key>/`。带候选时用 `repo` 传本机的克隆：只往里加 Git 对象，返回里写明查看和测试这棵 tree 的 `git diff`、`git archive` 命令。
 - 关闭 Event 会删掉 daemon 里的这些文件，所以要先取再关。
+- `scripts` 只有审核方项目能用：文件会附上，sha256 记在 Event 里，供 `ego-script-guard.py` 查找（见下文）。写 `withdraw:<sha256>` 代替文件，就是撤回批准。
 
 ## MCP Event 列表（`event_list`）
 
@@ -748,6 +749,17 @@ DRSG_STOP_TEXTUAL_TOOL_CALL_GUARD_DISABLED=1 claude
 
 ```bash
 DRSG_SENSITIVE_READ_GUARD_DISABLED=1 claude
+```
+
+## 只运行审过的脚本（`ego-script-guard.py`）
+
+它做什么、怎么让脚本通过审核，见 [README](../README.zh-CN.md#只运行审过的脚本ego-script-guardpy)。`setup.sh` 总会把它注册成全局 `PreToolUse` 钩子，matcher 是 `mcp__.*ego_script_start`，缺了 `--audit` 会报出来。`codex-hook.py`、`agy-hook.py` 和 `dsh-hook.py` 在任何目录里都通过 `hook_run.py` 的 `review()` 询问它。Codex 在 `PreToolUse` 拒绝，在 `PermissionRequest` 放行，因为在它那里，工具运行前答 `allow` 免不掉确认。
+
+它计算 `source` 的 SHA-256，以及 `source` 末尾补一个换行后的 SHA-256，再读本项目带 `scripts_reviewed` 的 Event。只有 `from_path` 是 `~/.drsg-memory/commit-auth.json` 里那个审核方的才算数，开着还是已关闭都一样；由写到这个 sha256 的最新一条决定，同一秒内以撤回为准。记忆服务的地址和 token 只取自 `~/.drsg-memory/env`，因为项目自己的 `.drsg/env` 会话可以改。出错、超时或缺少设置，都按拒绝处理。
+
+```bash
+echo '{"tool_name": "mcp__robotgo-ego-script__ego_script_start", "tool_input": {"source": "x"}, "cwd": "'"$PWD"'"}' \
+  | python3 ~/.drsg-memory/tools/ego-script-guard.py
 ```
 
 ## 单调用提醒（`single-tool-streak.py`）

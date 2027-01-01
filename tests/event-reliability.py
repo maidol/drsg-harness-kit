@@ -238,7 +238,7 @@ class TestProtocol(unittest.TestCase):
 
     def test_schema_keeps_reply_small(self):
         entry = next(t for t in mcp.TOOLS if t['name'] == 'event_reply')
-        self.assertEqual(set(entry['inputSchema']['properties']), {'event_key', 'summary', 'kind', 'ref', 'attach', 'candidate'})
+        self.assertEqual(set(entry['inputSchema']['properties']), {'event_key', 'summary', 'kind', 'ref', 'attach', 'candidate', 'scripts'})
         self.assertFalse(entry['inputSchema']['additionalProperties'])
 
 

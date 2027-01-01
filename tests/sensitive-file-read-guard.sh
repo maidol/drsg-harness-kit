@@ -425,7 +425,8 @@ hooks = json.load(open(sys.argv[1])).get("hooks", {})
 guard = [g.get("matcher") for ev, gs in hooks.items() for g in gs
          for h in g.get("hooks", []) if "sensitive-file-read-guard.py" in h.get("command", "")]
 others = sorted({g.get("matcher") for ev, gs in hooks.items() for g in gs
-                 if not any("sensitive-file-read-guard.py" in h.get("command", "") for h in g.get("hooks", []))})
+                 if not any(name in h.get("command", "") for h in g.get("hooks", [])
+                            for name in ("sensitive-file-read-guard.py", "ego-script-guard.py"))})
 print("guard=" + ",".join(guard))
 print("others=" + ",".join(others))
 PY

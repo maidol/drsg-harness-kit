@@ -52,11 +52,28 @@ def judged(output, decision, field):
         return False
 
 
+def reviewed(event, payload):
+    """Before a script runs. Codex refuses at PreToolUse; only PermissionRequest can spare the user the question."""
+    if event not in ("PreToolUse", "PermissionRequest"):
+        return
+    decision, reason = hook_run.review(payload, "codex", os.getcwd())
+    if event == "PreToolUse" and decision == "deny":
+        answer = {"permissionDecision": "deny", "permissionDecisionReason": reason}
+    elif event == "PermissionRequest" and decision:
+        answer = {"decision": {"behavior": "allow"} if decision == "allow" else {"behavior": "deny", "message": reason}}
+    else:
+        return
+    print(json.dumps({"hookSpecificOutput": dict({"hookEventName": event}, **answer)}, ensure_ascii=False))
+
+
 def main():
     event = sys.argv[1] if len(sys.argv) > 1 else ""
     raw = sys.stdin.buffer.read()
     payload = json.loads(raw)
     tool = payload.get("tool_name")
+    if hook_run.needs_review(tool):
+        reviewed(event, payload)
+        return
     # This process starts in the session's directory. The payload's cwd may be
     # one command's own working directory, so it does not name the project.
     root = codex_project.find(os.getcwd())

@@ -76,7 +76,7 @@ def tree():
 
 def trust(position=0):
     rows = ['\n[hooks.state."%s/hooks.json:%s:%d:0"]\ntrusted_hash = "sha256:x"\n' % (CODEX, event, position)
-            for event in ("session_start", "user_prompt_submit", "pre_tool_use", "post_tool_use", "stop",
+            for event in ("session_start", "user_prompt_submit", "pre_tool_use", "permission_request", "post_tool_use", "stop",
                           "session_end", "pre_compact", "post_compact")]
     put(CODEX + "/config.toml", get("config.toml") + "".join(rows))
 
@@ -104,7 +104,8 @@ hooks = json.loads(get("hooks.json"))
 check("A5 existing hooks stay first", [hooks["description"], hooks["hooks"]["PreToolUse"][0]["hooks"][0]["command"]], ["d", "mine"])
 check("A5 our hooks", [(e, g[-1].get("matcher"), g[-1]["hooks"][0]["command"]) for e, g in sorted(hooks["hooks"].items())],
       [(event, matcher, "python3 %s/codex-hook.py %s" % (TOOLS, event)) for event, matcher in (
-          ("PostCompact", None), ("PostToolUse", None), ("PreCompact", None), ("PreToolUse", "^(Bash|apply_patch)$"),
+          ("PermissionRequest", "^mcp__.*ego_script_start$"), ("PostCompact", None), ("PostToolUse", None), ("PreCompact", None),
+          ("PreToolUse", "^(Bash|apply_patch|mcp__.*ego_script_start)$"),
           ("SessionEnd", None), ("SessionStart", "startup|resume|clear|compact"), ("Stop", None),
           ("UserPromptSubmit", None))])
 check("A5 the briefing is not cut", hooks["hooks"]["SessionStart"][0]["hooks"][0].get("additionalContextLimit"), 0)
@@ -142,7 +143,7 @@ config = tomllib.loads(get("config.toml"))
 check("B1 refresh repairs our value", config["mcp_servers"]["drsg"]["url"], "http://127.0.0.1:7711/mcp")
 check("B1 and keeps what Codex and the user added",
       [config["projects"], len(config["hooks"]["state"]), config["mcp_servers"]["codegraph"]["enabled"]],
-      [{"/p": {"trust_level": "trusted"}}, 8, False])
+      [{"/p": {"trust_level": "trusted"}}, 9, False])
 
 # C: removal
 fresh(GATEWAY, MINE, "# My rules\n")
@@ -198,7 +199,7 @@ check("D8 a linked file keeps its link and mode", [os.path.islink(CODEX + "/conf
 fresh(hooks=MINE)
 run("on", A)
 NOT_TRUSTED = ("FAIL Codex hooks not trusted: %s; start codex and trust them (codex exec skips untrusted hooks silently)\n")
-check("E1 no trust yet", run("check"), (1, NOT_TRUSTED % "SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, SessionEnd, PreCompact, PostCompact"))
+check("E1 no trust yet", run("check"), (1, NOT_TRUSTED % "SessionStart, UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, Stop, SessionEnd, PreCompact, PostCompact"))
 trust(0)
 check("E2 trust at another hook's position does not count", run("check"), (1, NOT_TRUSTED % "PreToolUse"))
 check("E3 an update says which hooks still need trust", run("refresh"),
@@ -214,7 +215,7 @@ run("refresh")
 os.unlink(CODEX + "/config.toml")
 check("E5 the gateway deleted config.toml", run("check"), (1,
       "FAIL %s/config.toml: kit settings missing or outdated; run setup.sh --project %s --codex\n" % (CODEX, A)
-      + NOT_TRUSTED % "SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, SessionEnd, PreCompact, PostCompact"))
+      + NOT_TRUSTED % "SessionStart, UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, Stop, SessionEnd, PreCompact, PostCompact"))
 fresh()
 run("on", A)
 check("E6 the main-branch rule", "\n# 主分支工作流\n" in get("AGENTS.md"), True)

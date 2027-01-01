@@ -124,7 +124,8 @@ def hook_groups():
         return dict({"matcher": matcher} if matcher else {}, hooks=[entry])
     return {"SessionStart": group("SessionStart", 15, "startup|resume|clear|compact", additionalContextLimit=0),
             "UserPromptSubmit": group("UserPromptSubmit", 10),
-            "PreToolUse": group("PreToolUse", 10, "^(Bash|apply_patch)$"),
+            "PreToolUse": group("PreToolUse", 10, "^(Bash|apply_patch|mcp__.*ego_script_start)$"),
+            "PermissionRequest": group("PermissionRequest", 10, "^mcp__.*ego_script_start$"),
             **{event: group(event, 10) for event in
                ("PostToolUse", "Stop", "SessionEnd", "PreCompact", "PostCompact")}}
 

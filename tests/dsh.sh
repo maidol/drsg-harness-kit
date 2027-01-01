@@ -405,6 +405,10 @@ check("P5 a hook that fails", [drive(["step", session(PROJ), [["user", "zebra"]]
 check("G7 the guards do not run: only git and gh are asked about", [drive(
     bash("git status"), bash("gh repo view"), bash("ls"), tool("read", args={"file_path": "a"}), bash("git push", mode="danger-full-access"), plugin=PLUGIN), logged()],
       [[UNCHECKED, UNCHECKED, ALLOW, ALLOW, ALLOW], ["PreToolUse: exit 3"] * 5])
+found = drive(tool("mcp__robotgo-ego-script__ego_script_start", args={"source": "x"}), plugin=PLUGIN)
+check("G8 the guards do not run: a script does not either", [found[0]["kind"], "没能核对这份脚本" in found[0].get("reason", ""), logged()], ["deny", True, ["PreToolUse: exit 3"]])
+found = drive(tool("mcp__robotgo-ego-script__ego_script_start", args={"source": "x"}), tool("mcp__robotgo-ego-script__ego_script_status", args={}))
+check("G8 a script nobody approved; the other tools of that server", [found[0]["kind"], found[1]], ["deny", ALLOW])
 put(KIT + "/dsh-hook.py", "import time\ntime.sleep(20)\n")
 put(PLUGIN, (get(PLUGIN) or "").replace("16000", "300"))
 check("P5 a hook that hangs", [drive(["created", session(PROJ), "startup"], plugin=PLUGIN), logged()], [[["created", None]], ["SessionStart: timeout"]])

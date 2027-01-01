@@ -91,6 +91,11 @@ def become(env, stdin, *command):
 def main():
     raw = sys.stdin.buffer.read()
     payload = json.loads(raw)
+    if sys.argv[1] == "PreToolUse" and hook_run.needs_review(payload["tool_name"]):   # in any directory
+        decision, reason = hook_run.review(payload, "dsh", payload.get("cwd") or "/")
+        if decision == "deny":
+            print(json.dumps({"deny": reason}, ensure_ascii=False))
+        return
     # A dsh session may have no directory.
     root = payload.get("cwd") and codex_project.find(payload["cwd"], "dsh")
     if not root:

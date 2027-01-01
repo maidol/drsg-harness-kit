@@ -103,6 +103,7 @@
 
 - 审核方在另一台机器上时：`ref` 有「附件」先调 `event_fetch`；请求验收用 `event_reply` 带 `candidate`。
 - **执行方在另一台机器上**（项目地址带 `<机器>:`）：派单的 `ref` 点到的本项目文件会自动附上，其余文件用 `attach`；收到带候选的回执，先调用 `event_fetch(event_key, repo=<本机克隆>)`，用返回的命令看 diff，解包到空目录跑测试；授权时 `commit_auth_post` 也传同一个 `repo`。`ref` 写明候选是 diff 时（仓库不能离开执行方机器），两处都不传 `repo`：读取到的 `candidate.diff`，要看别处就查它的代码图（`repo=<机器>:<目录名>`），测试以回执里贴的命令和输出为准，没贴就要求补。验收完再关闭回执，关闭会删掉附件。
+- **审 ego 脚本**：`event_fetch` 取到后全文读完；会登录、提交、上传、删除或发消息的，先请用户确认。通过就在 `event_reply` 的 `scripts` 里写这个文件，执行方随即可以原样运行它；撤回用 `scripts: ["withdraw:<sha256>"]`。普通的「审核通过」文字不放行。
 - 用户在 `~/.drsg-memory/commit-auth.json` 里写明了审核方项目时，审核方可以用 `commit_auth_post` 发授权：授权字段存进 Event 的结构化属性，`ref` 里写着 `Commit details are stored in structured Event properties.`。
 - 收到这种授权，执行方只调用一次 `commit_auth_apply`，参数只有 `event_key`。工具会做完下面手动流程的全部核对再提交，并核对发件方是配置里的审核方；成功时输出最后一行 `receipt: …` 写明回执发给哪个项目、`reply_to` 填什么，照着发，不要去读配置文件。工具报错就停下，把报错原文告诉用户，不改用 Bash 手动提交。当前分支不是默认分支、本会话还没提交过时也一样：授权的 `target_branch` 等于当前分支就算分支确认，直接调用，不要再问用户「在当前分支上提交吗」。
 - 授权写在 `ref` 文档里、没有结构化字段时，照下面的手动流程做。

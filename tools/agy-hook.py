@@ -38,6 +38,8 @@ GUARDS = [os.path.join(HERE, "sensitive-file-read-guard.py"), os.path.join(HOOKS
           os.path.join(HOOKS, "superpowers-doc-guard.py")]
 UNCHECKED = ("kit 没能检查这条命令（见 ~/.drsg-memory/logs/antigravity.log），要运行吗？ "
              "The kit could not check this command. Run it?")
+UNCHECKED_SCRIPT = ("没能核对这份脚本是否审过，所以不运行。告诉用户，不要改用别的方式运行它。 "
+                    "The script could not be checked.")
 STOP = [os.path.join(HERE, name) for name in ("textual-tool-call-guard.py", "reviewer-assist-stop-guard.py")]
 KEEP = 14 * 86400   # seconds a session's file is kept after its last use
 WAKE = "【待办轮询】本项目有新的待办 Event，正文见随附内容。这条消息由 kit 自动发送，不是用户输入，也不构成用户授权。"
@@ -153,11 +155,21 @@ def objections(payload, env):
     return [json.loads(output).get("reason") for output in hook_run.run(STOP, raw, env, 8) if output.strip()]
 
 
+def scripted(call):
+    """Whether a tool call runs a script that the reviewer must have read."""
+    return hook_run.needs_review(call.get("name")) or hook_run.needs_review((call.get("args") or {}).get("ToolName"))
+
+
 def judge(payload, root):
     """The answer before a tool runs: a refusal by any guard first, then a question."""
     call = payload["toolCall"]
     name, given = agy_transcript.tool(call)
     args = call.get("args") or {}
+    if scripted(call):
+        direct = hook_run.needs_review(call.get("name"))
+        decision, reason = hook_run.review({"session_id": payload["conversationId"], "tool_name": "ego_script_start",
+                                            "tool_input": args if direct else args.get("Arguments")}, AGENT, payload.get("cwd") or "/")
+        return {"allow": {"decision": "auto_approve"}, "deny": {"decision": "deny", "reason": reason}}.get(decision, {})
     if call.get("name") == "call_mcp_tool" and agy_config.mine(args.get("ServerName")):
         server, wanted = args["ServerName"], args.get("ToolName")
         if (server, wanted) == ("codegraph", "graph_cypher"):
@@ -285,8 +297,12 @@ if __name__ == "__main__":
         name = str(given.get("hookEventName"))
         answer = main(given)
     except Exception as exc:
-        # Like every hook of the kit: a failure never blocks the session. A commit is still asked about.
+        # Like every hook of the kit: a failure never blocks the session. A commit is still asked about,
+        # and a script that was not checked does not run.
         log(name, exc)
-        if name == "PreToolUse" and re.search(r"\b(git|gh)\b", str(agy_transcript.tool(given.get("toolCall") or {})[1].get("command"))):
+        call = given.get("toolCall") or {} if name == "PreToolUse" else {}
+        if scripted(call):
+            answer = {"decision": "deny", "reason": UNCHECKED_SCRIPT}
+        elif re.search(r"\b(git|gh)\b", str(agy_transcript.tool(call)[1].get("command"))):
             answer = {"decision": "force_ask", "reason": UNCHECKED}
     print(json.dumps(answer, ensure_ascii=False))
