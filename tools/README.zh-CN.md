@@ -304,9 +304,11 @@ python3 migrate.py load --api <目标端 RPC URL> --token <目标端 token> \
 ./remote.py join box --again                       # 这台机器重装了，沿用原来的名字
 ./remote.py join box --addr hub.example:7700 --plain-http   # 在 VPN 内不走隧道：不加密
 ./remote.py status                                 # daemon 通不通，本机有哪些项目
+./remote.py use local --reviewer /path/to/reviewer # 换成本机自己的审核方和记忆
+./remote.py use hub                                # 换回另一台机器的；--yes 表示同意留下没关的 Event
 ```
 
-之后 `install.sh` 从这个文件取地址和 token；它和 `serve.sh` 都不会在这台机器上启动 daemon。
+之后 `install.sh` 从这个文件取地址和 token；它和 `serve.sh` 都不会在这台机器上启动 daemon，除非用 `use local` 切换过（[说明](../README.zh-CN.md#换成这台机器自己的审核方)）。切换会在这个文件里写 `DRSG_LOCAL=1`，并把换回来要用的内容存进 `~/.drsg-memory/reviewer-switch.json`。本机的 daemon 接过隧道的地址和 token，所以项目里的配置不变。
 
 同一个脚本也用来让另一台机器查本机的代码图（[说明](../README.zh-CN.md#另一台机器的代码图)）：
 

@@ -629,6 +629,25 @@ WantedBy=default.target
 
 - **加入的机器上恰好也有审核方那个路径的目录时**，`setup.sh` 会把它当成审核方仓库，让会话把计划和回执写到那里，审核方看不到。在这台机器上对项目运行 `./setup.sh --no-superpowers-docs /path/to/project`，这些文件就写在项目里，在 `ref` 里写明就会随 Event 发出。
 
+### 换成这台机器自己的审核方
+
+加入的机器可以有一段时间改由自己的审核方来审，用自己的一份记忆。先关掉这台机器上的 agent，再在普通终端里运行：
+
+```bash
+~/.drsg-memory/tools/remote.py use local --reviewer /path/to/reviewer   # 第一次；以后只写 use local
+~/.drsg-memory/tools/remote.py use hub                                  # 换回 hub 的审核方和记忆
+~/.drsg-memory/tools/remote.py status                                   # 现在用的是哪一边
+```
+
+整台机器一起换：审核方、Event、Fact 和召回，所有项目、所有 agent 都换。项目里的配置不变，别的机器不受影响。
+
+- **两份记忆都保留**，互不复制。第一次 `use local` 会新建一份空的。这台机器上要有 drsg 二进制（`./install-drsg.sh`），隧道要已经做成服务（见上文）。
+- **Event 不互通。** 换走以后 hub 的审核方发来的 Event，`use hub` 之后才看得到。有没关的 Event 会留在原来那边时，先列出来问你；`--yes` 表示同意，不再问。
+- **还有 agent 在运行就拒绝切换**，并列出是哪些。Codex 的后台服务也算，用 `codex app-server daemon stop` 关掉。切换后新开的会话用新的一边。
+- **某一步失败就退回**原来那一边。`use hub` 时隧道连不上也一样。
+- 用自己那一边时，这台机器的隧道都关着，hub 查不到它的代码图；`use hub` 会重新打开。机器重启后，用 `~/.drsg-memory/tools/serve.sh start` 启动记忆。
+- 审核方和别的项目一样，要用 `./setup.sh --project DIR` 安装。地址仍带机器名，收件人写 `box:/path/to/project` 或只写 `/path/to/project` 都行。
+
 ### 换一台机器接着做
 
 压缩交接、没提交的改动和对话记录只留在原来那台机器上；两台机器共用的是 Event、Fact 和已推送的代码。要到另一台机器上接着做：

@@ -512,10 +512,16 @@ reads the daemon's token from stdin, checks it, and writes token, address and
 ./remote.py join box --again                       # this machine was reinstalled under its old name
 ./remote.py join box --addr hub.example:7700 --plain-http   # no tunnel, inside a VPN: unencrypted
 ./remote.py status                                 # daemon reachable? which projects are here?
+./remote.py use local --reviewer /path/to/reviewer # a reviewer and a memory of this machine's own
+./remote.py use hub                                # back to the other machine's; --yes leaves open Events behind
 ```
 
 `install.sh` then takes address and token from that file, and neither it nor
-`serve.sh` starts a daemon on this machine.
+`serve.sh` starts a daemon on this machine, unless `use local` switched it
+([how it works](../README.md#a-reviewer-of-this-machines-own)). That writes `DRSG_LOCAL=1`
+into the file, and what it needs for the way back into
+`~/.drsg-memory/reviewer-switch.json`. Its own daemon takes over the tunnel's address and
+token, so nothing in the projects changes.
 
 The same script lets the other machine ask a code graph of this one
 ([how it works](../README.md#code-graph-of-the-other-machine)):

@@ -306,10 +306,23 @@ def serve_start_command():
     return shlex.quote(path) + " start"
 
 
+def daemon_elsewhere():
+    """Whether the memory daemon runs on another machine. A joined machine that was
+    switched to a memory of its own (remote.py use local) runs it itself."""
+    if not os.environ.get("DRSG_HOST"):
+        return False
+    mem_dir = os.path.expanduser(os.environ.get("DRSG_MEM_DIR") or "~/.drsg-memory")
+    try:
+        with open(os.path.join(mem_dir, "env"), encoding="utf-8") as stream:
+            return "DRSG_LOCAL=1" not in stream.read().splitlines()
+    except OSError:
+        return True
+
+
 def daemon_down_messages():
     system = ("⚠ DrSG memory daemon is unreachable. This session has no briefing, "
               "Events, or recall. Restore it with: " + serve_start_command())
-    if os.environ.get("DRSG_HOST"):
+    if daemon_elsewhere():
         system = ("⚠ DrSG memory daemon on the other machine is unreachable. This session has no "
                   "briefing, Events, or recall. Restore the SSH tunnel, then restart the session.")
     model = ("DrSG memory is unavailable; this session's Event list is not "
@@ -380,7 +393,7 @@ def backup_warning(now=None):
     max_age = backup_max_age_days()
     if max_age == 0:
         return ""
-    if os.environ.get("DRSG_HOST"):                      # backed up where the daemon runs
+    if daemon_elsewhere():                               # backed up where the daemon runs
         return ""
     try:
         import ipaddress

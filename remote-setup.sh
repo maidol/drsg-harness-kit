@@ -60,14 +60,18 @@ while [ $# -gt 0 ]; do
 done
 with() { [[ " ${AGENTS[*]-} " == *" --$1 "* ]]; }
 joined_as() { sed -n 's/^DRSG_HOST=//p' "$MEM/env" 2>/dev/null || true; }
+on_its_own() { grep -qx 'DRSG_LOCAL=1' "$MEM/env" 2>/dev/null; }
 reviewer_in() { python3 -c 'import json, sys
 try: print(json.load(sys.stdin)["reviewer"])
 except (ValueError, KeyError, TypeError): pass'; }
 
 state() {
   local bad=0
-  echo "== tunnels"
-  python3 "$HERE/tools/tunnel-watch.py" check || bad=1
+  # On its own memory (remote.py use local) the tunnels are closed on purpose.
+  if ! on_its_own; then
+    echo "== tunnels"
+    python3 "$HERE/tools/tunnel-watch.py" check || bad=1
+  fi
   echo "== shared memory"
   python3 "$HERE/tools/remote.py" status || bad=1
   echo "== installation"
@@ -89,6 +93,7 @@ systemctl --user show-environment >/dev/null 2>&1 ||
   problem "systemctl --user does not work here; log in as this user directly or over SSH, not with su"
 
 JOINED="$(joined_as)"
+! on_its_own || problem "this machine works for a reviewer of its own now; run $MEM/tools/remote.py use hub first, or ./setup.sh --project DIR to add a project here"
 if [ -n "$JOINED" ]; then
   [ -z "$NAME" ] || [ "$NAME" = "$JOINED" ] || problem "this machine already joined as $JOINED; its name cannot be changed to $NAME"
   NAME="$JOINED"

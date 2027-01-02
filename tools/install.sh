@@ -506,7 +506,7 @@ PYEOF
     echo "       No DRSG_TOKEN in $DAEMON_ENV; re-running for an installed project reuses its .drsg/env credential." >&2
     exit 1
   fi
-elif [ -n "$JOINED_HOST" ]; then
+elif [ -n "$JOINED_HOST" ] && ! grep -qx 'DRSG_LOCAL=1' "$DAEMON_ENV"; then
   echo "ERROR: no answer from $ADDR; the memory daemon runs on another machine: is the SSH tunnel up?" >&2
   exit 1
 else

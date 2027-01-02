@@ -877,6 +877,36 @@ If only the hub can open connections, run the tunnel there instead:
   the project on that machine: the files then stay in the project, and one that `ref` names
   goes along with the Event.
 
+### A reviewer of this machine's own
+
+A machine that joined can work for a reviewer of its own for a while, with a memory of its
+own. In an ordinary terminal on that machine, after closing the agents:
+
+```bash
+~/.drsg-memory/tools/remote.py use local --reviewer /path/to/reviewer   # the first time; later just: use local
+~/.drsg-memory/tools/remote.py use hub                                  # back to the hub's reviewer and memory
+~/.drsg-memory/tools/remote.py status                                   # which one it is now
+```
+
+The whole machine switches at once: reviewer, Events, Facts and recall, for all projects and
+all agents. Nothing in the projects changes, and no other machine is affected.
+
+- **Both memories are kept**, and nothing is copied between them. The first `use local` makes a
+  new, empty one. It needs the drsg binary on this machine (`./install-drsg.sh`), and the
+  tunnel as a service (above).
+- **Events do not cross.** Those the hub's reviewer sends while you are away are seen after
+  `use hub`. When open ones would stay behind, they are listed and you are asked; `--yes`
+  answers that.
+- **It refuses while agents run here**, and lists them. A background Codex server counts:
+  `codex app-server daemon stop`. New sessions use the new side.
+- **When a step fails, it goes back** to the side it came from. With `use hub`, that includes a
+  tunnel that does not come up.
+- On its own side this machine's tunnels are closed, so the hub cannot ask its code graphs.
+  `use hub` opens them again. After a restart of the machine, start the memory with
+  `~/.drsg-memory/tools/serve.sh start`.
+- The reviewer is a project like any other: set it up with `./setup.sh --project DIR`. Addresses
+  keep the machine's name, so Events go to `box:/path/to/project` or just `/path/to/project`.
+
 ### Continue on the other machine
 
 Compact handoffs, uncommitted changes and the conversation stay on the machine where they
