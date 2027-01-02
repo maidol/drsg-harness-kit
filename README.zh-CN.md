@@ -429,7 +429,7 @@ cd /path/to/project && agy
   AGY_CLI_AUTO_COMPACT_OVERRIDE=200000 agy       # 只改这一次，比文件优先
   ```
 
-  写一个 token 数，`300000` 或 `300K`，最少 50000：再小的话 `agy` 自己的说明就可能放不下，每句话都报错。写得不对时，启动时提示一行，用 `agy` 的默认。从下次启动起生效，`agy -p` 也算；要通过下面说的 shell 函数启动，`command agy` 不读它。在窗口里用 `/context` 核对，应当有 `Auto-compact at 300.0k tokens (overridden by …)`；超过模型上限的数 `agy` 不采用，也不提示，这里会写 `server default`。`ctx 42%` 按这个上限算。没有这个文件时用 `agy` 的默认，Gemini Helium 是 512k（1.6.7）。
+  写一个 token 数，`300000` 或 `300K`，最少 50000：再小的话 `agy` 自己的说明就可能放不下，每句话都报错。写得不对时，启动时提示一行，用 `agy` 的默认。从下次启动起生效，`agy -p` 也算；要通过下面说的 shell 函数启动，`command agy` 不读它。在窗口里用 `/context` 核对，应当有 `Auto-compact at 300.0k tokens (overridden by …)`；超过模型上限的数 `agy` 不采用，也不提示，这里会写 `server default`。状态行里的上下文按这个上限算。没有这个文件时用 `agy` 的默认，Gemini Helium 是 512k（1.6.7）。
 - 模型停下时，遇到和 Claude Code 里一样的情况，kit 让它继续一次：把工具调用写成了文字，或者说要审核方帮忙却没有发出请求。
 - 窗口关掉后，其中各会话改过的文件、跑过的命令、工具报错记进记忆，和 Claude Code 会话结束时一样。能接 Event 的窗口立刻记，其他窗口等下一个会话开始时补记。效率复盘也能读 agy 的记录：
 
@@ -460,7 +460,7 @@ cd /path/to/project && agy
 
   `~/.bashrc` 把 `agy` 定义成 shell 函数，补上 `--no-server`、状态行里的文件夹名、车道和用量；没写提示词时再补开场消息 `kit-opening`，因为 `agy` 的钩子从第一句话开始才运行。钩子会拦下这句话，显示车道和没关的 Event，不调用模型。你自己配了状态行，或命令行里写了 `--settings` 时，kit 不改，也就不显示这几样。`agy -p`、`agy mcp` 这类子命令、`--hub`、`--server`、`--remote-agent` 和其他目录都原样运行。不想要这个函数，把 `~/.bashrc` 里那行注释掉，再用 `agy --no-server` 启动并自己发第一句话。
 
-  状态行是 `my-project · lane:default · 5小时剩 99%(4h) · 周剩 78%(5d)`：当前文件夹名、车道、用量。用量是这个模型 5 小时额度和周额度的**剩余**比例，括号里是距离重置的时间，启动几秒后出现。状态行上方的 `ctx 42%` 是上下文的**已用**比例。`/usage` 列出全部额度。想自己选，用 `/config` 里的 **Usage Indicators**；`~/.gemini/antigravity-cli/settings.json` 里有了 `usageIndicators`，kit 就不再改，写成 `[]` 是全部不显示。其中有 `quota` 时，车道后面仍显示两份额度，下次启动生效；`agy` 自己还会在模型名后面画剩得最少的那一份。
+  状态行是 `my-project · lane:default · 上下文 50% (200k/400k) · 5小时剩 99%(4h) · 周剩 78%(5d)`：当前文件夹名、车道、上下文、额度。上下文是**已用**比例，括号里是已用的 token 数和自动压缩的上限，第一次回答之后才有。额度是这个模型 5 小时额度和周额度的**剩余**比例，括号里是距离重置的时间，启动几秒后出现。`/usage` 列出全部额度。想自己选，用 `/config` 里的 **Usage Indicators**；`~/.gemini/antigravity-cli/settings.json` 里有了 `usageIndicators`，kit 就不再改，写成 `[]` 是全部不显示。其中有 `context`、`quota` 时，状态行里仍显示对应的那几项，下次启动生效；`agy` 自己还会在状态行上方画 `ctx 50%`，在模型名后面画剩得最少的那一份额度。
 
   你说第一句话之后，窗口才开始接 Event。在那之前它不占车道，别的窗口可以用这条车道；新来的 Event 先等着。原因是空闲的 `agy` 只能由后台命令结束来唤醒，而这条命令只有模型能启动。想让窗口打开后不用你说话就干活，用 `AGY_WAIT=1 agy` 启动：模型会用一两句话回答开场消息，窗口马上开始接 Event。
 

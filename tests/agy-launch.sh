@@ -43,8 +43,11 @@ put(MEM + "/antigravity.json", json.dumps({"projects": [P]}))
 os.makedirs(P + "/sub")
 put(OTHER + "/.drsg/lanes", "alpha\n")
 STATUS = {"statusLine": {"type": "command", "command": "python3 %s/agy_session.py" % TOOLS, "stack_with_default": True}}
-QUOTA = {"statusLine": dict(STATUS["statusLine"], command=STATUS["statusLine"]["command"] + " quota")}
-LINE = json.dumps(dict(QUOTA, usageIndicators=["context"]))
+def drawing(what):
+    return {"statusLine": dict(STATUS["statusLine"], command=STATUS["statusLine"]["command"] + what)}
+
+
+LINE = json.dumps(dict(drawing(" context quota"), usageIndicators=[]))
 OWN, OPEN = ["--no-server"], ["-i", "kit-opening"]
 SHOWN = ["--settings", LINE]
 
@@ -82,8 +85,9 @@ put(SAVED, '{"statusLine": {"command": "mine"}}')
 check("L4 the user's own status line stays", args(), OWN + OPEN)
 put(SAVED, '{"usageIndicators": []}')
 check("L4 the user's own choice of usage indicators stays", args(), OWN + ["--settings", json.dumps(STATUS)] + OPEN)
-put(SAVED, '{"usageIndicators": ["quota"]}')
-check("L4 the quotas follow that choice", args(), OWN + ["--settings", json.dumps(QUOTA)] + OPEN)
+for chosen, what in ((["quota"], " quota"), (["context"], " context"), (["quota", "context"], " context quota")):
+    put(SAVED, json.dumps({"usageIndicators": chosen}))
+    check("L4 ours follow that choice: " + what, args(), OWN + ["--settings", json.dumps(drawing(what))] + OPEN)
 put(SAVED, "// not JSON")
 check("L4 settings nobody can read: no status line of ours", args(), OWN + OPEN)
 os.unlink(SAVED)
@@ -184,6 +188,29 @@ check("L10 only one of them", [quotas(left(HOURS, None)), quotas(left(None, WEEK
 check("L10 only the lane without them", [quotas(None), quotas({}), quotas(left(HOURS, WEEK), using=None), quotas(left(("x", 9), WEEK)), quotas([1])], ["proj · lane:只读\n"] * 5)
 check("L10 only when asked", line(text=json.dumps({"cwd": P, "model": {"quota_bucket": "gemini-5h"}, "quota": left(HOURS, WEEK)})), "proj · lane:只读\n")
 check("L10 without a lane", quotas(left(HOURS, WEEK), cwd=OTHER), "other · " + BOTH)
+
+
+def used(window, *what, **more):
+    """The status line with the context, for what agy says about it."""
+    state = dict({"cwd": P, "context_window": window}, **more)
+    under = "import subprocess, sys; subprocess.run(sys.argv[1:])"
+    return subprocess.run(["agy", "-c", under, sys.executable, TOOLS + "/agy_session.py", *(what or ("context",))], executable=sys.executable,
+                          input=json.dumps(state), text=True, capture_output=True, env=ENV).stdout
+
+
+def window(tokens, percent, size=1048576):
+    return {"total_input_tokens": tokens, "total_output_tokens": 103, "context_window_size": size, "used_percentage": percent}
+
+
+check("L12 the context used, of the size it is compacted at", [used(window(170128, 56.70933333333333)), used(window(170128, 56.70933333333333, 300000)), used(window(31572, 52.62))],
+      ["proj · lane:只读 · 上下文 57% (170k/300k)\n"] * 2 + ["proj · lane:只读 · 上下文 53% (32k/60k)\n"])
+check("L12 in millions", [used(window(524288, 50)), used(window(999600, 95.33)), used(window(499750, 50))],
+      ["proj · lane:只读 · 上下文 %s\n" % text for text in ("50% (524k/1.0M)", "95% (1.0M/1.0M)", "50% (500k/1.0M)")])
+check("L12 nothing used yet", used(window(0, 0, 0)), "proj · lane:只读 · 上下文 0%\n")
+check("L12 not known", [used(None), used({}), used([1]), used(window("x", 9))], ["proj · lane:只读\n"] * 4)
+check("L12 only when asked", used(window(1000, 1), "quota"), "proj · lane:只读\n")
+check("L12 before the quotas", used(window(200000, 50), "quota", "context", model={"quota_bucket": "gemini-5h"}, quota=left(HOURS, WEEK)),
+      "proj · lane:只读 · 上下文 50% (200k/400k) · " + BOTH)
 check("L9 read-only, elsewhere, not understood", [line(), line("--no-server", cwd=OTHER), line("--no-server", text="x")], ["proj · lane:只读\n", "other\n", "lane:?\n"])
 print("PASS %d/%d" % (good, total))
 sys.exit(good != total)

@@ -7,7 +7,8 @@ background command that waits for a file of the project to go away, and agy begi
 turn when a command ends. The poller, which runs outside, removes that file.
 
 Run as a program it is the status line of agy: it prints the name of the directory, the Event
-lane of the window and, with the argument `quota`, what is left of the quotas.
+lane of the window and, with the arguments `context` and `quota`, the context used and what is
+left of the quotas.
 """
 import glob
 import hashlib
@@ -137,6 +138,18 @@ def label(state):
     return "lane:" + ((lanes(current) or "default") if owner(argv) else "只读")
 
 
+def short(tokens):
+    return "%.1fM" % (tokens / 1e6) if tokens >= 999500 else "%.0fk" % (tokens / 1000)
+
+
+def context(state):
+    """How much of the context is used, and at what size it is compacted. agy gives the percentage of that
+    size, but not always the size: context_window_size is often all the model could hold."""
+    window = state["context_window"]
+    used, percent = window["total_input_tokens"], window["used_percentage"]
+    return ["上下文 %.0f%%" % percent + (" (%s/%s)" % (short(used), short(used * 100 / percent)) if used and percent else "")]
+
+
 def quotas(state):
     """What is left of the quotas the model counts against, and when they are reset."""
     group = state["model"]["quota_bucket"].rpartition("-")[0]
@@ -158,13 +171,13 @@ def line(text, more):
         parts = [os.path.basename(state["cwd"]), label(state)]
     except Exception:
         return "lane:?"
-    if more:
+    for name, said in (("context", context), ("quota", quotas)):
         try:
-            parts += quotas(state)
+            parts += said(state) if name in more else []
         except Exception:
             pass   # not known yet
     return " · ".join(filter(None, parts))
 
 
 if __name__ == "__main__":
-    print(line(sys.stdin.read(), "quota" in sys.argv[1:]))
+    print(line(sys.stdin.read(), sys.argv[1:]))

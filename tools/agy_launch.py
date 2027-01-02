@@ -47,8 +47,8 @@ def parse(argv):
 
 def status_line():
     """--settings for this start only, so the user's settings file stays as it is; none when it has a status line.
-    agy draws the context used, but only when told to (usageIndicators); what the user chose there stays.
-    Of the quotas it would draw only the one with the least left, so agy_session.py draws them."""
+    Of the context used agy draws only the percentage, and of the quotas only the one with the least left,
+    so agy_session.py draws both and agy neither. What the user chose in usageIndicators stays."""
     own = {}
     try:
         with open(os.path.join(os.path.expanduser("~"), ".gemini", "antigravity-cli", "settings.json"), encoding="utf-8") as stream:
@@ -60,11 +60,11 @@ def status_line():
     except (OSError, ValueError, TypeError):
         return []
     command = "python3 %s" % shlex.quote(os.path.join(HERE, "agy_session.py"))
-    if "quota" in (own.get("usageIndicators", ["quota"]) or []):
-        command += " quota"
+    chosen = own.get("usageIndicators", ["context", "quota"]) or []
+    command += "".join(" " + name for name in ("context", "quota") if name in chosen)
     settings = {"statusLine": {"type": "command", "command": command, "stack_with_default": True}}
     if "usageIndicators" not in own:
-        settings["usageIndicators"] = ["context"]
+        settings["usageIndicators"] = []
     return ["--settings", json.dumps(settings)]
 
 

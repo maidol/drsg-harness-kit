@@ -77,7 +77,7 @@ python3 ~/.drsg-memory/tools/dsh_config.py check
 `DRSG_AGENT_SESSION` 传下去。用户说第一句话时（`AGY_WAIT=1` 时一打开就）由钩子启动 `event-poller.py`，它像在 Codex 里那样脱离会话。要唤醒会话时，它删掉项目里的
 `.drsg/agy-wait.<会话 id>.<pid>`：模型按提示运行 `drsg-events-wait`，钩子把它换成一个等这个文件消失的循环；后台命令一结束，
 `agy` 就开始新一轮。轮询器在沙箱外运行，`agy` 可能把命令放进沙箱，里面看不到记忆服务和别的进程。Event 正文由
-`event-wake-relay.py` 在下一次调用模型之前送到。`agy_session.py` 单独运行时输出状态行里的文件夹名和车道，带 `quota` 参数时加上 5 小时额度和周额度的剩余。
+`event-wake-relay.py` 在下一次调用模型之前送到。`agy_session.py` 单独运行时输出状态行里的文件夹名和车道，带 `context` 参数时加上已用的上下文，带 `quota` 参数时加上 5 小时额度和周额度的剩余。
 
 `agy-shell.sh` 由 `~/.bashrc` 加载，定义 shell 函数 `agy`；`agy_launch.py` 决定一次启动补哪些参数，车道菜单用 `codex_launch.py` 的。
 它还把项目 `.drsg/agy-compact` 里的数放进 `AGY_CLI_AUTO_COMPACT_OVERRIDE`，`agy` 只从这个变量读压缩上限。单独用一个文件，是因为 setup 每次都重写 `.drsg/env`。
