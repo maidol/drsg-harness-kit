@@ -144,10 +144,11 @@ passes that on in `DRSG_AGENT_SESSION`, as for dsh. With the first message of th
 session it removes `.drsg/agy-wait.<session id>.<pid>` in the project: the model was told to run `drsg-events-wait`, the hook put
 a loop that waits for that file in its place, and `agy` begins a turn when a background command ends. The poller stays outside
 the sandbox `agy` may run commands in, where neither the daemon nor other processes can be seen. The text of the Events comes
-from `event-wake-relay.py` before the next call of the model. Run as a program, `agy_session.py` prints the lane for the status line, and with `quota` what is left of the 5-hour and the weekly quota.
+from `event-wake-relay.py` before the next call of the model. Run as a program, `agy_session.py` prints the directory's name and the lane for the status line, and with `quota` what is left of the 5-hour and the weekly quota.
 
 `agy-shell.sh`, sourced from `~/.bashrc`, defines the shell function `agy`; `agy_launch.py` decides what a start gets, with the
-lane menu of `codex_launch.py`.
+lane menu of `codex_launch.py`. It also puts the number in the project's `.drsg/agy-compact` into `AGY_CLI_AUTO_COMPACT_OVERRIDE`, the
+only place `agy` takes a compaction limit from. It is a file of its own because setup writes `.drsg/env` anew each time.
 
 `agy_transcript.py` translates agy's session record into the rows of a Claude Code transcript, as `codex_transcript.py` does for
 Codex. `codex_handoff.py` makes the handoff of both. agy has no event for a compaction, so `agy-hook.py` runs it when it sees

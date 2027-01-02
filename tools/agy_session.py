@@ -6,8 +6,8 @@ one (event.py, NAMED). agy cannot be woken from outside its sandbox: the session
 background command that waits for a file of the project to go away, and agy begins a new
 turn when a command ends. The poller, which runs outside, removes that file.
 
-Run as a program it is the status line of agy: it prints the Event lane of the window and,
-with the argument `quota`, what is left of the quotas.
+Run as a program it is the status line of agy: it prints the name of the directory, the Event
+lane of the window and, with the argument `quota`, what is left of the quotas.
 """
 import glob
 import hashlib
@@ -155,7 +155,7 @@ def line(text, more):
     """The status line for what agy says about itself."""
     try:
         state = json.loads(text)
-        parts = [label(state)]
+        parts = [os.path.basename(state["cwd"]), label(state)]
     except Exception:
         return "lane:?"
     if more:

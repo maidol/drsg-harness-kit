@@ -2,7 +2,7 @@
 # The shell function `agy` (agy-shell.sh, agy_launch.py) with a stand-in agy that prints
 # what it was started with, and the status line. The last line is "PASS n/n".
 set -u
-unset CLAUDE_CONFIG_DIR DRSG_MEM_DIR DRSG_EVENT_LANES CLAUDECODE DRSG_HARNESS EVENT_POLL_OWNER_PID AGY_PICK_LANES
+unset AGY_CLI_AUTO_COMPACT_OVERRIDE CLAUDE_CONFIG_DIR DRSG_MEM_DIR DRSG_EVENT_LANES CLAUDECODE DRSG_HARNESS EVENT_POLL_OWNER_PID AGY_PICK_LANES
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
@@ -32,7 +32,7 @@ put(T + "/bin/agy", """#!/bin/sh
 IGNORED=$(sed -n "s/^SigIgn:[[:space:]]*//p" /proc/$$/status) exec "%s" "%s/agy.py" "$@"
 """ % (sys.executable, T), 0o755)
 put(T + "/agy.py", """import json, os, sys
-print(json.dumps({"args": sys.argv[1:], "lanes": os.environ.get("DRSG_EVENT_LANES"), "claude": os.environ.get("CLAUDECODE"),
+print(json.dumps({"args": sys.argv[1:], "compact": os.environ.get("AGY_CLI_AUTO_COMPACT_OVERRIDE"), "lanes": os.environ.get("DRSG_EVENT_LANES"), "claude": os.environ.get("CLAUDECODE"),
                   "parent": os.getppid(), "ignored": os.environ["IGNORED"]}))
 sys.exit(7)
 """)
@@ -54,7 +54,7 @@ def start(*args, cwd=P, typed="", tools=TOOLS, before="", tty="1", **env):
     done = subprocess.run(["bash", "-c", '%s. "$1/agy-shell.sh"; shift\nagy "$@"; rc=$?; echo "$$"; exit $rc' % before, "_", tools, *args],
                           input=typed, text=True, capture_output=True, cwd=cwd, env=dict(ENV, AGY_PICK_FORCE_TTY=tty, **env))
     out = done.stdout.splitlines()
-    got = json.loads(out[0]) if len(out) > 1 else dict.fromkeys(("args", "lanes", "claude", "parent", "ignored"))
+    got = json.loads(out[0]) if len(out) > 1 else dict.fromkeys(("args", "compact", "lanes", "claude", "parent", "ignored"))
     if len(out) > 1:
         got["parent"] = got["parent"] == int(out[-1])
     return got, done.returncode, done.stderr
@@ -109,6 +109,32 @@ check("L7 a broken lane file starts nothing", [got["args"], code, said],
       [None, 1, "ERROR: lane picker failed (invalid lane name on %s/.drsg/lanes:1); agy was not started. Set AGY_PICK_LANES=0 to bypass.\n" % P])
 os.unlink(P + "/.drsg/lanes")
 
+SIZE = P + "/.drsg/agy-compact"
+check("L11 no size given: agy's own", start()[0]["compact"], None)
+put(SIZE, "300000\n")
+check("L11 the size the project names", [start(*typed, cwd=where, tty=tty)[0]["compact"] for typed, where, tty in (
+    ((), P, "1"), (("-c",), P + "/sub", "1"), (("-p", "hi"), P, "0"), (("--print=hi",), P, "1"), (("--model", "m"), P, "0"))], ["300000"] * 5)
+check("L11 nothing else changes for agy -p", args("-p", "hi"), ["-p", "hi"])
+check("L11 not for what may serve other projects", [start(*typed)[0]["compact"] for typed in (["server", "start"], ["mcp", "list"], ["--hub"], ["--server"], ["--remote-agent"])], [None] * 5)
+check("L11 a variable set by hand wins", [start(AGY_CLI_AUTO_COMPACT_OVERRIDE=own)[0]["compact"] for own in ("80%", "")], ["80%", ""])
+put(OTHER + "/.drsg/agy-compact", "300000\n")
+got, code, said = start(cwd=OTHER)
+check("L11 not in a project without the kit", [got["compact"], said], [None, ""])
+for size in ("50000", "300K", "300k"):
+    put(SIZE, size)
+    got, code, said = start()
+    check("L11 as written: " + size, [got["compact"], said], [size, ""])
+for size in ("49999", "49K", "0", "", "300,000", "50%", "0.3M", "300000\n200000", "-300000", "٣٠٠٠٠٠"):
+    put(SIZE, size)
+    got, code, said = start("-p", "hi", tty="0")
+    check("L11 not used, and said: " + ascii(size), [got["compact"], got["args"], said],
+          [None, ["-p", "hi"], "drsg: %s is not used: write one number of tokens, at least 50000, such as 300000 or 300K\n" % SIZE])
+os.unlink(SIZE)
+os.mkdir(SIZE)
+got, code, said = start()
+check("L11 a file nobody can read: the rest as usual", [got["args"], got["compact"], said.partition(" is not used")[0]], [OWN + SHOWN + OPEN, None, "drsg: " + SIZE])
+os.rmdir(SIZE)
+
 shutil.copytree(TOOLS, T + "/tools", ignore=shutil.ignore_patterns("__pycache__"))
 put(T + "/tools/codex_project.py", "def find(directory, agent):\n    raise OSError('gone')\n")
 got, code, said = start("-c", tools=T + "/tools", CLAUDECODE="1")
@@ -128,7 +154,8 @@ def line(*flags, cwd=P, text=None, **env):
 
 
 check("L9 the status line names the lanes", [line("--no-server"), line("--no-server", DRSG_EVENT_LANES="a,b"), line("--no-server", DRSG_EVENT_LANES="a", CLAUDECODE="1")],
-      ["lane:default\n", "lane:a,b\n", "lane:default\n"])
+      ["proj · lane:default\n", "proj · lane:a,b\n", "proj · lane:default\n"])
+check("L9 it begins with the directory agy is in", [line("--no-server", cwd=P + "/sub"), line("--no-server", cwd="/")], ["sub · lane:default\n", "\n"])
 
 
 def quotas(quota, using="gemini-5h", cwd=P):
@@ -149,15 +176,15 @@ HOURS, WEEK = (0.9898667, 15854), (0.7822505, 517949)
 BOTH = "5小时剩 99%(4h) · 周剩 78%(5d)\n"
 check("L10 both quotas next to the lane, whichever has less left",
       [quotas(left(HOURS, WEEK), using="gemini-weekly"), quotas(left(HOURS, WEEK)), quotas(left((0.24, 7637), (1, 604800)))],
-      ["lane:只读 · " + BOTH, "lane:只读 · " + BOTH, "lane:只读 · 5小时剩 24%(2h) · 周剩 100%(7d)\n"])
+      ["proj · lane:只读 · " + BOTH, "proj · lane:只读 · " + BOTH, "proj · lane:只读 · 5小时剩 24%(2h) · 周剩 100%(7d)\n"])
 check("L10 the time until the reset", [quotas(left((0, 3599), (0.5, 86400))), quotas(left((1, 3600), (0.5, 86399)))],
-      ["lane:只读 · 5小时剩 0%(59m) · 周剩 50%(1d)\n", "lane:只读 · 5小时剩 100%(1h) · 周剩 50%(23h)\n"])
+      ["proj · lane:只读 · 5小时剩 0%(59m) · 周剩 50%(1d)\n", "proj · lane:只读 · 5小时剩 100%(1h) · 周剩 50%(23h)\n"])
 check("L10 only one of them", [quotas(left(HOURS, None)), quotas(left(None, WEEK)), quotas(left((None, 9), WEEK))],
-      ["lane:只读 · 5小时剩 99%(4h)\n"] + ["lane:只读 · 周剩 78%(5d)\n"] * 2)
-check("L10 only the lane without them", [quotas(None), quotas({}), quotas(left(HOURS, WEEK), using=None), quotas(left(("x", 9), WEEK)), quotas([1])], ["lane:只读\n"] * 5)
-check("L10 only when asked", line(text=json.dumps({"cwd": P, "model": {"quota_bucket": "gemini-5h"}, "quota": left(HOURS, WEEK)})), "lane:只读\n")
-check("L10 without a lane", quotas(left(HOURS, WEEK), cwd=OTHER), BOTH)
-check("L9 read-only, elsewhere, not understood", [line(), line("--no-server", cwd=OTHER), line("--no-server", text="x")], ["lane:只读\n", "\n", "lane:?\n"])
+      ["proj · lane:只读 · 5小时剩 99%(4h)\n"] + ["proj · lane:只读 · 周剩 78%(5d)\n"] * 2)
+check("L10 only the lane without them", [quotas(None), quotas({}), quotas(left(HOURS, WEEK), using=None), quotas(left(("x", 9), WEEK)), quotas([1])], ["proj · lane:只读\n"] * 5)
+check("L10 only when asked", line(text=json.dumps({"cwd": P, "model": {"quota_bucket": "gemini-5h"}, "quota": left(HOURS, WEEK)})), "proj · lane:只读\n")
+check("L10 without a lane", quotas(left(HOURS, WEEK), cwd=OTHER), "other · " + BOTH)
+check("L9 read-only, elsewhere, not understood", [line(), line("--no-server", cwd=OTHER), line("--no-server", text="x")], ["proj · lane:只读\n", "other\n", "lane:?\n"])
 print("PASS %d/%d" % (good, total))
 sys.exit(good != total)
 PY

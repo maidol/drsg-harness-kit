@@ -3,13 +3,15 @@
 shell function in agy-shell.sh.
 
 In a project that uses the kit from agy, a window gets --no-server (only such a session
-may own Events), the lane menu, the lane and the usage in the status line, and an opening
-line: the hooks of agy begin with the first message. With AGY_WAIT=1 the model answers it and
+may own Events), the lane menu, the directory, the lane and the usage in the status line, and an
+opening line: the hooks of agy begin with the first message. With AGY_WAIT=1 the model answers it and
 starts the command that waits for Events; otherwise agy-hook.py does, without the model.
+Every session of the project, `agy -p` too, is compacted at the size .drsg/agy-compact names.
 Everything else runs as typed. This process becomes agy (exec).
 """
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -23,8 +25,11 @@ OPENING = "kit-opening"   # one plain word: for anything longer agy has a small 
 # agy 1.6 options that take a value; any other option counts as a switch.
 VALUES = {"add-dir", "agent", "conversation", "resume", "r", "effort", "hub-port", "input-format", "json-schema", "log-file", "mode",
           "model", "output-format", "p", "print", "prompt", "print-timeout", "project", "i", "prompt-interactive", "settings"}
+ONCE = {"p", "print", "prompt"}
 # Not a window of this terminal in this directory, or not one with a process of its own.
-ELSEWHERE = {"p", "print", "prompt", "h", "help", "version", "hub", "server", "remote-agent"}
+ELSEWHERE = ONCE | {"h", "help", "version", "hub", "server", "remote-agent"}
+COMPACT = "AGY_CLI_AUTO_COMPACT_OVERRIDE"   # agy's own variable; it has no setting for this
+LEAST = 50000   # tokens. agy 1.6.7 fails on every message with 20000: its own instructions do not fit
 
 
 def parse(argv):
@@ -63,6 +68,28 @@ def status_line():
     return ["--settings", json.dumps(settings)]
 
 
+def compact(argv, env):
+    """Put the size at which the project's sessions are compacted into `env`; a variable set by hand wins.
+    agy says nothing about a value it cannot use, so this does."""
+    command, options = parse(argv)
+    root = codex_project.find(".", "antigravity")
+    if not root or command or options & (ELSEWHERE - ONCE) or COMPACT in env:
+        return
+    path = os.path.join(root, ".drsg", "agy-compact")
+    try:
+        with open(path, encoding="utf-8") as stream:
+            size = stream.read().strip()
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError):
+        size = ""
+    number = re.fullmatch(r"([0-9]+)([Kk]?)", size)
+    if number and int(number[1]) * (1000 if number[2] else 1) >= LEAST:
+        env[COMPACT] = size
+    else:
+        print("drsg: %s is not used: write one number of tokens, at least %d, such as 300000 or 300K" % (path, LEAST), file=sys.stderr)
+
+
 def prepare(argv, env):
     """The arguments to run agy with, or an exit code; changes `env`."""
     command, options = parse(argv)
@@ -77,16 +104,17 @@ def prepare(argv, env):
 
 
 def main(argv):
-    env = dict(os.environ)
-    if env.get("AGY_PICK_FORCE_TTY") == "1" or sys.stdin.isatty() and sys.stdout.isatty():   # the variable: tests only
-        try:
+    env, planned = dict(os.environ), argv
+    try:
+        compact(argv, env)
+        if env.get("AGY_PICK_FORCE_TTY") == "1" or sys.stdin.isatty() and sys.stdout.isatty():   # the variable: tests only
             planned = prepare(argv, env)
-        except Exception as exc:
-            print("drsg: starting agy as typed (%s: %s)" % (type(exc).__name__, exc), file=sys.stderr)
-            planned, env = argv, dict(os.environ)
-        if isinstance(planned, int):
-            return planned
-        argv = planned
+    except Exception as exc:
+        print("drsg: starting agy as typed (%s: %s)" % (type(exc).__name__, exc), file=sys.stderr)
+        planned, env = argv, dict(os.environ)
+    if isinstance(planned, int):
+        return planned
+    argv = planned
     program = shutil.which("agy")
     if not program:
         print("agy: command not found", file=sys.stderr)
