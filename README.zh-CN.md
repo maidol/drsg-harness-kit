@@ -350,6 +350,28 @@ Codex 会话可以用同一套记忆、Event 列表、代码图和守卫。`setu
 - 要让 Codex 在审核方授权某棵 tree 时提交一次：把 `~/.claude/CLAUDE.md` 里的提交授权例外（文字见[跨项目审核与验收](#跨项目审核与验收可选)）抄到 `~/.codex/AGENTS.md`，放在标记小节之外；你对提交身份有规定的，也一起抄。kit 不会代抄。没抄时，会话只会把授权内容告诉你。审核方就是 `~/.drsg-memory/commit-auth.json` 里那个，和 Claude Code 共用。Codex 只通过 `commit_auth_apply` 工具提交，它会核对分支、父提交、文件和 tree，不弹框；没有结构化字段的授权不提交，只告诉你。
 - claude-code-router 停用 Codex 配置时，可能替换或删掉 `~/.codex/config.toml`，信任记录和 MCP 服务会一起丢失：重跑 `--codex`，再信任一次钩子。
 
+### 在 Codex 里用自己的端点
+
+要让 Codex 使用网关或别的服务商，给出到 `/v1` 为止的地址：
+
+```bash
+~/.drsg-memory/tools/codex-endpoint.py set http://127.0.0.1:3458/v1   # 会问 API 密钥，输入时不显示
+~/.drsg-memory/tools/codex-endpoint.py set https://gateway.example/v1 --model NAME   # 指定默认模型
+~/.drsg-memory/tools/codex-endpoint.py set http://gateway.example:3458/v1 --plain-http      # 可信内网里的另一台机器
+~/.drsg-memory/tools/codex-endpoint.py status                         # 现在用哪个端点、通不通、几个模型
+~/.drsg-memory/tools/codex-endpoint.py models                         # 端点的模型变了，或者 Codex 升级之后
+~/.drsg-memory/tools/codex-endpoint.py off                            # 恢复原来的设置
+```
+
+之后重启 Codex，后台服务用 `codex app-server daemon stop` 停掉。`/model` 会列出端点的全部模型。`set --model 名称` 指定默认模型；端点在 `/v1/models` 不提供列表时必须写。地址和密钥会先试一遍：有问题就说明原因，什么都不改。
+
+- 端点必须支持 Responses API。同一时间只有一个这样的端点，对所有项目有效；`setup.sh` 不会自动配置。
+- 密钥存在 `~/.codex/drsg-endpoint/api.key`，只有你能读，Codex 自己从这里取，不需要环境变量。`config.toml` 顶部加三行，另加两个带标记的小节；其他内容不动，你自己写的服务商配置也保留。
+- 端点没说明上下文大小的模型按 20 万 token 算，命令会列出是哪些。在 `~/.codex/drsg-endpoint/models.json` 里改 `context_window` 和 `max_context_window`，以后运行会保留。Codex 不认识的模型套用一个它认识的模型的设置，所以列出的推理强度可能不符。
+- 系统设了代理时，Codex 连本机的端点也会去问代理，然后卡住。`set` 和 `status` 会提醒；把 `127.0.0.1,localhost` 加进 `no_proxy`。
+- 用 `http` 连别的机器会被拒绝，因为密钥在途中能被看到。在可信的内网里可以加 `--plain-http`。
+- claude-code-router 自己在管理 `config.toml` 时，先停用它的 Codex 配置。
+
 ## dsh（可选，按项目开启）
 
 [dsh](https://github.com/deepseek-ai/deepseek-harness)（deepseek-harness）是 DeepSeek 官方的 agent，目前是开发者预览版。kit 支持它的网页版 `dsh web` 和 `dsh headless`。会话能用上记忆、代码图、kit 的守卫和规则，`dsh web` 的会话还能接 Event。

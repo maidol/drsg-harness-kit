@@ -559,6 +559,28 @@ In the project only `AGENTS.md` is written; the rest is under your home director
 - To let Codex commit once when the configured reviewer authorizes a tree, copy the commit exception from your `~/.claude/CLAUDE.md` (its text is under [Cross-project review](#cross-project-review-and-acceptance-optional)) into `~/.codex/AGENTS.md`, outside the marked block, together with any rule of yours about the commit identity. The kit never copies it. Without it a session only tells you about the authorization. The reviewer is the one in `~/.drsg-memory/commit-auth.json`, shared with Claude Code. Codex commits only through the `commit_auth_apply` tool, which checks branch, parent, files and tree and shows no dialog; an authorization without the structured fields is reported to you instead.
 - claude-code-router can replace or delete `~/.codex/config.toml` when its Codex profile is turned off. Trust records and MCP servers go with it: run `--codex` again and trust the hooks again.
 
+### An endpoint of your own in Codex
+
+To use Codex with a gateway or another provider, give it the address up to `/v1`:
+
+```bash
+~/.drsg-memory/tools/codex-endpoint.py set http://127.0.0.1:3458/v1   # asks for the API key, without showing it
+~/.drsg-memory/tools/codex-endpoint.py set https://gateway.example/v1 --model NAME   # the model to begin with
+~/.drsg-memory/tools/codex-endpoint.py set http://gateway.example:3458/v1 --plain-http      # another machine in a network you trust
+~/.drsg-memory/tools/codex-endpoint.py status                         # which endpoint, does it answer, how many models
+~/.drsg-memory/tools/codex-endpoint.py models                         # after the endpoint got other models, or Codex an update
+~/.drsg-memory/tools/codex-endpoint.py off                            # back to the settings from before
+```
+
+Restart Codex afterwards; its background server stops with `codex app-server daemon stop`. `/model` then lists every model of the endpoint. `set --model NAME` chooses the one to begin with, and is needed when the endpoint has no list at `/v1/models`. Address and key are tried first: when something is wrong, the command says what, and nothing is changed.
+
+- The endpoint has to offer the Responses API. There is one such endpoint at a time, for all projects, and `setup.sh` never sets one.
+- The key is in `~/.codex/drsg-endpoint/api.key`, which only you can read. Codex reads it from there, so no environment variable is needed. `config.toml` gets three lines at the top and two marked tables; the rest stays, also a provider you wrote yourself.
+- A model whose size the endpoint does not tell is taken for 200,000 tokens, and the command names it. Correct `context_window` and `max_context_window` in `~/.codex/drsg-endpoint/models.json`; later runs keep that. A model Codex does not know gets the settings of one it knows, so the reasoning levels offered may not fit.
+- With a system proxy, Codex asks the proxy even for an endpoint on this machine, and hangs. `set` and `status` say so; add `127.0.0.1,localhost` to `no_proxy`.
+- Plain `http` to another machine is refused, because the key would be readable on the way. Inside a network you trust, add `--plain-http`.
+- When claude-code-router manages `config.toml` itself, turn off its Codex profile first.
+
 ## dsh (opt-in, per project)
 
 [dsh](https://github.com/deepseek-ai/deepseek-harness) (deepseek-harness) is DeepSeek's own agent, a developer preview. The kit supports its web page, `dsh web`, and `dsh headless`. A session gets the memory, the code graph, the kit's guards and its rules, and in `dsh web` it receives Events.

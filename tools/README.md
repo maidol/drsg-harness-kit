@@ -91,6 +91,15 @@ and pull request spellings they cannot.
 `~/.codex`), and keeps everything else there unchanged. `codex_config.py statusline on|off`
 switches the footer; `refresh` leaves that choice alone.
 
+`codex-endpoint.py` connects Codex to an endpoint of the user's own. It edits `config.toml` with the
+functions of `codex_config.py`, and builds the model list from `codex debug models --bundled`, so it has to be made
+again after a Codex update. `PATTERN` names the model whose settings unknown models get.
+
+```bash
+python3 ~/.drsg-memory/tools/codex-endpoint.py set https://gateway.example/v1 --model NAME
+python3 ~/.drsg-memory/tools/codex-endpoint.py set http://gateway.example:3458/v1 --plain-http
+```
+
 `codex_rules.py` makes the Codex wording of the shared rules in `claude/*.md`, which
 `setup.sh` copies next to the tools. Edit only `claude/*.md`. When a sentence its table
 replaces has changed, `tests/codex-config.sh`, `tests/codex-agents.sh` or `tests/dsh.sh` fails; update the table

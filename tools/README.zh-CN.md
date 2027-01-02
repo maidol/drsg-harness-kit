@@ -39,6 +39,14 @@ Codex 改了记录格式时，改这一个文件。`dsh_transcript.py` 对 dsh �
 `codex_config.py` 在 `CODEX_HOME`（默认 `~/.codex`）下写入和撤销 kit 的条目，其他内容不动。
 `codex_config.py statusline on|off` 开关状态栏；`refresh` 不改变这个选择。
 
+`codex-endpoint.py` 让 Codex 连接用户自己的端点。它用 `codex_config.py` 的函数改 `config.toml`，用 `codex debug models --bundled`
+的输出生成模型清单，所以 Codex 升级后要重新生成。`PATTERN` 是不认识的模型套用哪个模型的设置。
+
+```bash
+python3 ~/.drsg-memory/tools/codex-endpoint.py set https://gateway.example/v1 --model NAME
+python3 ~/.drsg-memory/tools/codex-endpoint.py set http://gateway.example:3458/v1 --plain-http
+```
+
 `codex_rules.py` 把 `claude/*.md` 里的公共规则改写成 Codex 的写法，`setup.sh` 会把这些源文件复制到工具目录旁边。
 只改 `claude/*.md`：替换表里的某句原文变了，`tests/codex-config.sh`、`tests/codex-agents.sh` 或 `tests/dsh.sh` 会变红，这时把表一起改掉。
 dsh 和 Antigravity 用的是 Codex 的写法，再按 `DSH`、`AGY` 两张表各改几处。
