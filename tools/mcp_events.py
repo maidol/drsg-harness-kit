@@ -277,8 +277,9 @@ TOOLS = [
         "name": "event_list",
         "description": (
             "To-dos addressed to a project, newest first, with how far each "
-            "one got: unseen (posted, never rendered to anyone), seen <age> "
-            "ago, or done. Defaults to this project and to open ones."),
+            "one got: unseen (no receipt yet, which does not prove that nobody "
+            "has it), seen <age> ago, or done. Defaults to this project and to "
+            "open ones."),
         "inputSchema": {
             "type": "object",
             "properties": {

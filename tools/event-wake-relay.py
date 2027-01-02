@@ -170,6 +170,16 @@ def fetch_events(p, project, keys, deadline):
     return out
 
 
+def mark_seen(p, keys, sid):
+    """Tell the sender that a session that owns these Events has their text. The
+    environment is the one fetch_events loaded."""
+    ev = p.event_module()
+    ev.drsg_rpc.rpc(os.environ.get('DRSG_API', ev.API), os.environ.get('DRSG_TOKEN', ''), 'plane.cypher', {
+        'plane': os.environ.get('DRSG_PLANE', ev.PLANE),
+        'query': 'MATCH (e:Event) WHERE key(e) IN $keys SET e.seen_at = $ts, e.seen_by = $sid',
+        'params': {'keys': keys, 'ts': int(time.time()), 'sid': sid}}, timeout=.5)
+
+
 def render(p, rows):
     lines = [PREFIX, OWNER]
     for row, event in rows:
@@ -181,6 +191,7 @@ def render(p, rows):
 
 
 def deliver(p, hook, project, state, pid, start, fetch=fetch_events, output=None):
+    """Add the staged Events' text. Returns the keys of those told that have no receipt yet."""
     event_name = hook.get('hook_event_name')
     if event_name not in ('Stop', 'PostToolUse', 'UserPromptSubmit'):
         return
@@ -245,19 +256,22 @@ def deliver(p, hook, project, state, pid, start, fetch=fetch_events, output=None
         target.flush()
         value['items'] = [r for r in value['items'] if r['id'] not in complete]
         atomic(path, value)  # Success only after output and flush.
+    return sorted({event['key'] for _, event in selected if not event.get('seen_at')})
 
 
 def deliver_wake(p, hook, project, state, pid, start):
     """The poller's own message has arrived in a Codex session: add the Events'
     text, or stop the message, which then costs no model call."""
-    output = io.StringIO()
+    output, told = io.StringIO(), None
     try:
-        deliver(p, hook, project, state, pid, start, output=output)
+        told = deliver(p, hook, project, state, pid, start, output=output)
         payload = output.getvalue() or json.dumps({'decision': 'block', 'reason': NOTHING}, ensure_ascii=False)
     except Exception:
         payload = json.dumps({'hookSpecificOutput': {
             'hookEventName': 'UserPromptSubmit', 'additionalContext': UNREAD}}, ensure_ascii=False)
     sys.stdout.write(payload.strip() + '\n')
+    sys.stdout.flush()
+    return told
 
 
 def cleanup(p, state, sid, pid, start):
@@ -310,7 +324,9 @@ def main():
             return
         pid, start = p.owner_process()
         wake = hook.get('hook_event_name') == 'UserPromptSubmit' and hook.get('prompt') == p.CODEX_WAKE
-        (deliver_wake if wake else deliver)(p, hook, project, state, pid, start)
+        told = (deliver_wake if wake else deliver)(p, hook, project, state, pid, start)
+        if told:   # the text is out: a failure from here on costs only the receipt
+            mark_seen(p, told, hook['session_id'])
     except Exception:
         pass  # A recovery extra must not block user work or print credentials.
     finally:

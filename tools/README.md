@@ -963,6 +963,8 @@ A pending file is at most 64 KiB and contains identities/keys, not cached Event 
 
 A successful synchronous write/flush consumes that generation only; it is not a model receipt or Event completion. Normal async delivery may be followed by one synchronous supplement: continue existing work, do not restart it. Crashes after output may repeat a supplement. Before a Stop block, a separate durable budget is reserved; failed output/accounting cannot cause endless Stop blocks for that generation. Later successful tools/prompts can retry pending work. RPC/state failures fail open, without replaying unverified cached text. API/model failure or no future hook is not guaranteed to recover automatically. SessionEnd cleans only the matching instance; old dead-instance state expires after 14 days.
 
+Once the text is out, the relay also writes the Event's receipt (`seen_at`, `seen_by`) unless it has one, so the sender's `event_list` changes from `unseen` to `seen 2m ago` when an idle session is woken, in every agent. It is best effort: one request of at most 0.5 seconds, and a failure costs only the receipt. `unseen` therefore means that there is no receipt, not that nobody has the Event.
+
 From the kit repository root, validate without deployment:
 
 ```bash

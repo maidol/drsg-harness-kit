@@ -35,6 +35,14 @@ MUTATIONS = [
     ('async-only', 'setup.sh', '    for event in ("PostToolUse", "Stop", "UserPromptSubmit"):\n',
      '    for event in ():\n', CONTRACTS, 'Contracts.test_setup_registration_and_preservation'),
 ]
+MUTATIONS += [
+    ('no-receipt', RELAY, '        if told:   # the text is out: a failure from here on costs only the receipt\n',
+     '        if False:\n', CONTRACTS, 'Contracts.test_receipt_after_the_text'),
+    ('wake-without-receipt', RELAY, '    return told\n', '    return None\n', CONTRACTS, 'Contracts.test_receipt_after_the_text'),
+    ('receipt-overwritten', RELAY, " if not event.get('seen_at')})\n", '})\n', CONTRACTS, 'Contracts.test_first_receipt_is_kept'),
+    ('receipt-for-untold', RELAY, 'for _, event in selected if', 'for _, event in rows if', CONTRACTS,
+     'Contracts.test_no_receipt_without_the_text'),
+]
 for field in ('project', 'sid', 'pid', 'start'):
     MUTATIONS.append(('no-header-' + field, RELAY,
         'any(value.get(k) != v for k, v in identity.items())',

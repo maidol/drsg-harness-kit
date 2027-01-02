@@ -175,6 +175,72 @@ class Contracts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'duplicate Event key'):
             self.fetch(json.dumps({'result': {'nodes': [node, node]}}).encode())
 
+    def hook(self, prompt=None, seen_at=None, marking=None, summary=None, lease=None):
+        """Run the hook as a process would: (what it printed, the receipts it asked for)."""
+        f = self.f
+        f.p.STATE_ROOT = str(Path(f.temp.name) / 'poller')
+        f.state = str(Path(f.p.STATE_ROOT) / f.p.hashlib.sha1(os.path.realpath(f.project).encode()).hexdigest()[:12])
+        Path(f.state).mkdir(parents=True, exist_ok=True)
+        Path(f.project, '.drsg/env').write_text('')
+        f.lease(**lease or {})
+        f.stage()
+        event = dict(f.event, **{k: v for k, v in (('seen_at', seen_at), ('summary', summary)) if v})
+        out, receipts = io.StringIO(), []
+        def opened(request, timeout):
+            body = json.loads(request.data)['params']
+            if 'SET' not in body['query']:
+                return io.BytesIO(json.dumps({'result': {'nodes': [
+                    {'external_key': event['key'], 'properties': event}]}}).encode())
+            receipts.append((body['plane'], body['query'], body['params'], timeout, bool(out.getvalue())))
+            if marking:
+                raise marking
+            return io.BytesIO(b'{"result":{"props_set":2}}')
+        hook = {'hook_event_name': 'UserPromptSubmit', 'session_id': f.sid, 'prompt': prompt or 'hello'}
+        with mock.patch.dict(os.environ, {'DRSG_API': 'http://127.0.0.1:1/rpc', 'DRSG_PLANE': 'synthetic',
+                'DRSG_TOKEN': 'synthetic', 'CLAUDE_PROJECT_DIR': f.project}), \
+                mock.patch.object(f.r, 'load_poller', return_value=f.p), \
+                mock.patch.object(f.p, 'owner_process', return_value=(f.pid, f.start)), \
+                mock.patch.object(f.p.event_module().drsg_rpc, '_urlopen', side_effect=opened), \
+                mock.patch.object(sys, 'stdin', io.StringIO(json.dumps(hook))), mock.patch.object(sys, 'stdout', out):
+            f.r.main()
+        return out.getvalue(), receipts
+
+    def test_receipt_after_the_text(self):
+        for prompt in ('hello', self.f.p.CODEX_WAKE):
+            with self.subTest(prompt=prompt):
+                before = int(time.time())
+                out, receipts = self.hook(prompt)
+                self.assertIn('- event-synthetic-52 [handoff] synthetic task', out)
+                self.assertEqual(len(receipts), 1, 'receipts written')
+                plane, query, params, timeout, printed = receipts[0]
+                self.assertEqual((plane, query), ('synthetic',
+                    'MATCH (e:Event) WHERE key(e) IN $keys SET e.seen_at = $ts, e.seen_by = $sid'))
+                self.assertEqual((params['keys'], params['sid']), ([self.f.event['key']], self.f.sid))
+                self.assertTrue(before <= params['ts'] <= time.time())
+                self.assertLessEqual(timeout, .5)
+                self.assertTrue(printed, 'the text goes out first')
+
+    def test_first_receipt_is_kept(self):
+        out, receipts = self.hook(seen_at=5)
+        self.assertIn('synthetic task', out)
+        self.assertEqual(receipts, [])
+
+    def test_no_receipt_without_the_text(self):
+        out, receipts = self.hook(summary='x' * 20000)
+        self.assertIn('event_list', out)
+        self.assertEqual(receipts, [])
+
+    def test_no_receipt_from_another_owner(self):
+        self.assertEqual(self.hook(lease={'session_id': 'other-session'}), ('', []))
+
+    def test_failed_receipt_keeps_the_text(self):
+        for prompt in ('hello', self.f.p.CODEX_WAKE):
+            with self.subTest(prompt=prompt):
+                out, receipts = self.hook(prompt, marking=OSError('synthetic'))
+                self.assertEqual(len(receipts), 1, 'receipts written')
+                self.assertEqual(len(out.splitlines()), 1)
+                self.assertIn('- event-synthetic-52 [handoff] synthetic task', out)
+
     def test_atomic_capacity_gate(self):
         f = self.f
         f.stage(); before = Path(f.path).read_bytes()
