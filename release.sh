@@ -263,7 +263,7 @@ MANIFEST=$(tar -xOf "$TARBALL" "drsg-harness-kit-$VERSION/MANIFEST" 2>"$TMP_ERR"
 # Not through a pipe: grep -q ends at the first match, and pipefail then takes the writer's SIGPIPE for a mismatch.
 grep -Fxq "version: $VERSION" <<<"$MANIFEST" || stop package 'manifest version does not match'
 grep -Fxq "source:  $HEAD_SHA" <<<"$MANIFEST" || stop package 'manifest source does not match HEAD'
-for required in setup.sh install-drsg.sh tools/install.sh tools/mcp_events.py tools/permission-guard.py tools/forbidden-literals-guard.py tools/audit_deployment.py tools/textual-tool-call-guard.py skills/codegraph/SKILL.md claude/AGENT-EFFICIENCY.md; do
+for required in setup.sh remote-setup.sh install-drsg.sh tools/install.sh tools/mcp_events.py tools/permission-guard.py tools/forbidden-literals-guard.py tools/audit_deployment.py tools/textual-tool-call-guard.py skills/codegraph/SKILL.md claude/AGENT-EFFICIENCY.md; do
   tar -tzf "$TARBALL" | grep -Fx "drsg-harness-kit-$VERSION/$required" >/dev/null || stop package "bundle is missing $required"
 done
 printf 'package verification: checksum, manifest and required files passed\n'

@@ -47,7 +47,7 @@ if ! (cd "$REPO" && python3 tools/check-docs.py); then
 fi
 
 if ! python3 "$REPO/tools/check-no-machine-paths.py" \
-    "$REPO/tools" "$REPO/skills" "$REPO/claude" "$REPO/setup.sh" "$REPO/install-drsg.sh"; then
+    "$REPO/tools" "$REPO/skills" "$REPO/claude" "$REPO/setup.sh" "$REPO/remote-setup.sh" "$REPO/install-drsg.sh"; then
   echo "refusing to build a bundle with machine-specific strings in it" >&2
   exit 1
 fi
@@ -67,6 +67,7 @@ find "$ROOT/tools" -name '__pycache__' -type d -prune -exec rm -rf {} +
 
 # 4. the setup script, at the bundle root where an unpacking user will look
 cp -a "$REPO/setup.sh" "$ROOT/setup.sh"
+cp -a "$REPO/remote-setup.sh" "$ROOT/remote-setup.sh"
 
 # 5. the binary installer, for a machine with no drsg at all
 cp -a "$REPO/install-drsg.sh" "$ROOT/install-drsg.sh"
@@ -86,7 +87,7 @@ if [ -d "$REPO/claude" ]; then
   cp -a "$REPO/claude/." "$ROOT/claude/"
 fi
 
-chmod +x "$ROOT/setup.sh" "$ROOT/install-drsg.sh"
+chmod +x "$ROOT/setup.sh" "$ROOT/remote-setup.sh" "$ROOT/install-drsg.sh"
 chmod +x "$ROOT"/tools/*.sh "$ROOT"/tools/*.py "$ROOT/tools/drsg-usage-report" 2>/dev/null || true
 
 # The manifest records where the bundle came from, so a deployment that has

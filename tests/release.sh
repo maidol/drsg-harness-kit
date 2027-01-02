@@ -36,6 +36,7 @@ fi
 
 git -C "$REPO" archive HEAD | tar -x -C "$BASE"
 cp "$REPO/setup.sh" "$BASE/setup.sh"
+cp "$REPO/remote-setup.sh" "$BASE/remote-setup.sh"
 cp "$REPO/pack.sh" "$BASE/pack.sh"
 cp "$REPO/tools/doc-coverage-baseline.txt" "$BASE/tools/doc-coverage-baseline.txt"
 cp "$REPO/tools/install.sh" "$BASE/tools/install.sh"

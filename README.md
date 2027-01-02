@@ -29,6 +29,7 @@ read it before running it.
 | `claude/MAIN-BRANCH-WORKFLOW.md` | user-level primary-worktree/current-branch workflow, installed by default and independently toggleable |
 | `docs/{en,zh}/src/` | the guide, with five diagrams |
 | `setup.sh` | install on a fresh machine — runs from an unpacked bundle |
+| `remote-setup.sh` | set a second machine up for a reviewer on this one, in one command |
 | `pack.sh` | build that bundle |
 | `release.sh` | check, package, and publish a versioned release |
 | `install-drsg.sh` | download a `drsg` binary when the machine has none |
@@ -783,8 +784,44 @@ If `allow` is absent, the command retains the built-in rules via `"$defaults"`. 
 
 Events, Facts and recall go through one memory daemon. The machine that runs it is
 the *hub*; another machine joins through an SSH tunnel, so nothing listens on the
-network. Either side can be the hub. On the machine that joins, with `hub` as the
-SSH name of the other one:
+network. Either side can be the hub.
+
+One command sets up a machine that joins. Before it, on that machine: `ssh hub` works
+without a password (`hub` is the SSH name of the other machine), the agents are
+installed, and the projects are cloned. Then:
+
+```bash
+git clone https://github.com/maidol/drsg-harness-kit.git && cd drsg-harness-kit
+./remote-setup.sh --hub hub --name box --codex --antigravity --allow-commits /path/to/project
+```
+
+It checks first that everything is in place, names all that is missing at once, and
+changes nothing until then. It then opens the tunnel as a service that repairs itself,
+joins the memory, sets the projects up, and makes their code graphs and shares them with
+the hub. It may ask for your `sudo` password at the start. At the end it lists what only
+you can do, such as trusting the hooks in Codex. When a step fails, run the same command
+again after repairing it. Run it again also to add a project or an agent:
+
+```bash
+./remote-setup.sh --hub hub --dsh /path/to/other /path/to/third   # the name is known by now
+./remote-setup.sh --hub hub --name box --again /path/to/project   # this machine was reinstalled
+./remote-setup.sh --hub hub --no-graph --diff-only /path/to/app   # no code graph; the code stays here, reviewers get diffs
+./remote-setup.sh --check                                         # the state; changes nothing
+```
+
+- Claude Code is always set up, the other agents only when you name them.
+- **`--allow-commits`** lets agents on this machine commit once when the reviewer authorizes
+  it. It takes the reviewer from `~/.drsg-memory/commit-auth.json` on the hub, and copies two
+  sections of the hub's `~/.claude/CLAUDE.md`, `## Git 提交身份` and `## 跨项目提交授权例外`,
+  into your user rules here, for each agent you named. This happens once: later changes on
+  the hub are not copied, and a section that is already here stays as it is.
+- The plugins of the code graph are chosen by the files in the repository (Go, Python,
+  Rust, TypeScript and JavaScript, SQL, HTML and CSS). Making a graph adds lines to the
+  repository's `.gitignore`.
+- It leaves alone, and says so: a memory daemon of this machine's own, a tunnel service of
+  the same name to somewhere else, and a `commit-auth.json` that names another reviewer.
+
+The same by hand, on the machine that joins:
 
 ```bash
 ssh -N -L 7700:127.0.0.1:7700 hub &                 # the tunnel; as a service, see below

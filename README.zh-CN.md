@@ -22,6 +22,7 @@ DrSG 的智能体侧工具集，集中在一个仓库中：为 Claude Code 提�
 | `claude/MAIN-BRANCH-WORKFLOW.md` | 用户级主工作区/当前分支工作流规则，默认安装，可独立开关。 |
 | `docs/{en,zh}/src/` | 使用指南，包含五张图。 |
 | `setup.sh` | 在新机器上安装；从解包后的 bundle 中运行。 |
+| `remote-setup.sh` | 一条命令把另一台机器配好，由这台机器上的审核方审核。 |
 | `pack.sh` | 构建 bundle。 |
 | `release.sh` | 检查、打包并发布版本。 |
 | `install-drsg.sh` | 机器没有 `drsg` 时下载其二进制。 |
@@ -567,7 +568,30 @@ setup 会在全局 settings 中注册 `reviewer-assist-stop-guard.py`，使用�
 
 ## 审核方和执行方在两台机器上（可选）
 
-Event、Fact 和召回都走同一个记忆 daemon。运行它的机器叫 *hub*，另一台机器通过 SSH 隧道加入，网络上不多开任何端口。哪一边当 hub 都行。在要加入的机器上运行（`hub` 是另一台机器的 SSH 名字）：
+Event、Fact 和召回都走同一个记忆 daemon。运行它的机器叫 *hub*，另一台机器通过 SSH 隧道加入，网络上不多开任何端口。哪一边当 hub 都行。
+
+一条命令就能配好要加入的机器。先在那台机器上准备好：`ssh hub` 不用输密码（`hub` 是另一台机器的 SSH 名字），agent 已安装，项目已克隆。然后运行：
+
+```bash
+git clone https://github.com/maidol/drsg-harness-kit.git && cd drsg-harness-kit
+./remote-setup.sh --hub hub --name box --codex --antigravity --allow-commits /path/to/project
+```
+
+它先检查需要的东西是否齐全，缺的一次全部列出，齐全之前什么都不改。然后把隧道做成会自己恢复的服务，加入记忆，安装到项目，建代码图并共享给 hub。开头可能要输一次 `sudo` 密码。最后列出只能由你做的事，例如在 Codex 里信任钩子。某一步失败时，修好后原样再运行一次。以后加项目或加 agent 也用它：
+
+```bash
+./remote-setup.sh --hub hub --dsh /path/to/other /path/to/third   # 名字已经记住，不用再写
+./remote-setup.sh --hub hub --name box --again /path/to/project   # 这台机器重装过系统
+./remote-setup.sh --hub hub --no-graph --diff-only /path/to/app   # 不建代码图；代码不离开这台机器，审核方只拿到 diff
+./remote-setup.sh --check                                         # 查看状态，不改任何东西
+```
+
+- Claude Code 总会安装，其他 agent 写明了才装。
+- **`--allow-commits`** 让这台机器上的 agent 在审核方授权后提交一次。它从 hub 的 `~/.drsg-memory/commit-auth.json` 读审核方，并把 hub 的 `~/.claude/CLAUDE.md` 里的两节，`## Git 提交身份` 和 `## 跨项目提交授权例外`，抄进这台机器上所写明的各个 agent 的用户级规则。只抄一次：hub 上以后的修改不会同步过来，这边已经有的那一节不动。
+- 代码图的插件按仓库里的文件选（Go、Python、Rust、TypeScript 和 JavaScript、SQL、HTML 和 CSS）。建图会在仓库的 `.gitignore` 里加几行。
+- 遇到这几样它不动，并会说明：这台机器自己的记忆 daemon、通往别处的同名隧道服务、写着另一个审核方的 `commit-auth.json`。
+
+也可以在要加入的机器上手工做同样的事：
 
 ```bash
 ssh -N -L 7700:127.0.0.1:7700 hub &                 # 隧道；做成服务见下文
